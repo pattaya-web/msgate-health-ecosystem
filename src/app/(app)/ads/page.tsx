@@ -362,53 +362,24 @@ function KindBadge({ kind }: { kind: "campagne" | "adset" | "creative" }) {
 
 type AdTargetView = { title: string; price: number; note: string | null; cpaMax: number; targetRoas: number };
 
-const AdTargetsContext = createContext<{ targets: Record<string, AdTargetView>; fx: Record<string, number> }>({
+const AdTargetsContext = createContext<{ targets: Record<string, AdTargetView> }>({
   targets: {},
-  fx: {},
 });
 
 const usd = (value: number) => `${value.toFixed(2).replace(".", ",")} $`;
 
-/**
- * À côté de chaque créa : son CPA max, et « À couper » dès que la règle de Mady est franchie
- * sur la période affichée (sans achat : dépense ≥ CPA max ; avec achats : ROAS < cible).
- */
-function CpaMaxBadge({ adId, metrics, currency, paused }: { adId: string; metrics: Metrics; currency: string; paused: boolean }) {
-  const { targets, fx } = useContext(AdTargetsContext);
+/** À côté de chaque créa, son CPA max en dollars ronds (« CPA max $38 ») : Mady juge elle-même, sans couleur. */
+function CpaMaxBadge({ adId }: { adId: string }) {
+  const { targets } = useContext(AdTargetsContext);
   const target = targets[adId];
   if (!target) return null;
-  // La dépense est dans la devise du compte, le prix en dollars : on ramène la dépense en dollars.
-  const spend = metrics.spend * (fx[currency] ?? 1);
-  const share = target.cpaMax ? spend / target.cpaMax : 0;
-  const roasLabel = target.targetRoas.toFixed(1).replace(".", ",");
-  const over = metrics.purchases > 0 ? metrics.roas < target.targetRoas : spend >= target.cpaMax;
-  const near = !over && metrics.purchases === 0 && share >= 0.75;
-  const status = metrics.purchases > 0
-    ? `${metrics.purchases} achat${metrics.purchases > 1 ? "s" : ""} · ROAS ${metrics.roas.toFixed(2)} (cible ${roasLabel})`
-    : `sans achat · ${usd(spend)} dépensés sur ${usd(target.cpaMax)} (${Math.round(share * 100)} %)`;
-  const title = [
-    `${target.title} · panier ${usd(target.price)}${target.note ? ` (${target.note})` : ""}`,
-    `CPA max = ${usd(target.price)} ÷ ${roasLabel} = ${usd(target.cpaMax)}`,
-    `Règle : sans achat, couper dès ${usd(target.cpaMax)} dépensés ; avec achats, couper si le ROAS passe sous ${roasLabel}.`,
-    `Sur la période affichée : ${status}.`,
-    "Pour juger depuis le lancement, choisis une période qui couvre la date de création de la pub.",
-  ].join("\n");
-
+  const roas = target.targetRoas.toFixed(1).replace(".", ",");
   return (
     <span
-      title={title}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[8px] font-bold tabular-nums",
-        over && !paused
-          ? "bg-rose-600 text-white"
-          : near && !paused
-            ? "bg-amber-500 text-white"
-            : "bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-900/[0.06] dark:bg-slate-800 dark:text-slate-300"
-      )}
+      title={`${target.title} · ${usd(target.price)}${target.note ? ` (${target.note})` : ""} ÷ ${roas} = ${usd(target.cpaMax)}`}
+      className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-600 dark:text-slate-300"
     >
-      CPA max {usd(target.cpaMax)}
-      {metrics.purchases === 0 && metrics.spend > 0 ? <span className="font-medium opacity-80">· {Math.round(share * 100)} %</span> : null}
-      {over && !paused ? <span className="uppercase tracking-wide">· À couper</span> : null}
+      CPA max ${Math.floor(target.cpaMax)}
     </span>
   );
 }
@@ -1049,7 +1020,7 @@ export default function AdsPage() {
       }
     })();
   }, [tree]);
-  const adTargetsValue = useMemo(() => ({ targets: adTargets, fx }), [adTargets, fx]);
+  const adTargetsValue = useMemo(() => ({ targets: adTargets }), [adTargets]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -2639,13 +2610,13 @@ function AdsetRow({
       </HoverRow>
 
       {isOpen
-        ? orderAds(adset.ads, shared.sort).map((ad) => <AdRow key={ad.id} ad={ad} adsetName={adset.name} currency={currency} {...shared} />)
+        ? orderAds(adset.ads, shared.sort).map((ad) => <AdRow key={ad.id} ad={ad} adsetName={adset.name} {...shared} />)
         : null}
     </div>
   );
 }
 
-function AdRow({ ad, adsetName, currency, ...shared }: RowShared & { ad: AdNode; adsetName: string; currency: string }) {
+function AdRow({ ad, adsetName, ...shared }: RowShared & { ad: AdNode; adsetName: string }) {
   const dead = shared.deadAdIds.has(ad.id);
   const hs = shared.hsAdIds.get(ad.id);
   const paused = ad.status !== "ACTIVE";
@@ -2719,7 +2690,7 @@ function AdRow({ ad, adsetName, currency, ...shared }: RowShared & { ad: AdNode;
               Sans vente
             </span>
           ) : null}
-          <CpaMaxBadge adId={ad.id} metrics={m} currency={currency} paused={paused} />
+          <CpaMaxBadge adId={ad.id} />
           <CreatedPill value={ad.createdTime} />
         </div>
         <CreativeActions
