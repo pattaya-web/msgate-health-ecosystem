@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- fbcdn URLs are signed and short-lived, the optimizer cannot cache them. */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useContext } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, useContext } from "react";
 import { usePublishHermesContext } from "@/components/ask-hermes/page-context";
 import { createPortal } from "react-dom";
 import {
@@ -352,6 +352,63 @@ function KindBadge({ kind }: { kind: "campagne" | "adset" | "creative" }) {
       )}
     >
       {label}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * CPA max par créa : prix du produit (Shopify, via le lien de la pub) ÷ ROAS cible
+ * ------------------------------------------------------------------ */
+
+type AdTargetView = { title: string; price: number; note: string | null; cpaMax: number; targetRoas: number };
+
+const AdTargetsContext = createContext<{ targets: Record<string, AdTargetView>; fx: Record<string, number> }>({
+  targets: {},
+  fx: {},
+});
+
+const usd = (value: number) => `${value.toFixed(2).replace(".", ",")} $`;
+
+/**
+ * À côté de chaque créa : son CPA max, et « À couper » dès que la règle de Mady est franchie
+ * sur la période affichée (sans achat : dépense ≥ CPA max ; avec achats : ROAS < cible).
+ */
+function CpaMaxBadge({ adId, metrics, currency, paused }: { adId: string; metrics: Metrics; currency: string; paused: boolean }) {
+  const { targets, fx } = useContext(AdTargetsContext);
+  const target = targets[adId];
+  if (!target) return null;
+  // La dépense est dans la devise du compte, le prix en dollars : on ramène la dépense en dollars.
+  const spend = metrics.spend * (fx[currency] ?? 1);
+  const share = target.cpaMax ? spend / target.cpaMax : 0;
+  const roasLabel = target.targetRoas.toFixed(1).replace(".", ",");
+  const over = metrics.purchases > 0 ? metrics.roas < target.targetRoas : spend >= target.cpaMax;
+  const near = !over && metrics.purchases === 0 && share >= 0.75;
+  const status = metrics.purchases > 0
+    ? `${metrics.purchases} achat${metrics.purchases > 1 ? "s" : ""} · ROAS ${metrics.roas.toFixed(2)} (cible ${roasLabel})`
+    : `sans achat · ${usd(spend)} dépensés sur ${usd(target.cpaMax)} (${Math.round(share * 100)} %)`;
+  const title = [
+    `${target.title} · panier ${usd(target.price)}${target.note ? ` (${target.note})` : ""}`,
+    `CPA max = ${usd(target.price)} ÷ ${roasLabel} = ${usd(target.cpaMax)}`,
+    `Règle : sans achat, couper dès ${usd(target.cpaMax)} dépensés ; avec achats, couper si le ROAS passe sous ${roasLabel}.`,
+    `Sur la période affichée : ${status}.`,
+    "Pour juger depuis le lancement, choisis une période qui couvre la date de création de la pub.",
+  ].join("\n");
+
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[8px] font-bold tabular-nums",
+        over && !paused
+          ? "bg-rose-600 text-white"
+          : near && !paused
+            ? "bg-amber-500 text-white"
+            : "bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-900/[0.06] dark:bg-slate-800 dark:text-slate-300"
+      )}
+    >
+      CPA max {usd(target.cpaMax)}
+      {metrics.purchases === 0 && metrics.spend > 0 ? <span className="font-medium opacity-80">· {Math.round(share * 100)} %</span> : null}
+      {over && !paused ? <span className="uppercase tracking-wide">· À couper</span> : null}
     </span>
   );
 }
@@ -960,6 +1017,39 @@ export default function AdsPage() {
   }, []);
 
   const [tree, setTree] = useState<AdsTree | null>(null);
+  // CPA max de chaque créa (prix Shopify ÷ ROAS cible), demandé une fois par pub.
+  const [adTargets, setAdTargets] = useState<Record<string, AdTargetView>>({});
+  const askedTargets = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!tree) return;
+    const ids: string[] = [];
+    for (const group of tree.groups)
+      for (const account of group.accounts)
+        for (const campaign of account.campaigns)
+          for (const adset of campaign.adsets)
+            for (const ad of adset.ads)
+              if ((ad.status === "ACTIVE" || ad.metrics.spend > 0) && !askedTargets.current.has(ad.id)) ids.push(ad.id);
+    if (!ids.length) return;
+    ids.forEach((id) => askedTargets.current.add(id));
+    void (async () => {
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200);
+        try {
+          const res = await fetch("/api/meta/ad-targets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: chunk }),
+          });
+          const body = (await res.json().catch(() => ({}))) as { targets?: Record<string, AdTargetView> };
+          if (res.ok && body.targets) setAdTargets((prev) => ({ ...prev, ...body.targets }));
+          else chunk.forEach((id) => askedTargets.current.delete(id));
+        } catch {
+          chunk.forEach((id) => askedTargets.current.delete(id));
+        }
+      }
+    })();
+  }, [tree]);
+  const adTargetsValue = useMemo(() => ({ targets: adTargets, fx }), [adTargets, fx]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1575,6 +1665,7 @@ export default function AdsPage() {
   return (
     <RoasBreakevenContext.Provider value={objectives?.thresholds.meta ?? null}>
     <ProductThresholdsContext.Provider value={(objectives?.products ?? []).filter((product) => product.pattern).map((product) => ({ pattern: product.pattern, thresholds: product.meta }))}>
+    <AdTargetsContext.Provider value={adTargetsValue}>
     <div className="mb-2.5 flex flex-wrap items-center gap-2">
     <div className="inline-flex gap-0.5 rounded-xl bg-slate-100/80 p-0.5 dark:bg-slate-800/70">
       {(
@@ -2222,6 +2313,7 @@ export default function AdsPage() {
 
       <CreativePanel adId={panelAd} onOpenChange={(next) => !next && setPanelAd(null)} />
     </div>
+    </AdTargetsContext.Provider>
     </ProductThresholdsContext.Provider>
     </RoasBreakevenContext.Provider>
   );
@@ -2547,13 +2639,13 @@ function AdsetRow({
       </HoverRow>
 
       {isOpen
-        ? orderAds(adset.ads, shared.sort).map((ad) => <AdRow key={ad.id} ad={ad} adsetName={adset.name} {...shared} />)
+        ? orderAds(adset.ads, shared.sort).map((ad) => <AdRow key={ad.id} ad={ad} adsetName={adset.name} currency={currency} {...shared} />)
         : null}
     </div>
   );
 }
 
-function AdRow({ ad, adsetName, ...shared }: RowShared & { ad: AdNode; adsetName: string }) {
+function AdRow({ ad, adsetName, currency, ...shared }: RowShared & { ad: AdNode; adsetName: string; currency: string }) {
   const dead = shared.deadAdIds.has(ad.id);
   const hs = shared.hsAdIds.get(ad.id);
   const paused = ad.status !== "ACTIVE";
@@ -2627,6 +2719,7 @@ function AdRow({ ad, adsetName, ...shared }: RowShared & { ad: AdNode; adsetName
               Sans vente
             </span>
           ) : null}
+          <CpaMaxBadge adId={ad.id} metrics={m} currency={currency} paused={paused} />
           <CreatedPill value={ad.createdTime} />
         </div>
         <CreativeActions
