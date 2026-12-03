@@ -180,12 +180,11 @@ const ADMIN_SECTIONS: NavSection[] = [
   },
   {
     id: "admin-moosha",
-    label: "Moosha",
+    label: "Créative",
     items: [
       { href: "/moosha/studio", label: "Studio IA", icon: Clapperboard },
       { href: "/moosha/montage", label: "Montage", icon: Film },
       { href: "/moosha/drive", label: "Drive", icon: HardDrive },
-      { href: "/noah", label: "Noah · Instagram", icon: ListChecks },
     ],
   },
   {
