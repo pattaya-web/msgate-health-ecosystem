@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { KieCredit } from "@/components/layout/kie-credit";
+import { setUiLang, useUiLang } from "@/components/i18n/dom-translator";
 
 type NavItem = { href: string; label: string; icon: LucideIcon };
 type NavSection = { id: string; label: string; items: NavItem[] };
@@ -690,6 +691,7 @@ export function Sidebar({
           </div>
           <div className="mt-2.5 flex items-center justify-between gap-2">
             <span className="eyebrow">{realAssociate ? "associé" : previewAssociate ? "admin · vue Alison" : (user?.role ?? "viewer")}</span>
+            <LanguageToggle />
             <button
               onClick={() => {
                 logout();
@@ -704,5 +706,21 @@ export function Sidebar({
         </div>
       </div>
     </aside>
+  );
+}
+
+/** FR / EN : la langue de l'interface dans ce navigateur (un compte « lang: en » démarre en anglais). */
+function LanguageToggle() {
+  const lang = useUiLang();
+  return (
+    <button
+      type="button"
+      translate="no"
+      onClick={() => setUiLang(lang === "en" ? "fr" : "en")}
+      className="ml-auto inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300"
+      title={lang === "en" ? "Passer en français" : "Switch to English"}
+    >
+      {lang === "en" ? "FR" : "EN"}
+    </button>
   );
 }

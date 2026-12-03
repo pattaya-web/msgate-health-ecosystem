@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist_Mono, Instrument_Sans, Instrument_Serif, TikTok_Sans } from "next/font/google";
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/lib/auth/auth-context";
+import { DomTranslator } from "@/components/i18n/dom-translator";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { UpdateBar } from "@/components/layout/update-bar";
 import "./globals.css";
@@ -95,6 +96,7 @@ export default function RootLayout({
       >
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem disableTransitionOnChange>
           <AuthProvider>
+            <DomTranslator />
             <UpdateBar />
             {children}
             <Toaster

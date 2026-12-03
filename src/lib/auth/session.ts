@@ -31,6 +31,8 @@ export type AuthUserEntry = {
   hash: string | null;
   /** Mot de passe de démonstration, jamais présent en production. */
   demoPassword?: string;
+  /** Langue de l'interface (« en » : CRM en anglais, ex. Alexander). Absent = français. */
+  lang?: "en";
 };
 
 export type AuthUsers = { users: AuthUserEntry[]; source: "env" | "demo" | "none"; error?: string };
@@ -72,7 +74,7 @@ export function loadAuthUsers(): AuthUsers {
       if (!/^[a-z0-9._+@-]{2,120}$/.test(email) || !ROLES.includes(role as UserRole) || !hash.startsWith("$scrypt$")) {
         return { users: [], source: "none", error: "Une entrée de AUTH_USERS est incomplète (identifiant, role, hash scrypt attendus)" };
       }
-      users.push({ email, role: role as UserRole, hash });
+      users.push({ email, role: role as UserRole, hash, ...((entry as { lang?: unknown }).lang === "en" ? { lang: "en" as const } : {}) });
     }
     if (!users.length) return { users: [], source: "none", error: "AUTH_USERS est vide" };
     /*
@@ -113,7 +115,8 @@ export function appUserFor(session: SessionUser): AppUser {
     .filter(Boolean)
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(" ");
-  return { id: `user-${session.role}`, email: session.email, full_name: full_name || session.email, role: session.role };
+  const lang = loadAuthUsers().users.find((user) => user.email === session.email)?.lang;
+  return { id: `user-${session.role}`, email: session.email, full_name: full_name || session.email, role: session.role, ...(lang ? { lang } : {}) };
 }
 
 function b64url(value: string | Buffer) {

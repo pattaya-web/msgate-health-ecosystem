@@ -46,6 +46,8 @@ export interface AppUser {
   full_name: string;
   role: UserRole;
   avatar_url?: string;
+  /** Langue de l'interface choisie pour ce compte (« en » = CRM en anglais). */
+  lang?: "en";
 }
 
 export interface Ibo {
