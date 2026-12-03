@@ -71,7 +71,8 @@ export class Translator {
           const slot = /^\{(\d+)\}$/.exec(part);
           if (slot) {
             order.push(Number(slot[1]));
-            source += "(.+?)";
+            // Une valeur peut être vide (le « s » du pluriel quand il n'y en a qu'un).
+            source += "(.*?)";
           } else {
             source += escape(part);
             literal += part;
@@ -122,14 +123,14 @@ export class Translator {
           if (at < 0) return "";
           const value = match[at + 1];
           // Une valeur elle-même française (« taux BCE du 03/12 ») est traduite aussi.
-          return depth < 2 ? (this.translate(value, depth + 1) ?? value) : value;
+          return depth < 4 ? (this.translate(value, depth + 1) ?? value) : value;
         });
         break;
       }
     }
     if (en === undefined) en = translateDate(key) ?? undefined;
     // Le point final (ou « … ») ajouté autour d'un texte connu.
-    if (en === undefined && depth < 2) {
+    if (en === undefined && depth < 4) {
       const tail = /([.…:!?]+)$/.exec(key)?.[1];
       if (tail && key.length > tail.length) {
         const inner = this.whole(key.slice(0, -tail.length).trim(), depth + 1);
