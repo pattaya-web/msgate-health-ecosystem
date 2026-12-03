@@ -8,7 +8,7 @@ import { GenerationWatcher } from "@/components/layout/generation-watcher";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { NavProgress } from "@/components/layout/nav-progress";
 import { RefreshButton } from "@/components/layout/refresh-button";
-import { Sidebar, currentPage, type MenuKind } from "@/components/layout/sidebar";
+import { Sidebar, currentPage, isHiddenFor, type MenuKind } from "@/components/layout/sidebar";
 import { EnvBadge } from "@/components/layout/env-badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { TimezoneClocks } from "@/components/layout/timezone-clocks";
@@ -64,6 +64,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // Un closer : son agenda seulement.
     (isCloser && !(pathname === CLOSER_HOME || pathname?.startsWith(`${CLOSER_HOME}/`))) ||
     (isAssistant && !assistantAllowed) ||
+    // Les pages retirées à ce compte (Process, Ecosystem pour Alexander) : retour à l'accueil.
+    isHiddenFor(user?.email, pathname ?? "") ||
     (isAssociate &&
       !(pathname === ASSOCIATE_HOME || pathname?.startsWith(`${ASSOCIATE_HOME}/`) || ASSOCIATE_EXTRA.some((path) => pathname === path || pathname?.startsWith(`${path}/`))));
   const wideContent =

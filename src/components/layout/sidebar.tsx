@@ -241,6 +241,22 @@ const ADMIN_SECTIONS: NavSection[] = [
   },
 ];
 
+/** Pages retirées du menu et fermées pour certains comptes (identifiant de connexion) : Alexander n'a ni Process ni Ecosystem. */
+const HIDDEN_PAGES: Record<string, string[]> = { alexander: ["/process", "/ecosystem"] };
+
+/** Vrai si cette adresse fait partie des pages retirées à ce compte (Process couvre aussi les SOP). */
+export function isHiddenFor(email: string | undefined, pathname: string) {
+  return (HIDDEN_PAGES[email ?? ""] ?? []).some((href) => isActive(href, pathname));
+}
+
+function withoutHidden(sections: NavSection[], email: string | undefined) {
+  const hidden = HIDDEN_PAGES[email ?? ""];
+  if (!hidden) return sections;
+  return sections
+    .map((section) => ({ ...section, items: section.items.filter((item) => !hidden.includes(item.href)) }))
+    .filter((section) => section.items.length > 0);
+}
+
 /** Quelle barre s'affiche : celle du rôle associé, celle de l'admin, ou la barre réglable des autres rôles. */
 export type MenuKind = "associate" | "assistant" | "closer" | "admin" | "default";
 
@@ -425,7 +441,10 @@ export function Sidebar({
   const fixedMenu = kind !== "default";
   const openKey = kind === "admin" ? ADMIN_SECTIONS_KEY : SECTIONS_KEY;
   const [sections, setSections] = useState<NavSection[]>(() => (realAssociate ? ASSOCIATE_SECTIONS : applyOrder(loadOrder())));
-  const visible = kind === "closer" ? CLOSER_SECTIONS : kind === "assistant" ? ASSISTANT_SECTIONS : kind === "associate" ? ASSOCIATE_SECTIONS : kind === "admin" ? ADMIN_SECTIONS : sections;
+  const visible = withoutHidden(
+    kind === "closer" ? CLOSER_SECTIONS : kind === "assistant" ? ASSISTANT_SECTIONS : kind === "associate" ? ASSOCIATE_SECTIONS : kind === "admin" ? ADMIN_SECTIONS : sections,
+    user?.email
+  );
   const [custom, setCustom] = useState<boolean>(() => !realAssociate && loadOrder() !== null);
   // La barre est remontée à chaque changement de vue (clé posée dans AppShell) : les sections dépliées repartent de la bonne liste.
   const [open, setOpen] = useState<string[]>(() => initialOpen(visible, pathname, openKey));
