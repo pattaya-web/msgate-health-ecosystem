@@ -675,9 +675,11 @@ export function Sidebar({
   );
 }
 
-/** FR / EN : la langue de l'interface dans ce navigateur (un compte « lang: en » démarre en anglais). */
+/** FR / EN : la langue de l'interface dans ce navigateur. Absent pour un compte « lang: en » (Alexander), qui reste en anglais. */
 function LanguageToggle() {
   const lang = useUiLang();
+  const { user } = useAuth();
+  if (user?.lang === "en") return null;
   return (
     <button
       type="button"

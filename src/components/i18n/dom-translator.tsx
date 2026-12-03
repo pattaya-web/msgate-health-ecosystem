@@ -41,8 +41,10 @@ export function useUiLang(): UiLang {
   const { user, loading } = useAuth();
   const choice = useSyncExternalStore(subscribe, choiceSnapshot, serverSnapshot);
   const last = useSyncExternalStore(subscribe, lastSnapshot, serverSnapshot);
+  // Un compte en anglais (Alexander) reste en anglais : pas de retour au français possible.
+  if (user?.lang === "en") return "en";
   if (choice) return choice;
-  if (user) return user.lang === "en" ? "en" : "fr";
+  if (user) return "fr";
   return loading || !user ? (last ?? "fr") : "fr";
 }
 
