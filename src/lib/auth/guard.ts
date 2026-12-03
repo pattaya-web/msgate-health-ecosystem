@@ -78,6 +78,8 @@ const ASSOCIATE_READ = new Set([
   "/api/creative-pipeline",
   // L'onglet « Matin » de l'Ads Manager.
   "/api/metrics/morning",
+  // Le pipeline produits (Mainsheet US).
+  "/api/product-pipeline",
 ]);
 const ASSOCIATE_WRITE = new Set([
   "/api/associate/partnership",
@@ -92,6 +94,7 @@ const ASSOCIATE_WRITE = new Set([
   "/api/meta/ad-copy",
   // Le pipeline créa : briefs, statuts, réglages, journal.
   "/api/creative-pipeline",
+  "/api/product-pipeline",
 ]);
 
 /**

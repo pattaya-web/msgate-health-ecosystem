@@ -70,3 +70,7 @@ lesson*.html
 /data/db.json.*.tmp
 /data/media/
 /data/ig-cookies.txt
+
+# Pipeline produits (données du serveur, jamais dans le dépôt)
+/data/product-pipeline.json
+/data/product-pipeline.json.*.tmp

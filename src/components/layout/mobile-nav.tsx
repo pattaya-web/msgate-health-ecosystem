@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Clapperboard, Film, Handshake, Lightbulb, ListChecks, Mail, Megaphone, Menu, Workflow } from "lucide-react";
+import { BarChart3, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Clapperboard, Film, Handshake, Kanban, Lightbulb, ListChecks, Mail, Megaphone, Menu, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 
@@ -22,6 +22,7 @@ const associateItems = [
 /** L'admin : ses ventes et le Meta Ads Manager ; le reste passe par « Menu ». */
 const adminItems = [
   { href: "/associate", label: "Ventes", icon: Handshake },
+  { href: "/pipeline", label: "Pipeline", icon: Kanban },
   { href: "/ads", label: "Ads", icon: Megaphone },
 ];
 
