@@ -164,7 +164,129 @@ function AlertRow({ alert }: { alert: Alert }) {
   );
 }
 
+/** Une phase de la méthode : ses jours, son nom, ce qu'on fait, et la condition pour passer à la suivante. */
+function PhaseCard({ step, days, name, color, lines, pass }: { step: number; days: string; name: string; color: string; lines: string[]; pass: string }) {
+  return (
+    <div className="flex flex-col rounded-2xl p-4" style={{ background: `color-mix(in srgb, ${color} 9%, transparent)`, boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${color} 45%, transparent)` }}>
+      <div className="flex items-center gap-2">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-bold text-white" style={{ background: color }}>
+          {step}
+        </span>
+        <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color }}>
+          {days}
+        </span>
+      </div>
+      <p className="mt-2 text-[19px] font-bold leading-tight" style={{ color: "var(--ink)" }}>
+        {name}
+      </p>
+      <ul className="mt-2 flex-1 space-y-1.5">
+        {lines.map((line) => (
+          <li key={line} className="flex gap-1.5 text-[13px] leading-snug" style={{ color: "var(--ink-2)" }}>
+            <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full" style={{ background: color }} />
+            <span>{line}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-3 rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold" style={{ background: `color-mix(in srgb, ${color} 14%, transparent)`, color: "var(--ink)" }}>
+        {pass}
+      </p>
+    </div>
+  );
+}
+
+/** Une règle simple en grosse case : la valeur, puis ce qu'elle veut dire. */
+function RuleTile({ label, value, sub, color }: { label: string; value: string; sub: string; color: string }) {
+  return (
+    <div className="rounded-2xl px-4 py-3" style={{ background: `color-mix(in srgb, ${color} 10%, transparent)`, boxShadow: `inset 0 0 0 1.5px color-mix(in srgb, ${color} 50%, transparent)` }}>
+      <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color }}>
+        {label}
+      </p>
+      <p className="mt-0.5 text-[30px] font-bold leading-none tabular-nums" style={{ color }}>
+        {value}
+      </p>
+      <p className="mt-1.5 text-[12.5px] leading-snug" style={{ color: "var(--ink-2)" }}>
+        {sub}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Pilotage : la méthode Meta Ads en cases simples (ROAS 1,8 pour scaler,
+ * testing day 0-3, scaling testing day 4-10, hyperscaling après day 10).
+ * Les chiffres détaillés de Venom restent repliés dessous et ne se chargent
+ * qu'à l'ouverture.
+ */
 export default function PilotagePage() {
+  const [details, setDetails] = useState(false);
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-4">
+      <div>
+        <h1 className="text-[26px] font-semibold leading-tight tracking-tight" style={{ color: "var(--ink)" }}>
+          Pilotage
+        </h1>
+        <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--ink-3)" }}>
+          La méthode, en 3 phases. On juge toujours sur 3 jours.
+        </p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <RuleTile label="ROAS cible pour scaler" value="1,8" sub="Créa, campagne ou produit sous 1,8 : on coupe." color="#16a34a" />
+        <RuleTile label="Test validé" value="1,5" sub="ROAS 1,5 à la fin du testing (day 3) : on passe en scaling testing." color="#2563eb" />
+        <RuleTile label="On juge sur" value="3 jours" sub="Jamais sur une seule journée. CPA trop haut sur 3 jours : on coupe." color="#b45309" />
+      </div>
+
+      <div className="grid gap-3 lg:grid-cols-3">
+        <PhaseCard
+          step={1}
+          days="Day 0 → Day 3"
+          name="Testing"
+          color="#2563eb"
+          lines={["Budget : 50 $ par jour.", "1 campagne, 1 adset."]}
+          pass="Pour passer : ROAS 1,5 sur les 3 jours."
+        />
+        <PhaseCard
+          step={2}
+          days="Day 4 → Day 10"
+          name="Scaling testing"
+          color="#7c3aed"
+          lines={[
+            "Même campagne : on ajoute 3 nouveaux adsets.",
+            "3 nouvelles créas, une par nouvel adset : 4 adsets en tout.",
+            "On coupe en route ce qui a des stats mauvaises (CPA…), jugé sur 3 jours.",
+          ]}
+          pass="Pour passer : ROAS 1,7 – 1,8 au day 9 ou 10."
+        />
+        <PhaseCard
+          step={3}
+          days="Après Day 10"
+          name="Hyperscaling"
+          color="#16a34a"
+          lines={[
+            "Nouvelle campagne en CBO, budget 150 $ par jour.",
+            "La créa gagnante en post ID.",
+            "Elle continue aussi de tourner dans la campagne Scaling testing.",
+          ]}
+          pass="Tenir ROAS 1,8 ; en dessous, on coupe."
+        />
+      </div>
+
+      <button
+        type="button"
+        onClick={() => setDetails((open) => !open)}
+        className="r-card flex w-full items-center justify-between px-4 py-3 text-left text-[13px] font-semibold"
+        style={{ color: "var(--ink)" }}
+        aria-expanded={details}
+      >
+        <span>Chiffres détaillés Venom : profit, conversion, alertes</span>
+        <span className="r-sub font-normal">{details ? "Masquer" : "Afficher"}</span>
+      </button>
+      {details ? <PilotageDetails /> : null}
+    </div>
+  );
+}
+
+function PilotageDetails() {
   const [report, setReport] = useState<PilotageReport | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -205,21 +327,13 @@ export default function PilotagePage() {
   const today = reportToday();
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-4">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="r-chip">
-              <Compass className="h-3.5 w-3.5" /> Venom · {dayLabel(today)}
-            </span>
-            {report ? <span className="r-chip">3 derniers jours : {dayLabel(report.days.d3)} → {dayLabel(report.days.d1)}</span> : null}
-          </div>
-          <h1 className="text-[26px] font-semibold leading-tight tracking-tight" style={{ color: "var(--ink)" }}>
-            Pilotage
-          </h1>
-          <p className="mt-0.5 text-[12.5px]" style={{ color: "var(--ink-3)" }}>
-            Les objectifs à tenir pour être rentable, où on en est, et ce qui cloche.
-          </p>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <span className="r-chip">
+            <Compass className="h-3.5 w-3.5" /> Venom · {dayLabel(today)}
+          </span>
+          {report ? <span className="r-chip">3 derniers jours : {dayLabel(report.days.d3)} → {dayLabel(report.days.d1)}</span> : null}
         </div>
         <button type="button" onClick={() => void load(true)} className="r-icon h-10 w-10 shrink-0 rounded-full" title="Actualiser" aria-label="Actualiser">
           <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />

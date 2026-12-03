@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { RefreshCw, Store } from "lucide-react";
+import { ChevronDown, RefreshCw, Store } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { DateRangePicker, type DateRange } from "@/components/phoenix/date-range-picker";
 
@@ -63,10 +63,57 @@ export function useNow() {
   return now;
 }
 
+const SHOP_KEY = "msgate-shop";
+
+/**
+ * Le choix de la boutique : une seule est branchée pour l'instant, les
+ * suivantes s'ajouteront à la liste. Le choix est gardé dans ce navigateur.
+ */
+function ShopSelect({ shops }: { shops: string[] }) {
+  const [chosen, setChosen] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return localStorage.getItem(SHOP_KEY);
+    } catch {
+      return null;
+    }
+  });
+  const value = chosen && shops.includes(chosen) ? chosen : (shops[0] ?? "");
+  return (
+    <label className="r-chip relative cursor-pointer" title="Choisir la boutique">
+      <Store className="h-3.5 w-3.5" />
+      <select
+        value={value}
+        onChange={(event) => {
+          setChosen(event.target.value);
+          try {
+            localStorage.setItem(SHOP_KEY, event.target.value);
+          } catch {
+            // le choix reste valable jusqu'au rechargement
+          }
+        }}
+        className="cursor-pointer appearance-none bg-transparent pr-5 text-inherit outline-none"
+        aria-label="Boutique"
+      >
+        {shops.length ? null : <option value="">Boutique</option>}
+        {shops.map((shop) => (
+          <option key={shop} value={shop}>
+            {shop}
+          </option>
+        ))}
+        <option value="__soon" disabled>
+          Autres boutiques : bientôt
+        </option>
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 opacity-60" />
+    </label>
+  );
+}
+
 export function AssociateHeader({
   title,
   subtitle,
-  shop,
+  shops,
   range,
   onRange,
   loading,
@@ -76,7 +123,8 @@ export function AssociateHeader({
 }: {
   title: string;
   subtitle: string;
-  shop: string | null;
+  /** Les boutiques branchées (domaines), au choix dans le menu déroulant. */
+  shops: string[];
   range: DateRange;
   onRange: (next: DateRange) => void;
   loading: boolean;
@@ -89,12 +137,7 @@ export function AssociateHeader({
     <div className="r-rise flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:gap-x-4">
       <div className="min-w-0 sm:flex-1">
         <div className="mb-2 flex flex-wrap items-center gap-2">
-          {shop ? (
-            <span className="r-chip">
-              <Store className="h-3.5 w-3.5" />
-              {shop}
-            </span>
-          ) : null}
+          <ShopSelect shops={shops} />
           <span className="r-chip" title="Ventes Shopify relues toutes les 30 s, dépense Meta chaque minute, page rafraîchie toutes les 15 s">
             <span className="r-live-dot" />
             Temps réel · {ago(liveAt, now)}

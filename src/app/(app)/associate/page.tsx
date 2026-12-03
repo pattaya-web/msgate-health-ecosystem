@@ -236,9 +236,9 @@ export default function AssociatePage() {
       ) : null}
 
       <AssociateHeader
-        title={overview?.shop.name ?? "Venom"}
+        title="Ventes & Meta Ads"
         subtitle={sales ? `${usd(sales.revenue)} de chiffre d'affaires sur la période` : "Chargement…"}
-        shop={null}
+        shops={overview?.shop.domains ?? []}
         range={range}
         onRange={setRange}
         loading={loading}

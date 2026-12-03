@@ -49,7 +49,7 @@ export default function AssociateProfitPage() {
       <AssociateHeader
         title="Profit"
         subtitle="Ce qu'il reste une fois les articles, les frais et la pub payés"
-        shop={overview?.shop.name ?? null}
+        shops={overview?.shop.domains ?? []}
         range={range}
         onRange={setRange}
         loading={loading}
