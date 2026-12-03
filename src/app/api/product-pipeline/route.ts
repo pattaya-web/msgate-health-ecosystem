@@ -12,9 +12,10 @@ export const dynamic = "force-dynamic";
  * navigateur le relit souvent sans retélécharger toute la liste.
  */
 export async function GET(request: Request) {
-  const known = Number(new URL(request.url).searchParams.get("v"));
+  const param = new URL(request.url).searchParams.get("v");
   const version = await pipelineVersion();
-  if (Number.isFinite(known) && known === version) return NextResponse.json({ unchanged: true, version });
+  // Sans ?v (premier chargement), toujours renvoyer la liste, même vide (version 0).
+  if (param !== null && param !== "" && Number(param) === version) return NextResponse.json({ unchanged: true, version });
   return NextResponse.json({ products: await listProducts(), version });
 }
 
