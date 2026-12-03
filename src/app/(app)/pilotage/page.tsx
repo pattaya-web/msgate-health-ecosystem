@@ -242,7 +242,7 @@ export default function PilotagePage() {
           days="Day 0 → Day 3"
           name="Testing"
           color="#2563eb"
-          lines={["Budget : 50 $ par jour.", "1 campagne, 1 adset."]}
+          lines={["Campagne en ABO.", "Budget : 50 $ par jour.", "1 campagne, 1 adset."]}
           pass="Pour passer : ROAS 1,5 sur les 3 jours."
         />
         <PhaseCard
@@ -253,6 +253,8 @@ export default function PilotagePage() {
           lines={[
             "Même campagne : on ajoute 3 nouveaux adsets.",
             "3 nouvelles créas, une par nouvel adset : 4 adsets en tout.",
+            "Chaque nouvel adset : 50 $ par jour aussi.",
+            "Un adset qui prend bien (ROAS vraiment élevé) : on monte son budget de 20 %.",
             "On coupe en route ce qui a des stats mauvaises (CPA…), jugé sur 3 jours.",
           ]}
           pass="Pour passer : ROAS 1,7 – 1,8 au day 9 ou 10."
