@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- fbcdn URLs are signed and short-lived, the optimizer cannot cache them. */
 
-import { useCallback, useEffect, useMemo, useRef, useState, useContext } from "react";
+import { createContext, useCallback, useEffect, useMemo, useRef, useState, useContext } from "react";
 import { usePublishHermesContext } from "@/components/ask-hermes/page-context";
 import { createPortal } from "react-dom";
 import {
@@ -49,7 +49,6 @@ import { ConnectBmButton } from "@/components/ads/connect-bm-dialog";
 import { HS_SPEND_MIN, PROMO_LABEL, PROMO_ROAS_MIN, collectAdsAlerts, type PromoTarget } from "@/components/ads/alerts-rail";
 import { MobilePilot } from "@/components/ads/mobile-pilot";
 import { ProductThresholdsContext, RoasBreakevenContext, roasToneFor, useRoasTone } from "@/components/ads/roas-tone";
-import { ObjectivesBar } from "@/components/ads/objectives-bar";
 import { ScalingRamp } from "@/components/ads/scaling-ramp";
 import { CreativePipeline } from "@/components/ads/creative-pipeline";
 import { MorningView } from "@/components/ads/morning-view";
@@ -353,6 +352,34 @@ function KindBadge({ kind }: { kind: "campagne" | "adset" | "creative" }) {
       )}
     >
       {label}
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * CPA max par créa : prix du produit (Shopify, via le lien de la pub) ÷ ROAS cible
+ * ------------------------------------------------------------------ */
+
+type AdTargetView = { title: string; price: number; note: string | null; cpaMax: number; targetRoas: number };
+
+const AdTargetsContext = createContext<{ targets: Record<string, AdTargetView> }>({
+  targets: {},
+});
+
+const usd = (value: number) => `${value.toFixed(2).replace(".", ",")} $`;
+
+/** À côté de chaque créa, son CPA max en dollars ronds (« CPA max $38 ») : Mady juge elle-même, sans couleur. */
+function CpaMaxBadge({ adId }: { adId: string }) {
+  const { targets } = useContext(AdTargetsContext);
+  const target = targets[adId];
+  if (!target) return null;
+  const roas = target.targetRoas.toFixed(1).replace(".", ",");
+  return (
+    <span
+      title={`${target.title} · ${usd(target.price)}${target.note ? ` (${target.note})` : ""} ÷ ${roas} = ${usd(target.cpaMax)}`}
+      className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-600 dark:text-slate-300"
+    >
+      CPA max ${Math.floor(target.cpaMax)}
     </span>
   );
 }
@@ -961,6 +988,39 @@ export default function AdsPage() {
   }, []);
 
   const [tree, setTree] = useState<AdsTree | null>(null);
+  // CPA max de chaque créa (prix Shopify ÷ ROAS cible), demandé une fois par pub.
+  const [adTargets, setAdTargets] = useState<Record<string, AdTargetView>>({});
+  const askedTargets = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!tree) return;
+    const ids: string[] = [];
+    for (const group of tree.groups)
+      for (const account of group.accounts)
+        for (const campaign of account.campaigns)
+          for (const adset of campaign.adsets)
+            for (const ad of adset.ads)
+              if ((ad.status === "ACTIVE" || ad.metrics.spend > 0) && !askedTargets.current.has(ad.id)) ids.push(ad.id);
+    if (!ids.length) return;
+    ids.forEach((id) => askedTargets.current.add(id));
+    void (async () => {
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200);
+        try {
+          const res = await fetch("/api/meta/ad-targets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ids: chunk }),
+          });
+          const body = (await res.json().catch(() => ({}))) as { targets?: Record<string, AdTargetView> };
+          if (res.ok && body.targets) setAdTargets((prev) => ({ ...prev, ...body.targets }));
+          else chunk.forEach((id) => askedTargets.current.delete(id));
+        } catch {
+          chunk.forEach((id) => askedTargets.current.delete(id));
+        }
+      }
+    })();
+  }, [tree]);
+  const adTargetsValue = useMemo(() => ({ targets: adTargets }), [adTargets]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1033,7 +1093,7 @@ export default function AdsPage() {
       // stockage refusé : sans gravité
     }
   };
-  const [objectivesLoading, setObjectivesLoading] = useState(false);
+  const [, setObjectivesLoading] = useState(false);
   const [shopify, setShopify] = useState<{
     netSales: number;
     orders: number;
@@ -1132,7 +1192,8 @@ export default function AdsPage() {
 
     void (async () => {
       try {
-        const res = await fetch(`/api/shopify/daily?start=${window.start}&end=${window.end}`);
+        // CA lu directement dans Shopify (boutique SHOPIFY_SHOP_DOMAIN, aujourd'hui Moosha), comme du temps de Venom.
+        const res = await fetch(`/api/shopify/daily?start=${window.start}&end=${window.end}`, { cache: "no-store" });
         const body = await res.json();
         if (cancelled) return;
         if (!res.ok) throw new Error(body.error || "Shopify indisponible");
@@ -1575,6 +1636,7 @@ export default function AdsPage() {
   return (
     <RoasBreakevenContext.Provider value={objectives?.thresholds.meta ?? null}>
     <ProductThresholdsContext.Provider value={(objectives?.products ?? []).filter((product) => product.pattern).map((product) => ({ pattern: product.pattern, thresholds: product.meta }))}>
+    <AdTargetsContext.Provider value={adTargetsValue}>
     <div className="mb-2.5 flex flex-wrap items-center gap-2">
     <div className="inline-flex gap-0.5 rounded-xl bg-slate-100/80 p-0.5 dark:bg-slate-800/70">
       {(
@@ -1691,12 +1753,8 @@ export default function AdsPage() {
       </div>
 
       <div className="order-1 lg:order-1">
-        <ObjectivesBar
-          data={objectives}
-          loading={objectivesLoading}
-          periodLabel={preset === "today" ? "aujourd'hui" : preset === "yesterday" ? "hier" : preset === "last_3d" ? "3 j" : preset === "last_7d" ? "7 j" : preset === "last_30d" ? "30 j" : "période"}
-        />
-        <div className="mt-1.5">
+        {/* Barre « Objectifs » (seuils calculés sur le produit Venom à 29,99 $) retirée à la demande de Mady. */}
+        <div>
           {view === "tout" ? (
           <ScalingRamp
             onApplied={(level, id, patch) => {
@@ -1832,7 +1890,7 @@ export default function AdsPage() {
                 : "—"}
           </p>
           <p className="mt-0.5 truncate text-[9.5px] tabular-nums text-slate-400">
-            {objectives?.thresholds.breakeven != null ? `ROAS réel : Shopify ÷ spend total · minimum ${objectives.thresholds.breakeven.toFixed(2)}` : " "}
+            ROAS réel : CA Shopify ÷ spend total
           </p>
         </div>
       </div>
@@ -2226,6 +2284,7 @@ export default function AdsPage() {
 
       <CreativePanel adId={panelAd} onOpenChange={(next) => !next && setPanelAd(null)} />
     </div>
+    </AdTargetsContext.Provider>
     </ProductThresholdsContext.Provider>
     </RoasBreakevenContext.Provider>
   );
@@ -2631,6 +2690,7 @@ function AdRow({ ad, adsetName, ...shared }: RowShared & { ad: AdNode; adsetName
               Sans vente
             </span>
           ) : null}
+          <CpaMaxBadge adId={ad.id} />
           <CreatedPill value={ad.createdTime} />
         </div>
         <CreativeActions
