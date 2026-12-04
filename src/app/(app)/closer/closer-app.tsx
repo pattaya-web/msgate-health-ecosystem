@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { CLOSING_SCRIPT } from "@/lib/closer/scripts";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AdminMailCard, CloserMailCard } from "./mail-card";
+import { AdminMailForm, CloserMailCard } from "./mail-card";
 import { AddCallModal, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, isCalled } from "./lead-tasks";
 
 /** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
@@ -448,7 +448,12 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
         </>
       )}
 
-      {tab === "mail" && (isAdmin ? <AdminMailCard closers={data.closers} onAct={act} /> : <CloserMailCard mail={data.me?.mail ?? null} />)}
+      {tab === "mail" && (
+        <>
+          <CloserMailCard mail={data.mail} />
+          {isAdmin && <AdminMailForm mail={data.mail} onAct={act} />}
+        </>
+      )}
 
       {tab === "scripts" && <ScriptsSection />}
 

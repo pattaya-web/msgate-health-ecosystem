@@ -37,13 +37,6 @@ export type Closer = {
   meetUrl?: string;
   /** Mot de passe simple choisi par l'admin (haché), pour se connecter sur /login avec son identifiant. */
   passwordHash?: string;
-  /**
-   * Sa boîte mail pro (Private Email de Namecheap) : l'adresse et son mot de passe,
-   * saisis par l'admin et montrés au closer sur /closer/mail pour qu'il s'y connecte vite.
-   * Gardés sur le disque du serveur seulement (jamais dans le dépôt).
-   */
-  mailAddress?: string;
-  mailPassword?: string;
   /** Clé du lien d'accès personnel (régénérable). */
   accessToken: string;
   active: boolean;
@@ -101,7 +94,13 @@ export type CloserCall = {
   updatedAt: string;
 };
 
-export type CloserStore = { closers: Closer[]; calls: CloserCall[]; leads: CloserLead[] };
+/**
+ * La boîte mail commune des closers (Private Email de Namecheap) : saisie par
+ * l'admin, montrée à tous les closers sur /closer/mail. Gardée sur le disque du
+ * serveur seulement (le dépôt est public).
+ */
+export type CloserMailbox = { address: string; password: string };
+export type CloserStore = { closers: Closer[]; calls: CloserCall[]; leads: CloserLead[]; mail?: CloserMailbox };
 
 const FILE = path.join(STORAGE_ROOT, ".msgate-cache", "closers.json");
 const EMPTY: CloserStore = { closers: [], calls: [], leads: [] };
@@ -111,6 +110,7 @@ function normalize(raw: Partial<CloserStore> | null): CloserStore {
     closers: Array.isArray(raw?.closers) ? raw!.closers : [],
     calls: Array.isArray(raw?.calls) ? raw!.calls : [],
     leads: Array.isArray(raw?.leads) ? raw!.leads : [],
+    ...(raw?.mail && typeof raw.mail.address === "string" ? { mail: { address: raw.mail.address, password: typeof raw.mail.password === "string" ? raw.mail.password : "" } } : {}),
   };
 }
 
