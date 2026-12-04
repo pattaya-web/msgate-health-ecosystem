@@ -34,17 +34,21 @@ export const REASON_LABEL: Record<LeadReason, string> = {
   "credit-550": "Crédit 550–599",
 };
 
-const norm = (value: string) => value.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, "");
-
 export function creditOf(lead: CloserLead) {
   return lead.answers.find((answer) => answer.label === "Score de crédit")?.value ?? "";
 }
 
-/** Pourquoi ce lead est à appeler ; null = on ne l'appelle pas. */
+/**
+ * Pourquoi ce lead est à appeler ; null = on ne l'appelle pas.
+ * Depuis le 04/12/2026 (consigne de Mady) : seulement les leads qualifiés.
+ * Les « à vérifier » et les 550–599 restent dans le CRM sans être à appeler ;
+ * pour les remettre, rétablir les deux lignes en commentaire.
+ */
 export function leadReason(lead: CloserLead): LeadReason | null {
   if (lead.eligibility === "qualified") return "qualified";
-  if (lead.eligibility === "review") return "review";
-  return norm(creditOf(lead)) === "550-599" ? "credit-550" : null;
+  // if (lead.eligibility === "review") return "review";
+  // return creditOf(lead).replace(/[–—]/g, "-").replace(/\s+/g, "") === "550-599" ? "credit-550" : null;
+  return null;
 }
 
 /* Fuseau principal de chaque État US (abréviation ou nom complet), comme sur IBOState. */

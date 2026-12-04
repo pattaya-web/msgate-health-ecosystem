@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookOpenText, CalendarPlus, Check, CircleCheck, Copy, FileText, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
+import { BookOpenText, CalendarPlus, Check, CircleCheck, Copy, FileText, Mail, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import type { LeadView } from "@/app/api/closer/route";
 import { creditOf, followUpText, type LeadReason } from "@/lib/closer/leads";
@@ -152,7 +152,7 @@ export function LeadsCard({ leads, now, onOpen, onAct, showOwner }: { leads: Lea
         </h2>
         <span className="text-[13px] font-semibold text-slate-500">{left} à appeler</span>
       </div>
-      <p className="mb-3 text-[13px] text-slate-500">WhatsApp d&apos;abord, sinon son numéro. Pas de réponse : le message (dans sa fiche). Puis coche ✓.</p>
+      <p className="mb-3 text-[13px] text-slate-500">WhatsApp d&apos;abord, sinon son numéro. Pas de réponse : le message, puis le mail (dans sa fiche). Puis coche la case.</p>
       {list.length === 0 ? (
         <p className="py-6 text-center text-[14px] text-slate-500">Aucun lead pour l&apos;instant. Les nouveaux arrivent ici tout seuls.</p>
       ) : (
@@ -172,7 +172,7 @@ export function LeadsCard({ leads, now, onOpen, onAct, showOwner }: { leads: Lea
                 <button type="button" onClick={() => onOpen(lead.id)} className="min-w-0 flex-1 text-left">
                   <p className="truncate text-[15px] font-semibold">{lead.name || lead.email || lead.phone}</p>
                   <p className="truncate text-[12px] text-slate-500">
-                    {creditOf(lead) || "—"} · {state(lead.place) || "—"} · {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui{late ? " 🌙" : ""}
+                    {creditOf(lead) || "—"} · {state(lead.place) || "—"} · {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui{late ? " (trop tôt ou trop tard)" : ""}
                     {showOwner ? ` · ${showOwner(lead)}` : ""}
                   </p>
                 </button>
@@ -196,7 +196,7 @@ export function LeadsCard({ leads, now, onOpen, onAct, showOwner }: { leads: Lea
           ))}
         </div>
       )}
-      <p className="mt-2 text-[12px] text-slate-500">🌙 trop tôt ou trop tard chez lui (avant 9 h, après 21 h).</p>
+      <p className="mt-2 text-[12px] text-slate-500">« Trop tôt ou trop tard » : avant 9 h ou après 21 h chez lui.</p>
     </div>
   );
 }
@@ -218,14 +218,14 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
         <div className="mb-4 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="truncate text-[22px] font-bold">{lead.name || lead.email || lead.phone}</h2>
-            <p className="text-[13px] text-slate-500">
-              {creditOf(lead) || "—"} · {lead.place || "—"} · {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui
-            </p>
+            <p className="text-[13px] text-slate-500">Il est {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui</p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Fermer">
             <X className="h-6 w-6" />
           </button>
         </div>
+
+        <LeadFacts lead={lead} />
 
         {phone ? (
           <>
@@ -262,9 +262,26 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
           <p className="mb-5 text-[14px] text-rose-600">Pas de numéro pour ce lead.</p>
         )}
 
+        {lead.email ? (
+          <>
+            <p className={step}>{phone ? "3. Toujours rien sur WhatsApp : écris-lui par mail" : "Écris-lui par mail"}</p>
+            <div className="mb-5 grid grid-cols-2 gap-2">
+              <a
+                href={`mailto:${lead.email}?subject=${encodeURIComponent("IBO State - your application")}&body=${encodeURIComponent(message)}`}
+                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-[14px] font-bold text-white dark:bg-white dark:text-slate-900"
+              >
+                <Mail className="h-5 w-5" /> Écrire le mail
+              </a>
+              <button type="button" onClick={() => copy(lead.email, "Mail")} className="col-span-2 flex min-w-0 items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-3 text-[13px] font-bold dark:bg-slate-800">
+                <Copy className="h-4 w-4 shrink-0" /> <span className="truncate">{lead.email}</span>
+              </button>
+            </div>
+          </>
+        ) : null}
+
         <div className="mb-5 flex items-center gap-3">
           <CheckBox lead={lead} onAct={onAct} big />
-          <p className="text-[14px] font-bold">{isCalled(lead) ? "Appelé" : "3. Coche quand il est appelé"}</p>
+          <p className="text-[14px] font-bold">{isCalled(lead) ? "Appelé" : "Coche quand il est appelé"}</p>
         </div>
 
         <p className={cn(step, "flex items-center gap-1.5")}>
@@ -306,20 +323,49 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
           </button>
         )}
 
-        {lead.answers.length > 0 && (
-          <div className="mt-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-            <p className="mb-1.5 text-[13px] font-bold">Ses réponses</p>
-            <ul className="space-y-1 text-[13px]">
-              {lead.answers.map((item) => (
-                <li key={item.label} className="flex justify-between gap-3">
-                  <span className="text-slate-500">{item.label}</span>
-                  <b className="text-right">{item.value}</b>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </div>
+    </div>
+  );
+}
+
+/** La fiche du lead : son formulaire, sans fioriture. Le mail en clair, pour le relancer si WhatsApp ne répond pas. */
+function LeadFacts({ lead }: { lead: LeadView }) {
+  const [first, ...rest] = lead.name.trim().split(/\s+/);
+  const answer = (label: string) => lead.answers.find((item) => item.label === label)?.value ?? "";
+  const rows: Array<[string, string]> = [
+    ["Prénom", first ?? ""],
+    ["Nom", rest.join(" ")],
+    ["Mail", lead.email],
+    ["Téléphone", lead.phone ? prettyPhone(lead.phone) : ""],
+    ["Contact préféré", lead.preferredContact],
+    ["Ville / État", lead.place],
+    ["Score de crédit", creditOf(lead)],
+    ["Statut pro", answer("Statut pro")],
+    ["Compte bancaire US", answer("Compte bancaire US")],
+    ["Dettes fiscales / saisies", answer("Dettes fiscales / saisies")],
+    ["Citoyen / résident US", answer("Citoyen / résident US")],
+    ["Telegram", lead.telegram],
+    ["Reçu le", lead.receivedAt ? new Date(lead.receivedAt).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : ""],
+  ];
+  return (
+    <div className="mb-5 rounded-xl ring-1 ring-slate-900/10 dark:ring-white/10">
+      <dl className="divide-y divide-slate-100 text-[13.5px] dark:divide-white/5">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-baseline justify-between gap-3 px-3 py-2">
+            <dt className="shrink-0 text-slate-500">{label}</dt>
+            <dd className={cn("min-w-0 break-words text-right font-semibold", !value && "font-normal text-slate-400")}>
+              {label === "Mail" && value ? (
+                <button type="button" onClick={() => copy(value, "Mail")} className="break-all text-right underline decoration-slate-300 underline-offset-2" title="Copier le mail">
+                  {value}
+                </button>
+              ) : (
+                value || "—"
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {lead.notes ? <p className="border-t border-slate-100 px-3 py-2 text-[12.5px] text-amber-700 dark:border-white/5 dark:text-amber-300">{lead.notes}</p> : null}
     </div>
   );
 }

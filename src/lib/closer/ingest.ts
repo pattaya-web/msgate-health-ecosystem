@@ -120,3 +120,89 @@ export async function ingestLead(payload: Raw) {
     return lead;
   });
 }
+
+/** Un lead du registre des qualifiés (export Telegram d'IBOState), tel qu'importé par l'admin. */
+export type QualifiedLeadInput = {
+  name?: unknown;
+  email?: unknown;
+  phone?: unknown;
+  place?: unknown;
+  telegram?: unknown;
+  preferredContact?: unknown;
+  answers?: unknown;
+  notes?: unknown;
+  receivedAt?: unknown;
+};
+
+/**
+ * Remet dans le CRM la liste des leads qualifiés (registre du 18–24/11/2026,
+ * consigne de Mady du 04/12/2026 : la nouvelle closer les retraite tous).
+ * Un lead déjà là (même téléphone ou même mail) passe « qualifié » et récupère
+ * ce qui lui manque, sans perdre ses réponses ; les autres sont créés.
+ * `restart` remet tous les leads qualifiés à « à appeler », sans closer attitré.
+ */
+export async function importQualifiedLeads(items: QualifiedLeadInput[], restart: boolean) {
+  return updateClosers((store) => {
+    let added = 0;
+    let updated = 0;
+    const kept = new Set<string>();
+    for (const item of items.slice(0, 1000)) {
+      const name = str(item.name, 120);
+      const email = str(item.email, 160).toLowerCase();
+      const phone = str(item.phone, 40);
+      if (!name && !email && !phone) continue;
+      const answers = (Array.isArray(item.answers) ? item.answers : [])
+        .map((raw) => answer(str(obj(raw).label, 60), obj(raw).value))
+        .filter((value): value is Answer => Boolean(value && value.label));
+      const received = str(item.receivedAt, 40);
+      const existing = leadFor(store.leads, phone, email);
+      if (existing) {
+        existing.eligibility = "qualified";
+        if (!existing.name && name) existing.name = name;
+        if (!existing.email && email) existing.email = email;
+        if (!existing.phone && phone) existing.phone = phone;
+        if (!existing.place) existing.place = str(item.place, 100);
+        if (!existing.telegram) existing.telegram = str(item.telegram, 60);
+        if (!existing.preferredContact) existing.preferredContact = str(item.preferredContact, 60);
+        if (existing.answers.length === 0) existing.answers = answers;
+        const notes = str(item.notes, 600);
+        if (notes && !existing.notes.includes(notes)) existing.notes = [existing.notes, notes].filter(Boolean).join(" · ").slice(0, 600);
+        kept.add(existing.id);
+        updated += 1;
+        continue;
+      }
+      const lead: CloserLead = {
+        id: newId(),
+        name,
+        email,
+        phone,
+        place: str(item.place, 100),
+        telegram: str(item.telegram, 60),
+        preferredContact: str(item.preferredContact, 60),
+        eligibility: "qualified",
+        answers,
+        notes: str(item.notes, 600),
+        receivedAt: !Number.isNaN(Date.parse(received)) ? new Date(received).toISOString() : new Date().toISOString(),
+      };
+      store.leads.push(lead);
+      kept.add(lead.id);
+      added += 1;
+    }
+    store.leads.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+    let restarted = 0;
+    if (restart) {
+      for (const lead of store.leads) {
+        if (lead.eligibility !== "qualified") continue;
+        const before = lead.callStatus && lead.callStatus !== "todo" ? lead.callStatus : null;
+        if (before) lead.callNote = [lead.callNote, `Avant le 04/12 : ${before}`].filter(Boolean).join(" · ").slice(0, 600);
+        lead.callStatus = "todo";
+        lead.callAttempts = 0;
+        lead.lastCallAt = null;
+        lead.closerId = null;
+        restarted += 1;
+      }
+    }
+    const qualified = store.leads.filter((lead) => lead.eligibility === "qualified").length;
+    return { added, updated, restarted, qualified, outsideList: store.leads.filter((lead) => lead.eligibility === "qualified" && !kept.has(lead.id)).map((lead) => lead.name || lead.email) };
+  });
+}

@@ -16,6 +16,7 @@ import {
   type CloserStore,
 } from "@/lib/closer/store";
 import { loadAuthUsers } from "@/lib/auth/session";
+import { importQualifiedLeads, type QualifiedLeadInput } from "@/lib/closer/ingest";
 import { hashPassword } from "@/lib/auth/password";
 import { IBOSTATE_HOST, LEAD_STATUS_LABEL, leadReason, leadTz, type LeadCallStatus, type LeadReason } from "@/lib/closer/leads";
 
@@ -132,6 +133,8 @@ type Body = {
   durationMin?: number;
   prospectTz?: string;
   call?: Partial<CloserCall>;
+  leads?: QualifiedLeadInput[];
+  restart?: boolean;
 };
 
 const STATUSES: CallStatus[] = ["booked", "done", "no-show", "cancelled"];
@@ -143,6 +146,14 @@ export async function POST(request: Request) {
   if (!isAdmin && session.role !== "closer") return NextResponse.json({ error: "Réservé à l'admin et aux closers" }, { status: 403 });
   const body = (await request.json().catch(() => null)) as Body | null;
   if (!body?.action) return NextResponse.json({ error: "Requête illisible" }, { status: 400 });
+
+  // Import des leads qualifiés (registre IBOState), réservé à l'admin.
+  if (body.action === "import-leads") {
+    if (!isAdmin) return NextResponse.json({ error: "Réservé à l'admin" }, { status: 403 });
+    if (!Array.isArray(body.leads)) return NextResponse.json({ error: "Liste de leads manquante" }, { status: 400 });
+    const summary = await importQualifiedLeads(body.leads, body.restart === true);
+    return NextResponse.json({ ...payloadFor(request, await readClosers(), "admin", session.email), summary });
+  }
 
   try {
     // Le hachage prend du temps : il se fait avant d'ouvrir le fichier des closers.
