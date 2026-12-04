@@ -54,6 +54,8 @@ export const metadata: Metadata = {
   description:
     "Operational health cockpit for ads, stats, ecosystem and process.",
   applicationName: "MSGate",
+  // Route plutôt que fichier manifest.ts : les pages d'un closer peuvent ainsi poser le leur (voir closer/layout.tsx).
+  manifest: "/manifest.webmanifest",
   /*
    * Ajouté à l'écran d'accueil de l'iPhone, l'outil s'ouvre en plein écran.
    * Barre d'état « default » : opaque, l'heure et la batterie restent lisibles

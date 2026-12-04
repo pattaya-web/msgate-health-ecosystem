@@ -18,7 +18,9 @@ export async function GET(request: Request) {
   const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? url.host).split(",")[0].trim();
   const proto = (request.headers.get("x-forwarded-proto") ?? url.protocol.replace(/:$/, "")).split(",")[0].trim();
   const origin = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || `${proto}://${host}`;
+  // La clé reste dans l'adresse d'arrivée : si l'iPhone garde cette adresse pour l'écran d'accueil, le proxy la reconnecte.
   const target = new URL("/closer", origin);
+  target.searchParams.set("k", token);
   const login = new URL("/login", origin);
   if (!secret || token.length < 20) return NextResponse.redirect(login);
   const { closers } = await readClosers();

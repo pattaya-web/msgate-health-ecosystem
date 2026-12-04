@@ -65,6 +65,23 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  /*
+   * /closer?k=<clé> sans session (appli de l'écran d'accueil de l'iPhone, qui
+   * n'a pas les cookies de Safari) : on repasse par le lien d'accès du closer.
+   */
+  const closerKey = request.nextUrl.searchParams.get("k");
+  if (
+    closerKey &&
+    (request.nextUrl.pathname === "/closer" || request.nextUrl.pathname.startsWith("/closer/")) &&
+    !verifySession(request.cookies.get(SESSION_COOKIE)?.value ?? null, getAuthSecret())
+  ) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/api/closer/acces";
+    url.search = "";
+    url.searchParams.set("t", closerKey);
+    return NextResponse.redirect(url);
+  }
+
   // Les documents internes (public/docs, ex. le process créa) : réservés aux comptes connectés.
   if (request.nextUrl.pathname.startsWith("/docs/") && !verifySession(request.cookies.get(SESSION_COOKIE)?.value ?? null, getAuthSecret())) {
     const url = request.nextUrl.clone();
