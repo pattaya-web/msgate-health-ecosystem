@@ -22,12 +22,14 @@ import { IBOSTATE_HOST, LEAD_STATUS_LABEL, leadReason, leadTz, type LeadCallStat
 export const dynamic = "force-dynamic";
 
 export type CallView = CloserCall & { lead: CloserLead | null; closerName: string };
-export type CloserView = Omit<Closer, "accessToken" | "passwordHash"> & { accessUrl: string; hasPassword: boolean };
+export type CloserView = Omit<Closer, "accessToken" | "passwordHash" | "mailPassword"> & { accessUrl: string; hasPassword: boolean; hasMailPassword: boolean };
+/** La boîte mail d'un closer, montrée à lui seul. */
+export type CloserMail = { address: string; password: string };
 /** Un lead à appeler, avec ce qu'il faut pour la liste : raison, fuseau, call déjà posé. */
 export type LeadView = CloserLead & { reason: LeadReason | null; tz: string; ownerId: string | null; callAt: string | null };
 export type CloserPayload = {
   role: "admin" | "closer";
-  me: { name: string; timezone: string; meetUrl: string } | null;
+  me: { name: string; timezone: string; meetUrl: string; mail: CloserMail | null } | null;
   closers: CloserView[];
   calls: CallView[];
   leads: LeadView[];
@@ -79,7 +81,9 @@ function payloadFor(request: Request, store: CloserStore, role: "admin" | "close
     const me = store.closers.find((closer) => closer.identifier === identifier && closer.active);
     return {
       role,
-      me: me ? { name: me.name, timezone: me.timezone, meetUrl: meetOf(store, me) } : null,
+      me: me
+        ? { name: me.name, timezone: me.timezone, meetUrl: meetOf(store, me), mail: me.mailAddress ? { address: me.mailAddress, password: me.mailPassword ?? "" } : null }
+        : null,
       closers: [],
       calls: me ? viewOf(store, store.calls.filter((call) => call.closerId === me.id)) : [],
       // Ses leads à appeler : qualifiés, à vérifier, et non qualifiés à 550–599 seulement.
@@ -90,7 +94,12 @@ function payloadFor(request: Request, store: CloserStore, role: "admin" | "close
   return {
     role,
     me: null,
-    closers: store.closers.map(({ accessToken, passwordHash, ...closer }) => ({ ...closer, accessUrl: `${base}/api/closer/acces?t=${accessToken}`, hasPassword: Boolean(passwordHash) })),
+    closers: store.closers.map(({ accessToken, passwordHash, mailPassword, ...closer }) => ({
+      ...closer,
+      accessUrl: `${base}/api/closer/acces?t=${accessToken}`,
+      hasPassword: Boolean(passwordHash),
+      hasMailPassword: Boolean(mailPassword),
+    })),
     calls: viewOf(store, store.calls),
     leads: leadViews(store, store.leads.slice(0, 500)),
     ingestReady: (process.env.CLOSER_INGEST_KEY?.trim().length ?? 0) >= 24,
@@ -118,6 +127,8 @@ type Body = {
   password?: string;
   confirmed?: boolean;
   meetUrl?: string;
+  mailAddress?: string;
+  mailPassword?: string;
   callStatus?: LeadCallStatus;
   callNote?: string;
   startAt?: string;
@@ -260,6 +271,23 @@ export async function POST(request: Request) {
         const closer = store.closers.find((item) => item.id === body.id) ?? fail("Closer introuvable");
         if (!passwordHash) fail("Mot de passe trop court (4 caractères minimum)");
         closer.passwordHash = passwordHash;
+        return store;
+      }
+
+      // La boîte mail du closer : adresse vide = on retire tout ; mot de passe vide = on garde l'ancien.
+      if (body.action === "set-mail") {
+        const closer = store.closers.find((item) => item.id === body.id) ?? fail("Closer introuvable");
+        const address = String(body.mailAddress ?? "").trim().toLowerCase().slice(0, 120);
+        if (!address) {
+          delete closer.mailAddress;
+          delete closer.mailPassword;
+          return store;
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) fail("Adresse mail invalide");
+        const mailPassword = typeof body.mailPassword === "string" ? body.mailPassword.trim().slice(0, 200) : "";
+        if (!mailPassword && !closer.mailPassword) fail("Mets aussi le mot de passe de la boîte");
+        closer.mailAddress = address;
+        if (mailPassword) closer.mailPassword = mailPassword;
         return store;
       }
 

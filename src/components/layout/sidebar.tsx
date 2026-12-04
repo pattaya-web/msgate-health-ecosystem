@@ -143,6 +143,7 @@ const CLOSER_SECTIONS: NavSection[] = [
     items: [
       { href: "/closer", label: "Mon agenda", icon: CalendarClock },
       { href: "/closer/leads", label: "Leads", icon: Phone },
+      { href: "/closer/mail", label: "Mail", icon: Mail },
       { href: "/closer/scripts", label: "Scripts", icon: BookOpenText },
       { href: "/closer/contrat", label: "Contrat", icon: FileText },
       { href: "/closer/ressources", label: "Ressources", icon: LifeBuoy },

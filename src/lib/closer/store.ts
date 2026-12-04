@@ -37,6 +37,13 @@ export type Closer = {
   meetUrl?: string;
   /** Mot de passe simple choisi par l'admin (haché), pour se connecter sur /login avec son identifiant. */
   passwordHash?: string;
+  /**
+   * Sa boîte mail pro (Private Email de Namecheap) : l'adresse et son mot de passe,
+   * saisis par l'admin et montrés au closer sur /closer/mail pour qu'il s'y connecte vite.
+   * Gardés sur le disque du serveur seulement (jamais dans le dépôt).
+   */
+  mailAddress?: string;
+  mailPassword?: string;
   /** Clé du lien d'accès personnel (régénérable). */
   accessToken: string;
   active: boolean;

@@ -11,13 +11,15 @@ import { cn } from "@/lib/utils";
 import { CLOSING_SCRIPT } from "@/lib/closer/scripts";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { AdminMailCard, CloserMailCard } from "./mail-card";
 import { AddCallModal, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, isCalled } from "./lead-tasks";
 
-/** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/scripts, /closer/contrat, /closer/ressources. */
-export type CloserTab = "agenda" | "leads" | "scripts" | "contrat" | "ressources";
+/** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
+export type CloserTab = "agenda" | "leads" | "mail" | "scripts" | "contrat" | "ressources";
 const PAGES: Array<{ id: CloserTab; href: string; title: string }> = [
   { id: "agenda", href: "/closer", title: "Agenda" },
   { id: "leads", href: "/closer/leads", title: "Leads" },
+  { id: "mail", href: "/closer/mail", title: "Mail" },
   { id: "scripts", href: "/closer/scripts", title: "Scripts" },
   { id: "contrat", href: "/closer/contrat", title: "Contrat" },
   { id: "ressources", href: "/closer/ressources", title: "Ressources" },
@@ -445,6 +447,8 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
           <LeadsCard leads={leads} now={now} onOpen={setLeadId} onAct={act} showOwner={isAdmin ? (lead) => (lead.ownerId && closerNames.get(lead.ownerId)) || "sans closer" : undefined} />
         </>
       )}
+
+      {tab === "mail" && (isAdmin ? <AdminMailCard closers={data.closers} onAct={act} /> : <CloserMailCard mail={data.me?.mail ?? null} />)}
 
       {tab === "scripts" && <ScriptsSection />}
 

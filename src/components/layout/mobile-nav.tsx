@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Clapperboard, Film, Handshake, Kanban, ListChecks, Mail, Megaphone, Menu, Workflow } from "lucide-react";
+import { BarChart3, BookOpenText, CalendarClock, LifeBuoy, Phone, Clapperboard, Film, Handshake, Kanban, ListChecks, Mail, Megaphone, Menu, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 
@@ -37,8 +37,8 @@ const assistantItems = [
 const closerItems = [
   { href: "/closer", label: "Agenda", icon: CalendarClock },
   { href: "/closer/leads", label: "Leads", icon: Phone },
+  { href: "/closer/mail", label: "Mail", icon: Mail },
   { href: "/closer/scripts", label: "Scripts", icon: BookOpenText },
-  { href: "/closer/contrat", label: "Contrat", icon: FileText },
   { href: "/closer/ressources", label: "Ressources", icon: LifeBuoy },
 ];
 
