@@ -7,6 +7,10 @@ export const dynamic = "force-dynamic";
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const patch = (await request.json()) as Partial<BankPage>;
+  /* Les photos et leurs générations en cours appartiennent à /api/bank-pages/images :
+     une correction de texte envoyée pendant une génération ne doit pas les écraser. */
+  delete patch.images;
+  delete patch.imageTasks;
   const page = await updateBankPage(id, patch);
   if (!page) return NextResponse.json({ error: "Page introuvable" }, { status: 404 });
   return NextResponse.json({ page });

@@ -100,6 +100,11 @@ export async function listBankPages() {
   return [...store.pages].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
+export async function getBankPage(id: string) {
+  const store = await load();
+  return store.pages.find((page) => page.id === id) || null;
+}
+
 export async function getBankPageBySlug(slug: string) {
   const store = await load();
   return store.pages.find((page) => page.slug === slug) || null;

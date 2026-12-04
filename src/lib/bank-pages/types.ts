@@ -8,6 +8,34 @@ export const BANK_THEMES = [
 
 export type BankThemeId = (typeof BANK_THEMES)[number]["id"];
 
+/**
+ * Les gabarits de la page agence : six mises en page complètes, pas six
+ * couleurs. Même contenu (infos de la boîte, textes, images), structure,
+ * typographie et effets propres à chacun — de quoi tester en A/B.
+ */
+export const BANK_TEMPLATES = [
+  { id: "classic", label: "Original", hint: "La page d'origine, claire et sobre." },
+  { id: "editorial", label: "Éditorial", hint: "Magazine : grand serif, photos pleine largeur, crème et encre." },
+  { id: "noir", label: "Noir", hint: "Sombre et premium : halos lumineux, verre dépoli, défilement continu." },
+  { id: "bento", label: "Bento", hint: "Grille de tuiles façon SaaS : photos, chiffres et services imbriqués." },
+  { id: "bold", label: "Bold", hint: "Typo géante, aplats de couleur, bandeau défilant, ombres franches." },
+  { id: "atlas", label: "Atlas", hint: "Corporate : hero photo plein écran, rangées alternées, frise." },
+] as const;
+
+export type BankTemplateId = (typeof BANK_TEMPLATES)[number]["id"];
+
+/** Les emplacements photo d'une page ; chaque gabarit en utilise tout ou partie. */
+export const BANK_IMAGE_SLOTS = [
+  { id: "hero", label: "Hero (équipe au travail)", ratio: "16:9" },
+  { id: "team", label: "Équipe", ratio: "4:3" },
+  { id: "workspace", label: "Poste de travail", ratio: "3:4" },
+  { id: "meeting", label: "Rendez-vous client", ratio: "4:3" },
+  { id: "portrait", label: "Portrait du fondateur", ratio: "3:4" },
+  { id: "city", label: "La ville / les bureaux", ratio: "16:9" },
+] as const;
+
+export type BankImageSlot = (typeof BANK_IMAGE_SLOTS)[number]["id"];
+
 export type BankPage = {
   id: string;
   slug: string;
@@ -34,10 +62,22 @@ export type BankPage = {
   texts?: Record<string, string>;
   /** Le nom de domaine qui sert cette page, quand on en a acheté un (ex. blumelmrkt.com). */
   domain?: string;
+  /** Le gabarit de mise en page (absent = « classic », la page d'origine). */
+  templateId?: BankTemplateId;
+  /** Les photos générées (Studio IA / Kie), gardées sur le disque du serveur. */
+  images?: Partial<Record<BankImageSlot, string>>;
+  /** La consigne pour les photos (ambiance, équipe, lieu), écrite en français. */
+  imageBrief?: string;
+  /** Générations Kie en cours, par emplacement : reprises si l'onglet est fermé. */
+  imageTasks?: Partial<Record<BankImageSlot, string>>;
 };
 
 /** Une page en cours de création : tout sauf ce que le serveur attribue. */
 export type BankPageDraft = Omit<BankPage, "id" | "slug" | "createdAt" | "updatedAt">;
+
+export function templateOf(page: { templateId?: string }): BankTemplateId {
+  return BANK_TEMPLATES.some((t) => t.id === page.templateId) ? (page.templateId as BankTemplateId) : "classic";
+}
 
 /**
  * Applique une correction faite dans l'aperçu. Le chemin désigne un champ

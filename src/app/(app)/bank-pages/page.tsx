@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, ExternalLink, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { BankPageView } from "@/components/bank-pages/bank-page-view";
 import { GoLiveGuide } from "@/components/bank-pages/go-live-guide";
+import { ImagesPanel, TemplatePicker } from "@/components/bank-pages/admin-panels";
 import { EcomSitesTab } from "@/components/ecom-sites/ecom-sites-tab";
-import { BANK_THEMES, bankPageText, defaultBankPage, withTextEdit, type BankPage, type BankPageDraft, type BankThemeId } from "@/lib/bank-pages/types";
+import { BANK_IMAGE_SLOTS, BANK_TEMPLATES, BANK_THEMES, bankPageText, defaultBankPage, templateOf, withTextEdit, type BankPage, type BankPageDraft, type BankTemplateId, type BankThemeId } from "@/lib/bank-pages/types";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -121,6 +122,8 @@ function BankPagesTab() {
   /* L'aperçu plein écran : la page en création, ou une page enregistrée. */
   const [editingDraft, setEditingDraft] = useState(false);
   const [editing, setEditing] = useState<BankPage | null>(null);
+  /* Le panneau des photos IA d'une page enregistrée. */
+  const [imagesFor, setImagesFor] = useState<BankPage | null>(null);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSave = useRef<BankPage | null>(null);
@@ -133,10 +136,11 @@ function BankPagesTab() {
       const res = await fetch(`/api/bank-pages/${page.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(page),
+        // Les photos ont leur propre route : seules les corrections de texte partent d'ici.
+        body: JSON.stringify({ ...page, images: undefined, imageTasks: undefined }),
       });
       if (!res.ok) throw new Error((await res.json()).error || "Enregistrement impossible");
-      setPages((current) => current.map((item) => (item.id === page.id ? { ...item, ...page } : item)));
+      setPages((current) => current.map((item) => (item.id === page.id ? { ...item, ...page, images: item.images, imageTasks: item.imageTasks } : item)));
       setSaveState("saved");
     } catch (error) {
       setSaveState("idle");
@@ -195,9 +199,10 @@ function BankPagesTab() {
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error);
-      toast.success("Bank page créée");
+      toast.success("Page créée · lance ses photos IA");
       setForm(defaultBankPage());
       await load();
+      if (body.page) setImagesFor(body.page as BankPage);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Création impossible");
     } finally {
@@ -209,6 +214,38 @@ function BankPagesTab() {
     if (!confirm("Supprimer cette bank page ?")) return;
     await fetch(`/api/bank-pages/${id}`, { method: "DELETE" });
     await load();
+  }
+
+  async function patchPage(id: string, patch: Partial<BankPage>, message: string) {
+    const res = await fetch(`/api/bank-pages/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    if (!res.ok) {
+      toast.error("Enregistrement impossible");
+      return;
+    }
+    await load();
+    toast.success(message);
+  }
+
+  /** Une copie de la page dans un autre gabarit, avec ses textes et ses photos : la variante B d'un test A/B. */
+  async function duplicate(page: BankPage, templateId: BankTemplateId) {
+    const { id: _id, slug, createdAt: _created, updatedAt: _updated, domain: _domain, imageTasks: _tasks, ...rest } = page;
+    void _id;
+    void _created;
+    void _updated;
+    void _domain;
+    void _tasks;
+    const res = await fetch("/api/bank-pages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...rest, templateId, slug: `${slug.replace(/-(classic|editorial|noir|bento|bold|atlas)$/, "")}-${templateId}` }),
+    });
+    const body = await res.json();
+    if (!res.ok) {
+      toast.error(body.error || "Copie impossible");
+      return;
+    }
+    await load();
+    toast.success(`Copie « ${BANK_TEMPLATES.find((t) => t.id === templateId)?.label} » créée : /p/${body.page.slug}`);
   }
 
   function onLogo(file: File | undefined) {
@@ -276,6 +313,10 @@ function BankPagesTab() {
               placeholder="Domaine si tu en as acheté un (agence.com) — sinon la page vit sur /p/…"
               className="h-8 rounded-lg bg-slate-50 px-2.5 text-[12px] outline-none sm:col-span-2 dark:bg-slate-800"
             />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-[11px] font-semibold text-slate-500">Gabarit · 6 mises en page complètes à tester en A/B</p>
+            <TemplatePicker value={form.templateId} themeId={form.themeId} onChange={(templateId) => setForm({ ...form, templateId })} />
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {BANK_THEMES.map((theme) => (
@@ -347,12 +388,52 @@ function BankPagesTab() {
           />
         ) : null}
 
+        {imagesFor ? (
+          <ImagesPanel
+            page={imagesFor}
+            onChange={(next) => setPages((current) => current.map((item) => (item.id === next.id ? next : item)))}
+            onClose={() => setImagesFor(null)}
+          />
+        ) : null}
+
         <div className="space-y-2">
           {loading ? <p className="text-[12px] text-slate-400">Chargement…</p> : null}
           {pages.map((page) => (
             <div key={page.id} className="rounded-xl bg-white p-2.5 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
               <p className="truncate text-[13px] font-semibold">{page.brandName}</p>
-              <p className="text-[11px] text-slate-400">/p/{page.slug}</p>
+              <p className="text-[11px] text-slate-400">
+                /p/{page.slug} · {BANK_TEMPLATES.find((t) => t.id === templateOf(page))?.label} · {BANK_IMAGE_SLOTS.filter((slot) => page.images?.[slot.id]).length}/{BANK_IMAGE_SLOTS.length} photos
+                {Object.keys(page.imageTasks ?? {}).length ? " · génération en cours" : ""}
+              </p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                <select
+                  value={templateOf(page)}
+                  onChange={(e) => void patchPage(page.id, { templateId: e.target.value as BankTemplateId }, "Gabarit changé")}
+                  title="Gabarit de cette page"
+                  className="h-7 rounded-md bg-slate-50 px-1.5 text-[11px] outline-none dark:bg-slate-800"
+                >
+                  {BANK_TEMPLATES.map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) void duplicate(page, e.target.value as BankTemplateId);
+                  }}
+                  title="Crée une copie de cette page (textes et photos) dans un autre gabarit, pour un test A/B"
+                  className="h-7 rounded-md bg-slate-50 px-1.5 text-[11px] outline-none dark:bg-slate-800"
+                >
+                  <option value="">Copie A/B en…</option>
+                  {BANK_TEMPLATES.filter((template) => template.id !== templateOf(page)).map((template) => (
+                    <option key={template.id} value={template.id}>
+                      {template.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {/* Le domaine se pose ici, après coup : il suffit qu'il pointe sur le déploiement. */}
               <input
                 defaultValue={page.domain ?? ""}
@@ -367,7 +448,7 @@ function BankPagesTab() {
                 }}
                 className="mt-1 h-7 w-full rounded-md bg-slate-50 px-2 text-[11px] outline-none dark:bg-slate-800"
               />
-              <div className="mt-2 flex gap-1.5">
+              <div className="mt-2 flex flex-wrap gap-1.5">
                 <a
                   href={`/p/${page.slug}`}
                   target="_blank"
@@ -388,7 +469,15 @@ function BankPagesTab() {
                   <Pencil className="h-3 w-3" />
                   Modifier
                 </button>
-                <button type="button" onClick={() => void remove(page.id)} className="rounded-md px-2 py-1 text-[11px] text-rose-600">
+                <button
+                  type="button"
+                  onClick={() => setImagesFor(page)}
+                  className="inline-flex items-center gap-1 rounded-md bg-violet-50 px-2 py-1 text-[11px] font-medium text-violet-700 dark:bg-violet-500/10 dark:text-violet-300"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  Photos IA
+                </button>
+                <button type="button" onClick={() => void remove(page.id)} className="ml-auto rounded-md px-2 py-1 text-[11px] text-rose-600">
                   <Trash2 className="h-3 w-3" />
                 </button>
               </div>

@@ -15,7 +15,13 @@ export async function POST(request: Request) {
     if (!body.brandName?.trim()) {
       return NextResponse.json({ error: "Nom de marque requis" }, { status: 400 });
     }
-    const page = await createBankPage({ ...body, brandName: body.brandName });
+    // Une copie (A/B) garde les photos, mais pas les générations en cours de l'original.
+    const { imageTasks: _tasks, id: _id, createdAt: _created, updatedAt: _updated, ...input } = body;
+    void _tasks;
+    void _id;
+    void _created;
+    void _updated;
+    const page = await createBankPage({ ...input, brandName: body.brandName });
     return NextResponse.json({ page });
   } catch (error) {
     return NextResponse.json(

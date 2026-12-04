@@ -1,9 +1,16 @@
 "use client";
 
-import { createContext, createElement, useContext, type ElementType, type KeyboardEvent, type ClipboardEvent, type FocusEvent } from "react";
 import type { BankPage, BankPageDraft } from "@/lib/bank-pages/types";
-import { themeOf } from "@/lib/bank-pages/types";
+import { templateOf, themeOf } from "@/lib/bank-pages/types";
 import { cn } from "@/lib/utils";
+import { Edit, PageCtx, T, textOf } from "@/components/bank-pages/kit";
+import { EditorialTemplate } from "@/components/bank-pages/templates/editorial";
+import { NoirTemplate } from "@/components/bank-pages/templates/noir";
+import { BentoTemplate } from "@/components/bank-pages/templates/bento";
+import { BoldTemplate } from "@/components/bank-pages/templates/bold";
+import { AtlasTemplate } from "@/components/bank-pages/templates/atlas";
+
+export { BANK_DEFAULT_TEXTS } from "@/components/bank-pages/kit";
 
 /**
  * La page agence, telle que la banque la verra — et, en mode édition, telle
@@ -11,126 +18,35 @@ import { cn } from "@/lib/utils";
  * le résultat est identique au pixel près à la page publique.
  */
 
-type EditContext = {
-  editable: boolean;
-  onEdit?: (path: string, value: string) => void;
-};
-
-const Edit = createContext<EditContext>({ editable: false });
-
-function escapeHtml(value: string) {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
-}
-
 /**
- * Un texte de la page. Lecture seule sur la page publique ; en édition, un
- * élément `contentEditable` qui remonte sa nouvelle valeur quand on le quitte.
- * Le contenu est posé via innerHTML pour que React ne se batte pas avec le
- * curseur pendant la frappe, et soit remis au propre après validation.
+ * La page agence dans son gabarit (Original, Éditorial, Noir, Bento, Bold,
+ * Atlas). Le contenu est le même pour tous ; seul le gabarit choisi change la
+ * mise en page, la typographie et les effets.
  */
-function T({ path, value, as = "span", className, multiline = false }: { path: string; value: string; as?: ElementType; className?: string; multiline?: boolean }) {
-  const ctx = useContext(Edit);
-  if (!ctx.editable) return createElement(as, { className }, value);
-  return createElement(as, {
-    className: cn(className, "bank-edit"),
-    contentEditable: true,
-    suppressContentEditableWarning: true,
-    spellCheck: false,
-    "data-edit": path,
-    dangerouslySetInnerHTML: { __html: escapeHtml(value) },
-    onBlur: (event: FocusEvent<HTMLElement>) => {
-      const next = event.currentTarget.innerText.replace(/\u00a0/g, " ").replace(/\n{3,}/g, "\n\n").trim();
-      if (next !== value) ctx.onEdit?.(path, next);
-    },
-    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.currentTarget.innerHTML = escapeHtml(value);
-        event.currentTarget.blur();
-      } else if (event.key === "Enter" && (!multiline || event.metaKey || event.ctrlKey)) {
-        event.preventDefault();
-        event.currentTarget.blur();
-      }
-    },
-    onPaste: (event: ClipboardEvent<HTMLElement>) => {
-      /* Le presse-papiers arrive en texte brut : pas de styles étrangers dans la page. */
-      event.preventDefault();
-      const text = event.clipboardData.getData("text/plain");
-      document.execCommand("insertText", false, multiline ? text : text.replace(/\s*\n\s*/g, " "));
-    },
-  });
+export function BankPageView({ page, editable = false, onEdit }: { page: BankPage | BankPageDraft; editable?: boolean; onEdit?: (path: string, value: string) => void }) {
+  const template = templateOf(page);
+  return (
+    <Edit.Provider value={{ editable, onEdit }}>
+      <PageCtx.Provider value={page}>
+        {template === "editorial" ? (
+          <EditorialTemplate page={page} />
+        ) : template === "noir" ? (
+          <NoirTemplate page={page} />
+        ) : template === "bento" ? (
+          <BentoTemplate page={page} />
+        ) : template === "bold" ? (
+          <BoldTemplate page={page} />
+        ) : template === "atlas" ? (
+          <AtlasTemplate page={page} />
+        ) : (
+          <ClassicTemplate page={page} editable={editable} onEdit={onEdit} />
+        )}
+      </PageCtx.Provider>
+    </Edit.Provider>
+  );
 }
 
-/* Textes de la page qui ne sont pas des champs du formulaire : un jeu de
-   défauts, remplaçables un par un depuis l'aperçu et gardés dans `texts`. */
-export const BANK_DEFAULT_TEXTS: Record<string, string> = {
-  cta: "Get in touch",
-  "pillar.0.tag": "US DTC",
-  "pillar.0.title": "Operators on the keys",
-  "pillar.0.body": "No telephone game. The strategist who plans is the buyer who ships weekly changes.",
-  "pillar.1.tag": "US DTC",
-  "pillar.1.title": "Margin is the scoreboard",
-  "pillar.1.body": "We judge campaigns on contribution margin and cash efficiency — screenshots don’t pay rent.",
-  "pillar.2.tag": "US DTC",
-  "pillar.2.title": "Creative with a cadence",
-  "pillar.2.body": "Angles, hooks, and kill criteria. Winners get budget; losers get cut — on a fixed rhythm.",
-  "services.eyebrow": "Services",
-  "services.title": "Acquisition levers we run",
-  "services.intro": "Pick Meta, TikTok, store conversion, or brand systems — alone or as one stack.",
-  "results.eyebrow": "Results",
-  "results.title": "Numbers that survive a P&L review",
-  "results.intro": "Illustrative outcomes from acquisition work — ROAS held while scaling, margin recovered, creative systems that compound.",
-  "about.eyebrow": "About",
-  "about.title": "A performance partner built on clarity",
-  "about.p1": "{brand} is the growth brand of {legal}. We exist for one reason: help DTC brands buy customers on Meta and TikTok without guessing — and without hiding behind vanity metrics.",
-  "about.p2": "Our objective is simple and measurable: improve the economics of acquisition. That means protecting contribution margin, shortening payback where we can, and telling you early when spend should pause — not only when it should rise.",
-  "about.p3": "Transparency is non-negotiable. Shared dashboards, weekly written notes, and open access to what we tested, what failed, and what we will try next. You stay in control of the strategy; we own the execution speed.",
-  "about.li.0": "Objective: profitable customer acquisition — not just more spend.",
-  "about.li.1": "Transparency: shared numbers, weekly notes, and honest kill decisions.",
-  "about.li.2": "Focus: US DTC brands scaling on Meta and TikTok with clean tracking.",
-  "value.0.title": "Radical transparency",
-  "value.0.body": "You see the same numbers we do: spend, CAC, ROAS, and contribution margin — explained in plain English every week.",
-  "value.1.title": "Clear objectives",
-  "value.1.body": "We set targets before we scale: payback window, margin floor, and creative volume. No vague “brand awareness” escapes.",
-  "value.2.title": "Operator accountability",
-  "value.2.body": "The team that plans the week also ships the changes. You always know who owns the next test.",
-  "value.3.title": "Registered US company",
-  "value.3.body": "{legal} · professional billing and contracts.",
-  "process.eyebrow": "Process",
-  "process.title": "Diagnose → install → pressure-test → compound",
-  "step.0.n": "01",
-  "step.0.title": "Diagnose",
-  "step.0.body": "Tracking, creative library, and unit economics — we map what actually blocks profitable scale.",
-  "step.1.n": "02",
-  "step.1.title": "Install",
-  "step.1.body": "Clean structure, first angle batch, and guardrails so spend has a job from day one.",
-  "step.2.n": "03",
-  "step.2.title": "Pressure-test",
-  "step.2.body": "Small controlled bets across hooks and audiences until winners prove they hold.",
-  "step.3.n": "04",
-  "step.3.title": "Compound",
-  "step.3.body": "Scale winners, kill losers weekly, and report against margin — not vanity ROAS alone.",
-  "blog.eyebrow": "Blog",
-  "blog.title": "Latest from the growth floor",
-  "blog.byline": "growth notes",
-  "post.0.title": "Maximizing ROAS without killing contribution margin",
-  "post.0.body": "Guessing is expensive. Here’s how DTC brands should read ROAS, CAC, and margin together before they scale another dollar.",
-  "post.1.title": "Brand storytelling that converts — without the fluff",
-  "post.1.body": "Shoppers don’t buy logos. They buy trust. Here’s how narrative, proof, and paid creative work together for DTC brands.",
-  "post.2.title": "The playbook: Meta & TikTok as a power duo",
-  "post.2.body": "One product isn’t enough anymore. Here’s how to run Meta and TikTok as one acquisition system — with roles, budgets, and creative that compound.",
-  "contact.eyebrow": "Get in touch",
-  "contact.title": "Ready to grow your brand?",
-  "contact.intro": "Let’s review your Meta & TikTok setup and show where growth is blocked — then how to unlock it.",
-  "contact.phoneLabel": "Phone",
-  "contact.emailLabel": "Email",
-  "contact.addressLabel": "Address",
-  "contact.formTitle": "Ready to grow your business?",
-  "contact.formIntro": "Fill out the form and we’ll get back within 24 hours. Prefer email?",
-  "contact.submit": "Send message",
-};
-
-export function BankPageView({ page, editable = false, onEdit }: { page: BankPage | BankPageDraft; editable?: boolean; onEdit?: (path: string, value: string) => void }) {
+function ClassicTemplate({ page, editable, onEdit }: { page: BankPage | BankPageDraft; editable: boolean; onEdit?: (path: string, value: string) => void }) {
   const theme = themeOf(page.themeId);
   const vars = {
     "--blue": theme.blue,
@@ -143,11 +59,7 @@ export function BankPageView({ page, editable = false, onEdit }: { page: BankPag
   } as React.CSSProperties;
 
   /* Un texte libre, avec la marque et la raison sociale injectées dans les défauts. */
-  const tx = (key: string) => {
-    const custom = page.texts?.[key];
-    if (custom !== undefined) return custom;
-    return (BANK_DEFAULT_TEXTS[key] ?? "").replace(/\{brand\}/g, page.brandName).replace(/\{legal\}/g, page.legalName);
-  };
+  const tx = (key: string) => textOf(page, key);
   const tp = (key: string) => `texts.${key}`;
 
   return (
@@ -162,7 +74,7 @@ export function BankPageView({ page, editable = false, onEdit }: { page: BankPag
       >
         <style>{`
         .bank-site { color: var(--ink); font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; }
-        .bank-site .wrap { margin: 0 auto; max-width: 1120px; padding: 0 20px; }
+        .bank-site .wrap { margin-inline: auto; max-width: 1120px; padding-inline: 20px; }
         .bank-site .btn {
           display:inline-flex; align-items:center; justify-content:center;
           border-radius:10px; background:var(--blue); color:#fff; font-weight:600;
