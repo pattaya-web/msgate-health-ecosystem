@@ -24,6 +24,11 @@ import {
   type StageId,
   type StatusId,
   type TextField,
+  type ColumnKey,
+  type RefillId,
+  type VideoStatusId,
+  COLUMNS,
+  VIEW_COLUMNS,
 } from "@/lib/product-pipeline/types";
 
 /**
@@ -341,41 +346,24 @@ export default function PipelinePage() {
               <Loader2 className="h-4 w-4 animate-spin" />
               Chargement…
             </p>
-          ) : rows.length === 0 ? (
-            <p className="r-sub px-4 py-16 text-center text-[13px]">{products.length ? "Aucun produit dans cette vue." : "Pas encore de produit. Ajoute le premier au-dessus."}</p>
           ) : (
             <>
-              {/* Ordinateur : un tableau */}
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[720px] text-[12.5px]">
-                  <thead>
-                    <tr className="r-label text-left">
-                      <th className="px-4 py-2.5 font-medium">Produit</th>
-                      {view === "all" ? <th className="px-2 py-2.5 font-medium">Étape</th> : null}
-                      <th className="px-2 py-2.5 font-medium">Statut</th>
-                      <th className="px-2 py-2.5 font-medium">Priorité</th>
-                      <th className="hidden px-2 py-2.5 font-medium 2xl:table-cell">Prix</th>
-                      <th className={cn("px-2 py-2.5 font-medium", view === "all" && "hidden 2xl:table-cell")} title="Jours passés dans l'étape actuelle">
-                        Depuis
-                      </th>
-                      <th className="w-[130px] px-3 py-2.5" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((p) => (
-                      <ProductRow
-                        key={p.id}
-                        product={p}
-                        showStage={view === "all"}
-                        onOpen={() => setOpenId(p.id)}
-                        onStatus={(s) => void changeStatus(p, s)}
-                        onPatch={(patch) => void update(p.id, patch)}
-                        onDone={() => void markDone(p)}
-                      />
-                    ))}
-                  </tbody>
-                </table>
+              {/* Ordinateur : la grille de la vue, avec ses colonnes Airtable */}
+              <div className="hidden md:block">
+                <AirtableGrid
+                  key={view}
+                  rows={rows}
+                  columns={VIEW_COLUMNS[view]}
+                  empty={products.length ? "Aucun produit dans cette vue." : "Pas encore de produit. Ajoute le premier au-dessus."}
+                  onOpen={(p) => setOpenId(p.id)}
+                  onStatus={(p, s) => void changeStatus(p, s)}
+                  onPatch={(p, patch) => void update(p.id, patch)}
+                  onDone={(p) => void markDone(p)}
+                />
               </div>
+              {rows.length === 0 ? (
+                <p className="r-sub px-4 py-16 text-center text-[13px] md:hidden">{products.length ? "Aucun produit dans cette vue." : "Pas encore de produit. Ajoute le premier au-dessus."}</p>
+              ) : null}
               {/* Téléphone : des cartes */}
               <div className="space-y-2 p-2.5 md:hidden">
                 {rows.map((p) => (
@@ -741,55 +729,6 @@ function ProductName({ product, onOpen }: { product: PipelineProduct; onOpen: ()
   );
 }
 
-function ProductRow({ product, showStage, onOpen, onStatus, onPatch, onDone }: RowProps) {
-  const days = daysSince(product.stageSince);
-  return (
-    <tr className="r-row-in border-t align-middle transition-colors hover:bg-[color-mix(in_oklab,var(--ink)_3%,transparent)]" style={{ borderColor: "var(--line)", color: "var(--ink-2)" }}>
-      <td className="max-w-[300px] px-4 py-2.5">
-        <ProductName product={product} onOpen={onOpen} />
-        <div className="r-sub mt-0.5 truncate text-[11px]">
-          {host(product.originalLink)}
-          <span>
-            {host(product.originalLink) ? " · " : ""}
-            {product.updatedBy} {ago(product.updatedAt)}
-          </span>
-        </div>
-      </td>
-      {showStage ? (
-        <td className="px-2 py-2.5">
-          <StageBadge stage={product.stage} />
-        </td>
-      ) : null}
-      <td className="px-2 py-2.5">
-        <ChoicePill value={product.status} options={STATUSES} onChange={onStatus} label="Statut" />
-      </td>
-      <td className="px-2 py-2.5">
-        <ChoicePill value={product.priority} options={PRIORITIES} onChange={(priority) => onPatch({ priority })} placeholder="—" label="Priorité" />
-      </td>
-      <td className="hidden whitespace-nowrap px-2 py-2.5 tabular-nums 2xl:table-cell">
-        {product.originalPrice || product.salePrice ? (
-          <>
-            <span className="r-sub line-through">{price(product.originalPrice)}</span> <span style={{ color: "var(--ink)" }}>{price(product.salePrice)}</span>
-          </>
-        ) : (
-          <span className="r-sub">—</span>
-        )}
-      </td>
-      <td className={cn("whitespace-nowrap px-2 py-2.5 tabular-nums", showStage && "hidden 2xl:table-cell")} style={{ color: days >= 7 && product.status !== "done" ? "#e0913c" : undefined }}>
-        {days} j
-      </td>
-      <td className="px-3 py-2.5">
-        <div className="flex items-center justify-end gap-1.5">
-          <DoneButton product={product} onDone={onDone} />
-          <button type="button" onClick={onOpen} className="r-icon h-8 w-8 rounded-full" title="Ouvrir la fiche">
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </div>
-      </td>
-    </tr>
-  );
-}
-
 function ProductCard({ product, showStage, onOpen, onStatus, onPatch, onDone }: RowProps) {
   return (
     <div className="r-card space-y-2.5 p-3 text-[12.5px]" style={{ color: "var(--ink-2)" }}>
@@ -813,6 +752,171 @@ function ProductCard({ product, showStage, onOpen, onStatus, onPatch, onDone }: 
       <div className="flex">
         <DoneButton product={product} onDone={onDone} wide />
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Grille façon Airtable : les colonnes de la vue, modifiables sur place */
+/* ------------------------------------------------------------------ */
+
+const STAGE_OPTIONS = STAGES.map((s) => ({ id: s.id, label: `${s.code} ${s.label}`, color: PHASE_BY_ID.get(s.phase)!.color }));
+
+function AirtableGrid({
+  rows,
+  columns,
+  empty,
+  onOpen,
+  onStatus,
+  onPatch,
+  onDone,
+}: {
+  rows: PipelineProduct[];
+  columns: ColumnKey[];
+  empty: string;
+  onOpen: (p: PipelineProduct) => void;
+  onStatus: (p: PipelineProduct, s: StatusId) => void;
+  onPatch: (p: PipelineProduct, patch: ProductPatch) => void;
+  onDone: (p: PipelineProduct) => void;
+}) {
+  const width = columns.reduce((sum, key) => sum + COLUMNS[key].width, 0) + 150;
+  return (
+    <div className="overflow-x-auto">
+      <table className="border-separate border-spacing-0 text-[12.5px]" style={{ minWidth: "100%", width }}>
+        <colgroup>
+          {columns.map((key) => (
+            <col key={key} style={{ width: COLUMNS[key].width }} />
+          ))}
+          <col style={{ width: 150 }} />
+        </colgroup>
+        <thead>
+          <tr className="text-left">
+            {columns.map((key, index) => (
+              <th
+                key={key}
+                className={cn("r-label whitespace-nowrap border-b border-r px-3 py-2.5 text-[11px] font-semibold", index === 0 && "sticky left-0 z-[2]")}
+                style={{ borderColor: "var(--line)", background: index === 0 ? "var(--card)" : undefined }}
+              >
+                {COLUMNS[key].label}
+              </th>
+            ))}
+            <th className="border-b px-3 py-2.5" style={{ borderColor: "var(--line)" }} />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+              <tr key={p.id} className="group r-row-in align-middle" style={{ color: "var(--ink-2)" }}>
+                {columns.map((key, index) => (
+                  <td
+                    key={key}
+                    className={cn("h-11 border-b border-r px-2 transition-colors group-hover:bg-[color-mix(in_oklab,var(--ink)_3%,transparent)]", index === 0 && "sticky left-0 z-[1]")}
+                    style={{ borderColor: "var(--line)", background: index === 0 ? "var(--card)" : undefined }}
+                  >
+                    <GridCell column={key} product={p} onOpen={() => onOpen(p)} onStatus={(s) => onStatus(p, s)} onPatch={(patch) => onPatch(p, patch)} />
+                  </td>
+                ))}
+                <td className="border-b px-2 transition-colors group-hover:bg-[color-mix(in_oklab,var(--ink)_3%,transparent)]" style={{ borderColor: "var(--line)" }}>
+                  <div className="flex items-center justify-end gap-1.5">
+                    <DoneButton product={p} onDone={() => onDone(p)} />
+                    <button type="button" onClick={() => onOpen(p)} className="r-icon h-8 w-8 rounded-full" title="Ouvrir la fiche">
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+        </tbody>
+      </table>
+      {/* Hors du tableau : sinon le message se centre sur toute la largeur des colonnes, hors de l'écran. */}
+      {rows.length === 0 ? <p className="r-sub sticky left-0 px-4 py-14 text-center text-[13px]">{empty}</p> : null}
+    </div>
+  );
+}
+
+function GridCell({ column, product, onOpen, onStatus, onPatch }: { column: ColumnKey; product: PipelineProduct; onOpen: () => void; onStatus: (s: StatusId) => void; onPatch: (patch: ProductPatch) => void }) {
+  if (column === "name") {
+    return (
+      <div className="min-w-0 px-1">
+        <button type="button" onClick={onOpen} className="block w-full truncate text-left font-semibold hover:underline" style={{ color: "var(--ink)" }} title={product.name}>
+          {product.name}
+        </button>
+        <div className="r-sub truncate text-[10.5px]">
+          {product.updatedBy} · {ago(product.updatedAt)} · {daysSince(product.stageSince)} j
+        </div>
+      </div>
+    );
+  }
+  if (column === "stage") return <ChoicePill value={product.stage} options={STAGE_OPTIONS} onChange={(stage) => onPatch({ stage })} label="Stage" small />;
+  if (column === "status") return <ChoicePill value={product.status} options={STATUSES} onChange={onStatus} label="Status" small />;
+  if (column === "priority") return <ChoicePill value={product.priority} options={PRIORITIES} onChange={(priority) => onPatch({ priority })} placeholder="—" label="Priority" small />;
+  if (column === "videoStatus") return <ChoicePill value={product.videoStatus} options={VIDEO_STATUSES} onChange={(v) => onPatch({ videoStatus: v as VideoStatusId })} placeholder="—" label="Video Statut" small />;
+  if (column === "refill") return <ChoicePill value={product.refill} options={REFILLS} onChange={(v) => onPatch({ refill: v as RefillId })} placeholder="—" label="Refill Static" small />;
+  if (column === "refill2") return <ChoicePill value={product.refill2} options={REFILLS} onChange={(v) => onPatch({ refill2: v as RefillId })} placeholder="—" label="Refill Static 2" small />;
+  if (column === "platforms") return <PlatformToggles value={product.platforms} onChange={(platforms) => onPatch({ platforms })} compact />;
+  const kind = COLUMNS[column].kind;
+  return <TextCell value={product[column]} kind={kind} label={COLUMNS[column].label} onSave={(value) => onPatch({ [column]: value } as ProductPatch)} />;
+}
+
+/** Une case texte : affichée en clair (lien cliquable, prix), modifiable d'un clic comme dans Airtable. */
+function TextCell({ value, kind, label, onSave }: { value: string; kind: string; label: string; onSave: (value: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value);
+  const long = kind === "long";
+
+  function start() {
+    setDraft(value);
+    setEditing(true);
+  }
+  function commit() {
+    setEditing(false);
+    if (draft.trim() !== value.trim()) onSave(draft.trim());
+  }
+
+  if (editing) {
+    const common = {
+      autoFocus: true,
+      value: draft,
+      "aria-label": label,
+      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(e.target.value),
+      onBlur: commit,
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === "Escape") {
+          setDraft(value);
+          setEditing(false);
+        } else if (e.key === "Enter" && (!long || e.ctrlKey || e.metaKey)) {
+          e.preventDefault();
+          commit();
+        }
+      },
+      className: "w-full rounded-lg border px-2 py-1 text-[12.5px] outline-none focus:ring-2",
+      style: { borderColor: "var(--r-accent, var(--line))", background: "var(--card)", color: "var(--ink)" },
+    };
+    return long ? <textarea {...common} rows={4} className={cn(common.className, "relative z-[3] min-h-[90px] shadow-lg")} /> : <input {...common} />;
+  }
+
+  const url = kind === "link" ? firstUrl(value) : null;
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <button type="button" onClick={start} className="min-w-0 flex-1 truncate rounded-md px-1 py-1 text-left hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]" title={value || `Ajouter ${label}`}>
+        {value ? (
+          kind === "price" ? (
+            <span className="tabular-nums" style={{ color: "var(--ink)" }}>
+              {price(value)}
+            </span>
+          ) : url ? (
+            <span style={{ color: "var(--ink)" }}>{host(url) || value}</span>
+          ) : (
+            value
+          )
+        ) : (
+          <span className="r-sub opacity-0 transition-opacity group-hover:opacity-100">+</span>
+        )}
+      </button>
+      {url ? (
+        <a href={url} target="_blank" rel="noreferrer noopener" className="shrink-0 opacity-50 hover:opacity-100" title={url} style={{ color: "var(--ink-3)" }}>
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      ) : null}
     </div>
   );
 }

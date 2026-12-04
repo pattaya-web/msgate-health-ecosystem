@@ -267,3 +267,58 @@ export function fromAirtable<T extends { id: string; airtable: string }>(list: T
   const wanted = name.trim().toUpperCase();
   return list.find((item) => item.airtable.toUpperCase() === wanted)?.id ?? null;
 }
+
+/* ------------------------------------------------------------------ */
+/* Colonnes des vues, recopiées des vues Airtable (0.0 → 5.1)          */
+/* ------------------------------------------------------------------ */
+
+export type ColumnKey = TextField | "stage" | "status" | "priority" | "platforms" | "videoStatus" | "refill" | "refill2";
+
+/** Les colonnes, avec le nom exact du champ dans Airtable. */
+export const COLUMNS: Record<ColumnKey, { label: string; kind: "name" | "text" | "link" | "long" | "price" | "select" | "platforms"; width: number }> = {
+  name: { label: "Product name", kind: "name", width: 230 },
+  stage: { label: "Stage", kind: "select", width: 200 },
+  status: { label: "Status", kind: "select", width: 112 },
+  priority: { label: "Priority", kind: "select", width: 116 },
+  originalLink: { label: "Original Product Link", kind: "link", width: 160 },
+  spyLink: { label: "Creatives/SpyTool Link", kind: "link", width: 160 },
+  outputLink: { label: "Product Output Link", kind: "link", width: 160 },
+  platforms: { label: "Ads Platform", kind: "platforms", width: 150 },
+  originalPrice: { label: "Original Price", kind: "price", width: 104 },
+  salePrice: { label: "Sale Price", kind: "price", width: 90 },
+  drivePictures: { label: "Creative Drive Picture", kind: "link", width: 160 },
+  driveVideos: { label: "Creative Drive Video", kind: "link", width: 160 },
+  script: { label: "Script Video", kind: "long", width: 200 },
+  videoStatus: { label: "Video Statut", kind: "select", width: 118 },
+  refill: { label: "Refill Static", kind: "select", width: 108 },
+  refill2: { label: "Refill Static 2", kind: "select", width: 118 },
+  refillNotes: { label: "Notes Refill", kind: "text", width: 200 },
+  tiktokAccounts: { label: "TikTok Ad Account(s)", kind: "text", width: 180 },
+  facebookAccounts: { label: "Facebook Ad Account(s)", kind: "text", width: 190 },
+  scalingTestingLink: { label: "Scaling-Testing Creatives Link", kind: "link", width: 210 },
+  hyperScalingLink: { label: "Hyper-Scaling Creatives Link", kind: "link", width: 200 },
+  scalingPictures: { label: "Creative Picture Scalling", kind: "link", width: 190 },
+  notes: { label: "Notes", kind: "long", width: 220 },
+};
+
+const BASE: ColumnKey[] = ["name", "stage", "status", "priority", "originalLink", "spyLink", "outputLink", "platforms", "originalPrice", "salePrice"];
+const CREATIVES: ColumnKey[] = ["drivePictures", "driveVideos", "script", "videoStatus"];
+
+/** Les colonnes visibles de chaque vue, dans l'ordre d'Airtable. */
+export const VIEW_COLUMNS: Record<"all" | StageId, ColumnKey[]> = {
+  all: [...BASE, ...CREATIVES, "refill"],
+  input: ["name", "stage", "status", "priority", "originalLink", "spyLink", "platforms", "originalPrice", "salePrice"],
+  "add-store": [...BASE, "refill"],
+  "page-review": [...BASE, "drivePictures", "driveVideos", "script"],
+  creatives: [...BASE, "drivePictures", "script", "driveVideos", "videoStatus", "refill"],
+  "creatives-review": [...BASE, ...CREATIVES],
+  "testing-start": [...BASE, "drivePictures", "script", "driveVideos", "videoStatus"],
+  "testing-running": [...BASE, ...CREATIVES, "refill"],
+  "scaling-creatives": [...BASE, "drivePictures", "script", "driveVideos", "videoStatus"],
+  "scaling-review": [...BASE, "drivePictures", "script", "driveVideos", "videoStatus"],
+  "scaling-start": [...BASE, ...CREATIVES],
+  "scaling-running": [...BASE, ...CREATIVES, "refill", "refillNotes"],
+  "hyper-start": [...BASE, "tiktokAccounts", "facebookAccounts", "hyperScalingLink", ...CREATIVES],
+  "hyper-running": [...BASE, ...CREATIVES, "refill"],
+  flop: [...BASE, "tiktokAccounts", "facebookAccounts", "scalingTestingLink", "hyperScalingLink", "drivePictures", "driveVideos", "script", "scalingPictures", "videoStatus", "refill", "refill2", "refillNotes"],
+};
