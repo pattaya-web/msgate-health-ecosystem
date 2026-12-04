@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Clapperboard, Film, Handshake, Kanban, Lightbulb, ListChecks, Mail, Megaphone, Menu, Workflow } from "lucide-react";
+import { BarChart3, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Clapperboard, Film, Handshake, Kanban, ListChecks, Mail, Megaphone, Menu, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 
@@ -16,7 +16,7 @@ const items = [
 /** Le rôle associé (plus utilisé) : ses ventes et le tableau des produits ; le reste passe par « Menu ». */
 const associateItems = [
   { href: "/associate", label: "Ventes", icon: Handshake },
-  { href: "/associate/produits", label: "Produits", icon: Lightbulb },
+  { href: "/pipeline", label: "Pipeline", icon: Kanban },
 ];
 
 /** L'admin : ses ventes et le Meta Ads Manager ; le reste passe par « Menu ». */

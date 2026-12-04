@@ -262,7 +262,7 @@ export default function PipelinePage() {
   const currentStage = view === "all" ? null : STAGE_BY_ID.get(view);
 
   return (
-    <div className="mx-auto w-full max-w-[1500px] space-y-4">
+    <div className="w-full space-y-4">
       {/* En-tête */}
       <div className="r-rise flex flex-wrap items-end justify-between gap-3">
         <div>
@@ -293,7 +293,7 @@ export default function PipelinePage() {
 
       <QuickAdd stage={currentStage?.id ?? "input"} onAdd={(patch) => send({ action: "add", patch })} />
 
-      <div className="grid gap-4 lg:grid-cols-[230px_minmax(0,1fr)]">
+      <div className="space-y-3">
         <StageRail view={view} onView={setView} counts={counts} total={filtered.length} />
 
         <section className="r-card r-rise min-w-0 overflow-hidden" style={{ animationDelay: "120ms" }}>
@@ -492,9 +492,9 @@ function QuickAdd({ stage, onAdd }: { stage: StageId; onAdd: (patch: ProductPatc
   }
 }
 
-function PlatformToggles({ value, onChange, compact }: { value: PlatformId[]; onChange: (next: PlatformId[]) => void; compact?: boolean }) {
+function PlatformToggles({ value, onChange, compact, short }: { value: PlatformId[]; onChange: (next: PlatformId[]) => void; compact?: boolean; short?: boolean }) {
   return (
-    <div className="flex items-center gap-1.5">
+    <div className={cn("flex items-center", compact ? "gap-1" : "gap-1.5")}>
       {PLATFORMS.map((p) => {
         const on = value.includes(p.id);
         return (
@@ -505,8 +505,9 @@ function PlatformToggles({ value, onChange, compact }: { value: PlatformId[]; on
             className={cn("inline-flex items-center justify-center rounded-full border font-semibold transition-colors", compact ? "h-6 px-2 text-[10.5px]" : "h-10 px-3 text-[12px]")}
             style={on ? { background: p.color, borderColor: p.color, color: "white" } : { borderColor: "var(--line)", color: "var(--ink-3)" }}
             aria-pressed={on}
+            title={p.label}
           >
-            {p.label}
+            {short ? (p.id === "facebook" ? "FB" : "TT") : p.label}
           </button>
         );
       })}
@@ -519,94 +520,23 @@ function PlatformToggles({ value, onChange, compact }: { value: PlatformId[]; on
 /* ------------------------------------------------------------------ */
 
 function StageRail({ view, onView, counts, total }: { view: ViewId; onView: (v: ViewId) => void; counts: Map<string, { total: number; todo: number }>; total: number }) {
+  // Les vues au-dessus du tableau (et plus dans une colonne à gauche) : le tableau garde toute la largeur.
   return (
-    <>
-      {/* Téléphone / tablette : une rangée qui défile */}
-      <nav className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
-        <RailChip active={view === "all"} onClick={() => onView("all")} code="0.0" label="All Products" count={total} color="var(--ink)" />
-        {STAGES.map((s) => (
-          <RailChip
-            key={s.id}
-            active={view === s.id}
-            onClick={() => onView(s.id)}
-            code={s.code}
-            label={s.label}
-            count={counts.get(s.id)?.total ?? 0}
-            color={PHASE_BY_ID.get(s.phase)!.color}
-            running={s.running}
-          />
-        ))}
-      </nav>
-
-      {/* Ordinateur : la colonne des vues, comme dans Airtable */}
-      <nav className="r-card r-rise hidden self-start p-2 lg:sticky lg:top-4 lg:block" style={{ animationDelay: "90ms" }}>
-        <RailItem active={view === "all"} onClick={() => onView("all")} code="0.0" label="All Products" count={total} color="var(--ink-3)" />
-        {PHASES.map((phase) => (
-          <div key={phase.id} className="mt-2">
-            <div className="flex items-center gap-1.5 px-2.5 pb-1 pt-1.5">
-              <span className="h-1.5 w-1.5 rounded-full" style={{ background: phase.color }} />
-              <span className="r-label text-[10.5px]">{phase.label}</span>
-            </div>
-            {STAGES.filter((s) => s.phase === phase.id).map((s) => (
-              <RailItem
-                key={s.id}
-                active={view === s.id}
-                onClick={() => onView(s.id)}
-                code={s.code}
-                label={s.label}
-                count={counts.get(s.id)?.total ?? 0}
-                todo={counts.get(s.id)?.todo ?? 0}
-                color={phase.color}
-                running={s.running}
-              />
-            ))}
-          </div>
-        ))}
-      </nav>
-    </>
-  );
-}
-
-function RailItem({
-  active,
-  onClick,
-  code,
-  label,
-  count,
-  todo,
-  color,
-  running,
-}: {
-  active: boolean;
-  onClick: () => void;
-  code: string;
-  label: string;
-  count: number;
-  todo?: number;
-  color: string;
-  running?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn("group flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors", !active && "hover:bg-[color-mix(in_oklab,var(--ink)_5%,transparent)]")}
-      style={active ? { background: tint(color, 14), color: "var(--ink)" } : { color: "var(--ink-2)" }}
-    >
-      <span className="w-6 shrink-0 text-[10.5px] tabular-nums" style={{ color: "var(--ink-4)" }}>
-        {code}
-      </span>
-      <span className={cn("min-w-0 flex-1 truncate", active && "font-semibold")}>{label}</span>
-      {running ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" title="Ads en cours" /> : null}
-      {todo ? (
-        <span className="shrink-0 rounded-full px-1.5 text-[10.5px] font-semibold tabular-nums" style={{ background: tint("#4f8fd6", 16), color: "#4f8fd6" }} title="À faire">
-          {todo}
-        </span>
-      ) : null}
-      <span className="w-6 shrink-0 text-right text-[11px] tabular-nums" style={{ color: count ? "var(--ink-3)" : "var(--ink-4)" }}>
-        {count}
-      </span>
-    </button>
+    <nav className="r-rise no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:flex-wrap lg:overflow-visible" style={{ animationDelay: "90ms" }}>
+      <RailChip active={view === "all"} onClick={() => onView("all")} code="0.0" label="All Products" count={total} color="var(--ink-3)" />
+      {STAGES.map((s) => (
+        <RailChip
+          key={s.id}
+          active={view === s.id}
+          onClick={() => onView(s.id)}
+          code={s.code}
+          label={s.label}
+          count={counts.get(s.id)?.total ?? 0}
+          color={PHASE_BY_ID.get(s.phase)!.color}
+          running={s.running}
+        />
+      ))}
+    </nav>
   );
 }
 
@@ -615,10 +545,10 @@ function RailChip({ active, onClick, code, label, count, color, running }: { act
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-medium"
+      className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-medium"
       style={active ? { background: tint(color, 16), borderColor: color, color: "var(--ink)" } : { borderColor: "var(--line)", color: "var(--ink-2)" }}
     >
-      <span className="text-[10.5px] tabular-nums" style={{ color: "var(--ink-4)" }}>
+      <span className="text-[10.5px] font-semibold tabular-nums" style={{ color }}>
         {code}
       </span>
       {label}
@@ -656,7 +586,8 @@ function ChoicePill<T extends string>({
       value={value}
       onChange={(e) => onChange(e.target.value as T)}
       aria-label={label}
-      className={cn("cursor-pointer appearance-none rounded-full border-0 text-center font-semibold outline-none focus:ring-2", small ? "h-7 px-2.5 text-[11px]" : "h-8 px-3 text-[11.5px]")}
+      title={current?.label}
+      className={cn("max-w-full cursor-pointer appearance-none truncate rounded-full border-0 text-center font-semibold outline-none focus:ring-2", small ? "h-7 px-2.5 text-[11px]" : "h-8 px-3 text-[11.5px]")}
       style={{ background: current ? tint(color, 16) : "color-mix(in oklab, var(--ink) 5%, transparent)", color: current ? color : "var(--ink-3)" }}
     >
       {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
@@ -683,21 +614,25 @@ function StageBadge({ stage }: { stage: StageId }) {
   );
 }
 
-function DoneButton({ product, onDone, wide }: { product: PipelineProduct; onDone: () => void; wide?: boolean }) {
+function DoneButton({ product, onDone, wide, compact }: { product: PipelineProduct; onDone: () => void; wide?: boolean; compact?: boolean }) {
   const next = nextStage(product.stage);
   if (!next) return null;
   return (
     <button
       type="button"
       onClick={onDone}
-      className={cn("inline-flex h-8 items-center justify-center gap-1 rounded-full border px-3 text-[11.5px] font-semibold transition-colors hover:text-white", wide && "flex-1")}
+      className={cn(
+        "inline-flex shrink-0 items-center justify-center gap-1 rounded-full border font-semibold transition-colors hover:text-white",
+        compact ? "h-7 px-2 text-[11px]" : "h-8 px-3 text-[11.5px]",
+        wide && "flex-1",
+      )}
       style={{ borderColor: "#2f9e75", color: "#2f9e75" }}
       onMouseEnter={(e) => (e.currentTarget.style.background = "#2f9e75")}
       onMouseLeave={(e) => (e.currentTarget.style.background = "transparent")}
       title={`DONE-OK → ${STAGE_BY_ID.get(next)?.label}`}
     >
       <Check className="h-3.5 w-3.5" />
-      Done
+      {compact ? null : "Done"}
       <ArrowRight className="h-3 w-3 opacity-70" />
     </button>
   );
@@ -762,6 +697,8 @@ function ProductCard({ product, showStage, onOpen, onStatus, onPatch, onDone }: 
 
 const STAGE_OPTIONS = STAGES.map((s) => ({ id: s.id, label: `${s.code} ${s.label}`, color: PHASE_BY_ID.get(s.phase)!.color }));
 
+const ACTIONS_WIDTH = 76;
+
 function AirtableGrid({
   rows,
   columns,
@@ -779,25 +716,27 @@ function AirtableGrid({
   onPatch: (p: PipelineProduct, patch: ProductPatch) => void;
   onDone: (p: PipelineProduct) => void;
 }) {
-  const width = columns.reduce((sum, key) => sum + COLUMNS[key].width, 0) + 150;
+  // Les largeurs sont des minimums : sur un grand écran le tableau s'étire pour remplir la place, sinon il défile.
+  const width = columns.reduce((sum, key) => sum + COLUMNS[key].width, 0) + ACTIONS_WIDTH;
   return (
     <div className="overflow-x-auto">
-      <table className="border-separate border-spacing-0 text-[12.5px]" style={{ minWidth: "100%", width }}>
+      <table className="w-full table-fixed border-separate border-spacing-0 text-[12.5px]" style={{ minWidth: width }}>
         <colgroup>
           {columns.map((key) => (
             <col key={key} style={{ width: COLUMNS[key].width }} />
           ))}
-          <col style={{ width: 150 }} />
+          <col style={{ width: ACTIONS_WIDTH }} />
         </colgroup>
         <thead>
           <tr className="text-left">
             {columns.map((key, index) => (
               <th
                 key={key}
-                className={cn("r-label whitespace-nowrap border-b border-r px-3 py-2.5 text-[11px] font-semibold", index === 0 && "sticky left-0 z-[2]")}
+                className={cn("r-label border-b border-r px-2.5 py-2 align-bottom text-[11px] font-semibold leading-tight", index === 0 && "sticky left-0 z-[2]")}
                 style={{ borderColor: "var(--line)", background: index === 0 ? "var(--card)" : undefined }}
+                title={COLUMNS[key].label}
               >
-                {COLUMNS[key].label}
+                <span className="line-clamp-2 break-words">{COLUMNS[key].label}</span>
               </th>
             ))}
             <th className="border-b px-3 py-2.5" style={{ borderColor: "var(--line)" }} />
@@ -816,9 +755,9 @@ function AirtableGrid({
                   </td>
                 ))}
                 <td className="border-b px-2 transition-colors group-hover:bg-[color-mix(in_oklab,var(--ink)_3%,transparent)]" style={{ borderColor: "var(--line)" }}>
-                  <div className="flex items-center justify-end gap-1.5">
-                    <DoneButton product={p} onDone={() => onDone(p)} />
-                    <button type="button" onClick={() => onOpen(p)} className="r-icon h-8 w-8 rounded-full" title="Ouvrir la fiche">
+                  <div className="flex items-center justify-end gap-1">
+                    <DoneButton product={p} onDone={() => onDone(p)} compact />
+                    <button type="button" onClick={() => onOpen(p)} className="r-icon h-7 w-7 shrink-0 rounded-full" title="Ouvrir la fiche">
                       <ChevronRight className="h-4 w-4" />
                     </button>
                   </div>
@@ -852,7 +791,7 @@ function GridCell({ column, product, onOpen, onStatus, onPatch }: { column: Colu
   if (column === "videoStatus") return <ChoicePill value={product.videoStatus} options={VIDEO_STATUSES} onChange={(v) => onPatch({ videoStatus: v as VideoStatusId })} placeholder="—" label="Video Statut" small />;
   if (column === "refill") return <ChoicePill value={product.refill} options={REFILLS} onChange={(v) => onPatch({ refill: v as RefillId })} placeholder="—" label="Refill Static" small />;
   if (column === "refill2") return <ChoicePill value={product.refill2} options={REFILLS} onChange={(v) => onPatch({ refill2: v as RefillId })} placeholder="—" label="Refill Static 2" small />;
-  if (column === "platforms") return <PlatformToggles value={product.platforms} onChange={(platforms) => onPatch({ platforms })} compact />;
+  if (column === "platforms") return <PlatformToggles value={product.platforms} onChange={(platforms) => onPatch({ platforms })} compact short />;
   const kind = COLUMNS[column].kind;
   return <TextCell value={product[column]} kind={kind} label={COLUMNS[column].label} onSave={(value) => onPatch({ [column]: value } as ProductPatch)} />;
 }

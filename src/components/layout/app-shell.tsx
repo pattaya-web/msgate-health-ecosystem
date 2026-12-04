@@ -68,6 +68,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isHiddenFor(user?.email, pathname ?? "") ||
     (isAssociate &&
       !(pathname === ASSOCIATE_HOME || pathname?.startsWith(`${ASSOCIATE_HOME}/`) || ASSOCIATE_EXTRA.some((path) => pathname === path || pathname?.startsWith(`${path}/`))));
+  // Le pipeline produits est un tableau façon Airtable : il prend toute la largeur de l'écran.
+  const fullContent = pathname === "/pipeline";
   const wideContent =
     pathname === "/ads" ||
     pathname?.startsWith("/ads/") ||
@@ -128,7 +130,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const menu: MenuKind = isCloser ? "closer" : isAssistant ? "assistant" : isAssociate ? "associate" : isAdmin ? "admin" : "default";
   const page = currentPage(pathname ?? "", menu);
-  const container = wideContent ? "max-w-[100rem]" : "max-w-7xl";
+  const container = fullContent ? "max-w-none" : wideContent ? "max-w-[100rem]" : "max-w-7xl";
 
   return (
     // Alison (ou l'admin en « Vue Alison ») : la peau rosé, claire ou prune selon le thème.

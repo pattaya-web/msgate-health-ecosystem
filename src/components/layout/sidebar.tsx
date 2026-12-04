@@ -3,7 +3,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, Lightbulb, LogOut, Mail, Megaphone, Network, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
+import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 import { BrandLogo } from "@/components/layout/brand-logo";
@@ -52,7 +52,6 @@ export const SECTIONS: NavSection[] = [
     items: [
       { href: "/drive", label: "Drive", icon: HardDrive },
       { href: "/spyshop", label: "SpyShop", icon: Eye },
-      { href: "/associate/produits", label: "Produits à lancer", icon: Lightbulb },
       { href: "/pipeline", label: "Pipeline produits", icon: Kanban },
     ],
   },
@@ -101,7 +100,6 @@ const ASSOCIATE_SECTIONS: NavSection[] = [
       { href: "/pilotage", label: "Pilotage", icon: Compass },
       { href: "/associate", label: "Ventes & Meta Ads", icon: Handshake },
       { href: "/associate/profit", label: "Profit", icon: Calculator },
-      { href: "/associate/produits", label: "Produits à lancer", icon: Lightbulb },
       { href: "/ads", label: "Meta Ads Manager", icon: Megaphone },
       { href: "/ads-uploader", label: "Ads uploader", icon: Upload },
     ],
@@ -179,7 +177,6 @@ const ADMIN_SECTIONS: NavSection[] = [
       { href: "/pilotage", label: "Pilotage", icon: Compass },
       { href: "/associate", label: "Ventes & Meta Ads", icon: Handshake },
       { href: "/associate/profit", label: "Profit", icon: Calculator },
-      { href: "/associate/produits", label: "Produits à lancer", icon: Lightbulb },
       { href: "/ads", label: "Meta Ads Manager", icon: Megaphone },
       { href: "/ads-uploader", label: "Ads uploader", icon: Upload },
     ],
