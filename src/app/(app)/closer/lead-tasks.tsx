@@ -8,6 +8,7 @@ import { creditOf, followUpText, type LeadReason } from "@/lib/closer/leads";
 import { OBJECTIONS } from "@/lib/closer/resources";
 import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, SETTING_SCRIPT, fillScript, type CallScript } from "@/lib/closer/scripts";
 import { cn } from "@/lib/utils";
+import { BookingLinkInline } from "./booking-link";
 
 /**
  * Les onglets Leads, Contrat et Ressources du closer : la liste des leads à
@@ -293,6 +294,7 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
           </p>
         ) : (
           <div className="mb-5">
+            <BookingLinkInline />
             <BookForm
               leadTz={lead.tz}
               myTz={tz}

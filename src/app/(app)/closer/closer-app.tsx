@@ -12,6 +12,7 @@ import { CLOSING_SCRIPT } from "@/lib/closer/scripts";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdminMailForm, CloserMailCard } from "./mail-card";
+import { BookingLinkCard } from "./booking-link";
 import { AddCallModal, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, isCalled } from "./lead-tasks";
 
 /** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
@@ -356,6 +357,8 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
           </div>
         )
       )}
+
+      <BookingLinkCard />
 
       {toConfirm.length > 0 && (
         <button
