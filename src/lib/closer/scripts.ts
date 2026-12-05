@@ -138,6 +138,69 @@ export const CLOSING_SCRIPT: CallScript = {
   ],
 };
 
+/**
+ * Relance des anciens leads (demande de Mady, 05/12/2026) : ils ont rempli le
+ * formulaire il y a une semaine ou plus et ne s'en souviennent plus. On leur
+ * rappelle le programme en 20 secondes, on vérifie l'intérêt, puis WhatsApp +
+ * rendez-vous. Court, simple, pensé pour quelqu'un dont l'anglais n'est pas la
+ * langue maternelle.
+ */
+export const RELAUNCH_SCRIPT: CallScript = {
+  key: "relaunch",
+  title: "Script de relance (anciens leads, 2 min)",
+  goal: "Lui rappeler qui on est, vérifier qu'il est intéressé, passer sur WhatsApp et poser un rendez-vous.",
+  sections: [
+    {
+      title: "1. Ouverture : rappelle-lui d'où tu l'appelles",
+      lines: [
+        say("Hi, is this [First name]?"),
+        say("Hi [First name], this is [your name] from IBO State. How are you doing today?"),
+        say("You filled out a form on our website a little while ago, about becoming a local U.S. representative. Does that ring a bell?"),
+        note("S'il ne s'en souvient pas, c'est normal : enchaîne direct, sans t'excuser."),
+      ],
+    },
+    {
+      title: "2. Le programme en 20 secondes",
+      lines: [
+        say("No worries, let me remind you quickly."),
+        say("We connect European entrepreneurs who sell online in the U.S. with American citizens like you."),
+        say("You would be their local representative here in the U.S., and depending on the agreement, it pays between $1,000 and $2,000 per month."),
+        say("I can't explain everything on this call, and as you can probably hear, English isn't my first language, so I'll keep it short."),
+      ],
+    },
+    {
+      title: "3. La question",
+      lines: [
+        q("Is this something you'd still be interested in hearing more about?"),
+        note("Non : remercie-le et mets « Pas intéressé ». Oui : passe à la suite."),
+      ],
+    },
+    {
+      title: "4. WhatsApp + rendez-vous",
+      lines: [
+        say("Great! Is it okay if we keep in touch on WhatsApp? It's easier for me to send you the details in writing."),
+        note("Vérifie que son numéro est bien sur WhatsApp. Sinon, prends son mail."),
+        say("I'd also like to set up a short video call, about 15 minutes, so we can explain how the program works and answer all your questions."),
+        say("When are you usually available?"),
+        note("Il donne une heure : « Pose le rendez-vous » dans sa fiche, à SON heure. Il préfère choisir lui-même : envoie-lui ton lien de réservation sur WhatsApp."),
+        say("Perfect. I'll send you a message on WhatsApp right after this call. Thank you [First name], talk soon!"),
+      ],
+    },
+    {
+      title: "S'il dit…",
+      lines: [
+        note("« I'm busy right now » / « I'm driving »"),
+        say("No problem! When is a better time to call you back?"),
+        note("Pose le rappel avec « Pose le rendez-vous » à l'heure qu'il te donne."),
+        note("« Just send me the information »"),
+        say("Sure! I'll send you a short message on WhatsApp with a link to book a time that works for you."),
+        note("« Is this a scam? »"),
+        say("I totally understand the question. That's exactly why we do a video call first: you'll see who we are and you can ask all your questions before deciding anything."),
+      ],
+    },
+  ],
+};
+
 /** Remplace [First name] par le prénom du prospect quand on l'a. */
 export function fillScript(text: string, fullName?: string) {
   const first = (fullName ?? "").trim().split(/\s+/)[0];

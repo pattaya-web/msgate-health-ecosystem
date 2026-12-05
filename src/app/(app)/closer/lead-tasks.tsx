@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { LeadView } from "@/app/api/closer/route";
 import { creditOf, followUpText, type LeadReason } from "@/lib/closer/leads";
 import { OBJECTIONS } from "@/lib/closer/resources";
-import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, SETTING_SCRIPT, fillScript, type CallScript } from "@/lib/closer/scripts";
+import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, RELAUNCH_SCRIPT, SETTING_SCRIPT, fillScript, type CallScript } from "@/lib/closer/scripts";
 import { cn } from "@/lib/utils";
 import { BookingLinkInline } from "./booking-link";
 
@@ -231,13 +231,16 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
         {phone ? (
           <>
             <p className={step}>1. Appelle-le</p>
-            <div className="mb-5 grid grid-cols-2 gap-2">
+            <div className="mb-2 grid grid-cols-2 gap-2">
               <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-[14px] font-bold text-white">
                 <MessageCircle className="h-5 w-5" /> WhatsApp
               </a>
               <a href={`tel:+${phone}`} className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-3 text-[14px] font-bold text-white">
                 <Phone className="h-5 w-5" /> Appel normal
               </a>
+            </div>
+            <div className="mb-5">
+              <ScriptView script={RELAUNCH_SCRIPT} name={lead.name} />
             </div>
 
             <p className={step}>2. Pas de réponse : envoie le message</p>
@@ -636,6 +639,7 @@ export function ScriptView({ script, name, open }: { script: CallScript; name?: 
 export function ScriptsSection() {
   return (
     <div className="space-y-3">
+      <ScriptView script={RELAUNCH_SCRIPT} />
       <ScriptView script={SETTING_SCRIPT} />
       <ScriptView script={CLOSING_SCRIPT} />
     </div>
