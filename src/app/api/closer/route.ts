@@ -18,7 +18,7 @@ import {
 import { loadAuthUsers } from "@/lib/auth/session";
 import { importQualifiedLeads, type QualifiedLeadInput } from "@/lib/closer/ingest";
 import { hashPassword } from "@/lib/auth/password";
-import { IBOSTATE_HOST, LEAD_STATUS_LABEL, leadReason, leadTz, type LeadCallStatus, type LeadReason } from "@/lib/closer/leads";
+import { IBOSTATE_HOST, LEAD_STATUS_LABEL, leadReason, leadTz, placeTz, type LeadCallStatus, type LeadReason } from "@/lib/closer/leads";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,8 @@ export type CloserView = Omit<Closer, "accessToken" | "passwordHash"> & { access
 /** La boîte mail commune des closers. */
 export type CloserMail = { address: string; password: string };
 /** Un lead à appeler, avec ce qu'il faut pour la liste : raison, fuseau, call déjà posé. */
-export type LeadView = CloserLead & { reason: LeadReason | null; tz: string; ownerId: string | null; callAt: string | null };
+/** tzKnown : faux quand on ne connaît pas son État (fuseau de New York par défaut, à vérifier avec lui). callId : son rendez-vous. */
+export type LeadView = CloserLead & { reason: LeadReason | null; tz: string; tzKnown: boolean; ownerId: string | null; callAt: string | null; callId: string | null };
 export type CloserPayload = {
   role: "admin" | "closer";
   me: { name: string; timezone: string; meetUrl: string } | null;
@@ -74,7 +75,15 @@ function leadViews(store: CloserStore, leads: CloserLead[]): LeadView[] {
     const call = [...store.calls]
       .reverse()
       .find((item) => item.status !== "cancelled" && (item.leadId === lead.id || leadFor([lead], item.phone, item.email)));
-    return { ...lead, reason: leadReason(lead), tz: leadTz(lead), ownerId: leadOwner(store, lead), callAt: call?.startAt ?? null };
+    return {
+      ...lead,
+      reason: leadReason(lead),
+      tz: leadTz(lead),
+      tzKnown: placeTz(lead.place) !== null,
+      ownerId: leadOwner(store, lead),
+      callAt: call?.startAt ?? null,
+      callId: call?.id ?? null,
+    };
   });
 }
 
@@ -174,6 +183,19 @@ export async function POST(request: Request) {
         if (body.status && STATUSES.includes(body.status)) call.status = body.status;
         if (typeof body.closerNote === "string") call.closerNote = body.closerNote.slice(0, 2000);
         if (typeof body.confirmed === "boolean") call.confirmedAt = body.confirmed ? new Date().toISOString() : null;
+        // Changer l'heure du rendez-vous (erreur de saisie, le prospect décale) : il faudra le reconfirmer.
+        if (body.startAt !== undefined) {
+          const start = new Date(String(body.startAt));
+          if (Number.isNaN(start.getTime())) fail("Date et heure du rendez-vous requises");
+          if (start.getTime() < Date.now() - 5 * 60_000) fail("Ce créneau est déjà passé");
+          if (start.toISOString() !== call.startAt) {
+            call.startAt = start.toISOString();
+            call.confirmedAt = null;
+            if (call.status !== "booked") call.status = "booked";
+          }
+          if (validTimezone(String(body.prospectTz ?? ""))) call.prospectTz = String(body.prospectTz);
+          store.calls.sort((a, b) => a.startAt.localeCompare(b.startAt));
+        }
         call.updatedAt = new Date().toISOString();
         return store;
       }

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BookOpenText, CalendarPlus, Check, CircleCheck, Copy, FileText, Mail, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import type { LeadView } from "@/app/api/closer/route";
-import { creditOf, followUpText, type LeadReason } from "@/lib/closer/leads";
+import { creditOf, followUpText, zoneLabel, type LeadReason } from "@/lib/closer/leads";
 import { OBJECTIONS } from "@/lib/closer/resources";
 import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, RELAUNCH_SCRIPT, SETTING_SCRIPT, fillScript, type CallScript } from "@/lib/closer/scripts";
 import { cn } from "@/lib/utils";
@@ -51,7 +51,7 @@ function zonedToUtc(local: string, tz: string) {
   }
 }
 
-const city = (tz: string) => tz.split("/").pop()?.replace(/_/g, " ") ?? tz;
+const city = (tz: string) => zoneLabel(tz);
 const state = (place: string) => place.split(",").pop()?.trim() || place;
 const digits = (phone: string) => phone.replace(/\D/g, "");
 
@@ -206,6 +206,7 @@ export function LeadsCard({ leads, now, onOpen, onAct, showOwner }: { leads: Lea
 
 export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; now: number; tz: string; onClose: () => void; onAct: Act }) {
   const [note, setNote] = useState(lead.callNote ?? "");
+  const [moving, setMoving] = useState(false);
   const phone = digits(lead.phone);
   const message = followUpText(lead.name);
   const step = "mb-2 text-[14px] font-bold";
@@ -292,15 +293,42 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
           <CalendarPlus className="h-4 w-4" /> Il est d&apos;accord : pose le rendez-vous
         </p>
         {lead.callAt ? (
-          <p className="mb-5 rounded-xl bg-green-50 p-3 text-[14px] font-semibold text-green-800 dark:bg-green-500/10 dark:text-green-300">
-            RDV le {fmt(lead.callAt, tz, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
-          </p>
+          <div className="mb-5 space-y-2">
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-green-50 p-3 dark:bg-green-500/10">
+              <p className="text-[14px] font-semibold text-green-800 dark:text-green-300">
+                RDV le {fmt(lead.callAt, tz, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
+                <span className="block text-[12px] font-medium">
+                  {fmt(lead.callAt, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui ({city(lead.tz)})
+                </span>
+              </p>
+              {lead.callId && (
+                <button type="button" onClick={() => setMoving((v) => !v)} className="shrink-0 rounded-lg bg-white px-3 py-2 text-[12px] font-bold ring-1 ring-slate-900/10 dark:bg-slate-900 dark:ring-white/10">
+                  {moving ? "Annuler" : "Changer l'heure"}
+                </button>
+              )}
+            </div>
+            {moving && lead.callId && (
+              <BookForm
+                leadTz={lead.tz}
+                myTz={tz}
+                unsure={!lead.tzKnown}
+                submitLabel="Enregistrer la nouvelle heure"
+                onBook={(startAt, prospectTz) =>
+                  onAct({ action: "update-call", id: lead.callId, startAt, prospectTz }, "Nouvelle heure enregistrée").then((ok) => {
+                    if (ok) setMoving(false);
+                    return ok;
+                  })
+                }
+              />
+            )}
+          </div>
         ) : (
           <div className="mb-5">
             <BookingLinkInline />
             <BookForm
               leadTz={lead.tz}
               myTz={tz}
+              unsure={!lead.tzKnown}
               onBook={(startAt, prospectTz) =>
                 onAct({ action: "book-lead", id: lead.id, startAt, prospectTz, durationMin: 15 }, "Rendez-vous ajouté à ton agenda").then((ok) => {
                   if (ok) onClose();
@@ -401,7 +429,20 @@ const TIMES: Array<[string, string]> = Array.from({ length: (22 - 7) * 4 + 1 }, 
  * (fuseau de son État, modifiable) ; le CRM convertit et range le call dans
  * son agenda, à son heure à elle.
  */
-export function BookForm({ leadTz, myTz, onBook }: { leadTz: string; myTz: string; onBook: (startAt: string, prospectTz: string) => Promise<boolean> }) {
+export function BookForm({
+  leadTz,
+  myTz,
+  onBook,
+  unsure,
+  submitLabel = "Ajouter le rendez-vous",
+}: {
+  leadTz: string;
+  myTz: string;
+  onBook: (startAt: string, prospectTz: string) => Promise<boolean>;
+  /** Son État n'est pas connu : le fuseau proposé est une supposition. */
+  unsure?: boolean;
+  submitLabel?: string;
+}) {
   const [zone, setZone] = useState(leadTz);
   const [day, setDay] = useState("");
   const [time, setTime] = useState("");
@@ -451,7 +492,12 @@ export function BookForm({ leadTz, myTz, onBook }: { leadTz: string; myTz: strin
         </select>
       </div>
       <div>
-        <p className="mb-1 text-[12px] font-semibold text-slate-500">Son fuseau (rempli tout seul selon son État)</p>
+        <p className="mb-1 text-[12px] font-semibold text-slate-500">Son fuseau (rempli tout seul selon sa ville et son État)</p>
+        {unsure && (
+          <p className="mb-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[12px] font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            On ne connaît pas son État : demande-lui dans quel État il vit et choisis son fuseau.
+          </p>
+        )}
         <select value={zone} onChange={(event) => setZone(event.target.value)} className={field}>
           {zones.map(([id, name]) => (
             <option key={id} value={id}>
@@ -479,7 +525,7 @@ export function BookForm({ leadTz, myTz, onBook }: { leadTz: string; myTz: strin
         }}
         className="w-full rounded-xl bg-sky-600 py-3 text-[15px] font-bold text-white disabled:opacity-40"
       >
-        Ajouter le rendez-vous
+        {submitLabel}
       </button>
     </div>
   );

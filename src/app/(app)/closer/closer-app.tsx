@@ -9,11 +9,12 @@ import type { Answer, CallStatus } from "@/lib/closer/store";
 import { CRITERIA, evaluateCriteria, overallVerdict, type CriterionState } from "@/lib/closer/criteria";
 import { cn } from "@/lib/utils";
 import { CLOSING_SCRIPT } from "@/lib/closer/scripts";
+import { zoneLabel } from "@/lib/closer/leads";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdminMailForm, CloserMailCard } from "./mail-card";
 import { BookingLinkCard } from "./booking-link";
-import { AddCallModal, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, isCalled } from "./lead-tasks";
+import { AddCallModal, BookForm, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, isCalled } from "./lead-tasks";
 
 /** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
 export type CloserTab = "agenda" | "leads" | "mail" | "scripts" | "contrat" | "ressources";
@@ -99,8 +100,9 @@ function until(ms: number) {
   return `dans ${Math.round(h / 24)} j`;
 }
 
+/** « Dubai », « Est (ET) », « Centre (CT) »… */
 function tzLabel(tz: string) {
-  return tz.split("/").pop()?.replace(/_/g, " ") ?? tz;
+  return zoneLabel(tz);
 }
 
 /** « heure de Paris 🇫🇷 » : le fuseau dit en clair, avec son drapeau. */
@@ -529,6 +531,7 @@ function ProspectSheet({
   onAct: (body: Record<string, unknown>, done?: string) => Promise<boolean>;
 }) {
   const [note, setNote] = useState(call.closerNote);
+  const [moving, setMoving] = useState(false);
   const lead = call.lead;
   const phone = digits(call.phone);
   const rows: Array<[string, string]> = [
@@ -591,6 +594,33 @@ function ProspectSheet({
             </div>
           ))}
         </dl>
+
+        {call.status !== "done" && (
+          <div className="mb-4">
+            <button
+              type="button"
+              onClick={() => setMoving((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-[13px] font-semibold dark:bg-slate-800"
+            >
+              <CalendarClock className="h-4 w-4" /> {moving ? "Annuler" : "Changer l'heure"}
+            </button>
+            {moving && (
+              <div className="mt-3 rounded-xl p-3 ring-1 ring-slate-900/10 dark:ring-white/10">
+                <BookForm
+                  leadTz={call.prospectTz}
+                  myTz={tz}
+                  submitLabel="Enregistrer la nouvelle heure"
+                  onBook={(startAt, prospectTz) =>
+                    onAct({ action: "update-call", id: call.id, startAt, prospectTz }, "Nouvelle heure enregistrée").then((ok) => {
+                      if (ok) setMoving(false);
+                      return ok;
+                    })
+                  }
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {call.status === "booked" && Date.parse(call.startAt) > now - 3_600_000 && (
           <div className={cn("mb-4 rounded-xl p-3", call.confirmedAt ? "bg-green-50 dark:bg-green-500/10" : "bg-amber-50 dark:bg-amber-500/10")}>
