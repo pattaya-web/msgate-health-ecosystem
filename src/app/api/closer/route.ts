@@ -354,6 +354,15 @@ export async function POST(request: Request) {
         return store;
       }
 
+      // Supprime un lead (test, doublon…) et ses calls, pour de bon.
+      if (body.action === "delete-lead") {
+        const index = store.leads.findIndex((item) => item.id === body.id);
+        if (index < 0) fail("Lead introuvable");
+        store.leads.splice(index, 1);
+        store.calls = store.calls.filter((item) => item.leadId !== body.id);
+        return store;
+      }
+
       if (body.action === "delete-call") {
         const index = store.calls.findIndex((item) => item.id === body.id);
         if (index < 0) fail("Call introuvable");

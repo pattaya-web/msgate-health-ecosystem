@@ -212,9 +212,11 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
 
   const isAdmin = data?.role === "admin";
   const selected = isAdmin && view !== "all" && view !== "none" ? data?.closers.find((closer) => closer.id === view) ?? null : null;
-  // L'agenda s'affiche à l'heure du closer ; « Tous » à l'heure de ce navigateur.
+  // L'agenda s'affiche à l'heure du closer ; « Tous » à l'heure des closers actifs
+  // s'ils sont tous dans le même fuseau (Kelly à Dubaï), sinon à celle de ce navigateur.
   const browserTz = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Paris", []);
-  const tz = data?.me?.timezone ?? selected?.timezone ?? browserTz;
+  const teamZones = [...new Set((data?.closers ?? []).filter((closer) => closer.active).map((closer) => closer.timezone))];
+  const tz = data?.me?.timezone ?? selected?.timezone ?? (teamZones.length === 1 ? teamZones[0] : browserTz);
 
   const all = data?.calls ?? [];
   const calls = !isAdmin || view === "all" ? all : view === "none" ? all.filter((call) => !call.closerId) : all.filter((call) => call.closerId === view);
