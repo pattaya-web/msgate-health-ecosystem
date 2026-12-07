@@ -262,6 +262,24 @@ export async function POST(request: Request) {
         return store;
       }
 
+      // Le closer gère tout son planning : il peut supprimer ses propres calls.
+      if (body.action === "delete-call") {
+        const index = store.calls.findIndex((item) => item.id === body.id);
+        if (index < 0) fail("Call introuvable");
+        const call = store.calls[index];
+        if (!isAdmin) {
+          const me = store.closers.find((closer) => closer.identifier === session.email && closer.active);
+          if (!me || call.closerId !== me.id) fail("Ce call n'est pas dans ton agenda");
+        }
+        store.calls.splice(index, 1);
+        // Plus aucun RDV pour ce lead : il redevient à appeler.
+        const lead = call.leadId ? store.leads.find((item) => item.id === call.leadId) : leadFor(store.leads, call.phone, call.email);
+        if (lead && lead.callStatus === "booked" && !store.calls.some((item) => item.status !== "cancelled" && (item.leadId === lead.id || leadFor([lead], item.phone, item.email)))) {
+          lead.callStatus = "todo";
+        }
+        return store;
+      }
+
       if (body.action === "add-call" && !isAdmin) {
         const me = store.closers.find((closer) => closer.identifier === session.email && closer.active) ?? fail("Ton accès closer n'est plus actif");
         body.call = { ...(body.call ?? {}), closerId: me.id, joinUrl: "" };
@@ -386,13 +404,6 @@ export async function POST(request: Request) {
         if (index < 0) fail("Lead introuvable");
         store.leads.splice(index, 1);
         store.calls = store.calls.filter((item) => item.leadId !== body.id);
-        return store;
-      }
-
-      if (body.action === "delete-call") {
-        const index = store.calls.findIndex((item) => item.id === body.id);
-        if (index < 0) fail("Call introuvable");
-        store.calls.splice(index, 1);
         return store;
       }
 

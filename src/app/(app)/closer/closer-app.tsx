@@ -761,16 +761,29 @@ function ProspectSheet({
           ))}
         </dl>
 
-        {call.status !== "done" && (
-          <div className="mb-4">
+        <div className="mb-4">
+          <div className="flex flex-wrap gap-2">
+            {call.status !== "done" && (
+              <button
+                type="button"
+                onClick={() => setMoving((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-[13px] font-semibold dark:bg-slate-800"
+              >
+                <CalendarClock className="h-4 w-4" /> {moving ? "Annuler" : "Changer l'heure"}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setMoving((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2 text-[13px] font-semibold dark:bg-slate-800"
+              onClick={() => {
+                if (window.confirm(`Supprimer le call de ${call.name} ? Il disparaît de l'agenda.`))
+                  void onAct({ action: "delete-call", id: call.id }, "Call supprimé").then((ok) => ok && onClose());
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-50 px-3 py-2 text-[13px] font-semibold text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
             >
-              <CalendarClock className="h-4 w-4" /> {moving ? "Annuler" : "Changer l'heure"}
+              <Trash2 className="h-4 w-4" /> Supprimer le call
             </button>
-            {moving && (
+          </div>
+          {moving && call.status !== "done" && (
               <div className="mt-3 rounded-xl p-3 ring-1 ring-slate-900/10 dark:ring-white/10">
                 <BookForm
                   leadTz={call.prospectTz}
@@ -785,8 +798,7 @@ function ProspectSheet({
                 />
               </div>
             )}
-          </div>
-        )}
+        </div>
 
         {call.status === "booked" && Date.parse(call.startAt) > now - 3_600_000 && (
           <div className={cn("mb-4 rounded-xl p-3", call.confirmedAt ? "bg-green-50 dark:bg-green-500/10" : "bg-amber-50 dark:bg-amber-500/10")}>
@@ -916,15 +928,6 @@ function ProspectSheet({
             <p className="text-[11px] text-slate-500">
               Source : {call.source === "ibostate" ? `IBOState (réservé au nom de « ${call.host} »)` : "ajouté à la main"}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                if (window.confirm(`Supprimer le call de ${call.name} ?`)) void onAct({ action: "delete-call", id: call.id }, "Call supprimé").then((ok) => ok && onClose());
-              }}
-              className="inline-flex items-center gap-1 text-[12px] font-semibold text-rose-600"
-            >
-              <Trash2 className="h-3.5 w-3.5" /> Supprimer ce call
-            </button>
           </div>
         )}
       </div>
