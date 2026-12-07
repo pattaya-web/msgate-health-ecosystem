@@ -242,8 +242,6 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
   const unassigned = (data?.calls ?? []).filter((call) => !call.closerId && Date.parse(call.startAt) >= now - 3_600_000).length;
   const open = data?.calls.find((call) => call.id === openId) ?? null;
   const toConfirm = calls.filter((call) => needsConfirm(call, now));
-  // Les calls passés des 14 derniers jours encore « Prévu » : show up ou no show à dire.
-  const toStatue = calls.filter((call) => needsOutcome(call, now) && Date.parse(call.startAt) > now - 14 * 86_400_000);
   const allLeads = data?.leads ?? [];
   const leads = !isAdmin || view === "all" ? allLeads : view === "none" ? allLeads.filter((lead) => !lead.ownerId) : allLeads.filter((lead) => lead.ownerId === view);
   const openLead = allLeads.find((lead) => lead.id === leadId) ?? null;
@@ -382,22 +380,6 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
           </span>
           <span className="rounded-lg bg-amber-500 px-3 py-1.5 text-[12px] font-bold text-white">Confirmer</span>
         </button>
-      )}
-
-      {toStatue.length > 0 && (
-        <div className="rounded-2xl bg-violet-50 px-4 py-3 ring-1 ring-violet-200 dark:bg-violet-500/10 dark:ring-violet-500/30">
-          <p className="text-[14px] font-bold text-violet-900 dark:text-violet-200">
-            {toStatue.length > 1 ? `${toStatue.length} calls à statuer` : "1 call à statuer"} : le prospect est-il venu ?
-          </p>
-          <p className="mb-2 text-[12px] text-violet-800/80 dark:text-violet-300/80">Ouvre la fiche et touche « Show up » ou « No show ».</p>
-          <div className="flex flex-wrap gap-1.5">
-            {toStatue.map((call) => (
-              <button key={call.id} type="button" onClick={() => setOpenId(call.id)} className="rounded-lg bg-white px-2.5 py-1.5 text-[12px] font-semibold ring-1 ring-violet-200 dark:bg-slate-900 dark:ring-violet-500/30">
-                {call.name} · {fmt(call.startAt, tz, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-              </button>
-            ))}
-          </div>
-        </div>
       )}
 
       <div id="planning" className={cn(card, "scroll-mt-20")}>
@@ -545,8 +527,8 @@ function mondayOf(key: string) {
 /** La couleur d'un call dans le calendrier : confirmé, à confirmer, fait, no-show, annulé. */
 function chipTone(call: CallView, now: number) {
   if (call.status === "cancelled") return ["bg-slate-50 text-slate-400 line-through dark:bg-slate-800/60", "bg-slate-300"] as const;
-  if (call.status === "done") return ["bg-green-600 text-white", "bg-green-800"] as const;
-  if (call.status === "no-show") return ["bg-rose-600 text-white", "bg-rose-800"] as const;
+  if (call.status === "done") return ["bg-green-100 text-green-900 dark:bg-green-500/20 dark:text-green-200", "bg-green-400"] as const;
+  if (call.status === "no-show") return ["bg-rose-100 text-rose-900 dark:bg-rose-500/20 dark:text-rose-200", "bg-rose-400"] as const;
   if (needsOutcome(call, now)) return ["bg-violet-50 text-violet-900 dark:bg-violet-500/10 dark:text-violet-200", "bg-violet-500"] as const;
   if (isLive(call, now)) return ["bg-green-100 text-green-900 dark:bg-green-500/20 dark:text-green-200", "bg-green-600"] as const;
   if (needsConfirm(call, now)) return ["bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200", "bg-amber-500"] as const;
@@ -682,8 +664,8 @@ function CalendarView({ calls, now, tz, isAdmin, onOpen }: { calls: CallView[]; 
         <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-green-500" /> Confirmé</span>
         <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-sky-500" /> Prévu</span>
         <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-violet-500" /> À statuer</span>
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-green-600" /> Show up</span>
-        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-rose-600" /> No show</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-green-400" /> Show up</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-rose-400" /> No show</span>
       </div>
     </div>
   );
@@ -786,8 +768,8 @@ function ProspectSheet({
             <div className="grid grid-cols-2 gap-2">
               {(
                 [
-                  ["done", "✅ Show up", "bg-green-600 text-white"],
-                  ["no-show", "❌ No show", "bg-rose-600 text-white"],
+                  ["done", "✅ Show up", "bg-green-100 text-green-900 ring-green-300 dark:bg-green-500/20 dark:text-green-200"],
+                  ["no-show", "❌ No show", "bg-rose-100 text-rose-900 ring-rose-300 dark:bg-rose-500/20 dark:text-rose-200"],
                 ] as const
               ).map(([status, text, on]) => (
                 <button
