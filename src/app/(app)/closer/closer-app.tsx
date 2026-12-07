@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BellRing, CalendarClock, Check, CircleAlert, CircleCheck, CircleHelp, CircleX, ClipboardList, Copy, ExternalLink, Loader2, MessageCircle, MessageSquare, Phone, Plus, RefreshCw, Trash2, UserRound, Video, X } from "lucide-react";
+import { BellRing, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CircleX, ClipboardList, Copy, ExternalLink, Loader2, MessageCircle, MessageSquare, Phone, Plus, RefreshCw, Trash2, UserRound, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { CallView, CloserPayload, CloserView } from "@/app/api/closer/route";
@@ -185,7 +185,8 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
   const [leadId, setLeadId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<string>("all");
-  const [past, setPast] = useState(false);
+  const [mode, setMode] = useState<"cal" | "next" | "past">("cal");
+  const past = mode === "past";
   // Pop-up « à confirmer » : s'ouvre tout seul pour le closer tant qu'un call attend sa confirmation ; « Plus tard » le ferme jusqu'au prochain chargement.
   const [confirmDismissed, setConfirmDismissed] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -383,18 +384,25 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
             <CalendarClock className="h-4 w-4" /> Planning
           </h2>
           <div className="flex gap-1 rounded-lg bg-slate-100 p-0.5 text-[12px] font-semibold dark:bg-slate-800">
-            <button type="button" onClick={() => setPast(false)} className={cn("rounded-md px-2.5 py-1", !past && "bg-white shadow-sm dark:bg-slate-700")}>
-              À venir
-            </button>
-            <button type="button" onClick={() => setPast(true)} className={cn("rounded-md px-2.5 py-1", past && "bg-white shadow-sm dark:bg-slate-700")}>
-              Passés
-            </button>
+            {(
+              [
+                ["cal", "Calendrier"],
+                ["next", "À venir"],
+                ["past", "Passés"],
+              ] as const
+            ).map(([id, text]) => (
+              <button key={id} type="button" onClick={() => setMode(id)} className={cn("rounded-md px-2.5 py-1", mode === id && "bg-white shadow-sm dark:bg-slate-700")}>
+                {text}
+              </button>
+            ))}
           </div>
         </div>
         <p className="mb-3 inline-flex items-center gap-1.5 rounded-lg bg-sky-50 px-2.5 py-1 text-[12px] font-bold text-sky-800 dark:bg-sky-500/10 dark:text-sky-300">
           🕒 Horaires des calls en {tzName(tz)}
         </p>
-        {byDay.length === 0 ? (
+        {mode === "cal" ? (
+          <CalendarView calls={calls} now={now} tz={tz} isAdmin={isAdmin} onOpen={setOpenId} />
+        ) : byDay.length === 0 ? (
           <p className="py-6 text-center text-[13px] text-slate-500">
             {past ? "Aucun call passé." : "Aucun call prévu pour l'instant. Dès qu'un prospect réserve, il apparaît ici."}
           </p>
@@ -491,6 +499,165 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
       {openLead && <LeadSheet key={openLead.id} lead={openLead} now={now} tz={tz} onClose={() => setLeadId(null)} onAct={act} />}
 
       {open && <ProspectSheet call={open} now={now} tz={tz} isAdmin={isAdmin} closers={data.closers} onClose={() => setOpenId(null)} onAct={act} />}
+    </div>
+  );
+}
+
+/* ---------- Agenda en calendrier (semaine) ---------- */
+
+const WEEKDAYS = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
+
+/** AAAA-MM-JJ décalé de n jours (calcul en UTC à midi : pas de souci d'heure d'été). */
+function shiftDay(key: string, n: number) {
+  const [y, m, d] = key.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n, 12)).toISOString().slice(0, 10);
+}
+
+/** Le lundi de la semaine d'un jour donné. */
+function mondayOf(key: string) {
+  const [y, m, d] = key.split("-").map(Number);
+  const dow = (new Date(Date.UTC(y, m - 1, d, 12)).getUTCDay() + 6) % 7; // 0 = lundi
+  return shiftDay(key, -dow);
+}
+
+/** La couleur d'un call dans le calendrier : confirmé, à confirmer, fait, no-show, annulé. */
+function chipTone(call: CallView, now: number) {
+  if (call.status === "cancelled") return ["bg-slate-50 text-slate-400 line-through dark:bg-slate-800/60", "bg-slate-300"] as const;
+  if (call.status === "done") return ["bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300", "bg-slate-400"] as const;
+  if (call.status === "no-show") return ["bg-rose-50 text-rose-800 dark:bg-rose-500/10 dark:text-rose-300", "bg-rose-400"] as const;
+  if (isLive(call, now)) return ["bg-green-100 text-green-900 dark:bg-green-500/20 dark:text-green-200", "bg-green-600"] as const;
+  if (needsConfirm(call, now)) return ["bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200", "bg-amber-500"] as const;
+  if (call.confirmedAt) return ["bg-green-50 text-green-900 dark:bg-green-500/10 dark:text-green-200", "bg-green-500"] as const;
+  return ["bg-sky-50 text-sky-900 dark:bg-sky-500/10 dark:text-sky-200", "bg-sky-500"] as const;
+}
+
+function CalendarView({ calls, now, tz, isAdmin, onOpen }: { calls: CallView[]; now: number; tz: string; isAdmin: boolean; onOpen: (id: string) => void }) {
+  const today = dayKey(now, tz);
+  const [week, setWeek] = useState(() => mondayOf(today));
+  const [picked, setPicked] = useState(today);
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(week, i));
+  const byDay = new Map<string, CallView[]>(days.map((key) => [key, []]));
+  for (const call of calls) byDay.get(dayKey(call.startAt, tz))?.push(call);
+  for (const list of byDay.values()) list.sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const day = days.includes(picked) ? picked : days[0];
+  const label = (key: string, options: Intl.DateTimeFormatOptions) => fmt(`${key}T12:00:00Z`, "UTC", options);
+  const move = (n: number) => {
+    const next = shiftDay(week, 7 * n);
+    setWeek(next);
+    setPicked(next === mondayOf(today) ? today : next);
+  };
+  const total = days.reduce((sum, key) => sum + (byDay.get(key)?.filter((call) => call.status !== "cancelled").length ?? 0), 0);
+
+  const chip = (call: CallView, wide?: boolean) => (
+    <button
+      key={call.id}
+      type="button"
+      onClick={() => onOpen(call.id)}
+      className={cn("relative w-full overflow-hidden rounded-lg py-1.5 pl-3 pr-2 text-left", chipTone(call, now)[0], wide && "py-2 pl-4 pr-3")}
+    >
+      <span className={cn("absolute inset-y-0 left-0 w-1", chipTone(call, now)[1])} />
+      <p className={cn("font-bold tabular-nums", wide ? "text-[14px]" : "text-[12px]")}>
+        {fmt(call.startAt, tz, { hour: "2-digit", minute: "2-digit" })}
+        {wide && (
+          <span className="ml-2 font-medium text-slate-500">
+            · chez lui {fmt(call.startAt, call.prospectTz, { hour: "2-digit", minute: "2-digit" })} ({tzLabel(call.prospectTz)})
+          </span>
+        )}
+      </p>
+      <p className={cn("truncate font-semibold", wide ? "text-[14px]" : "text-[12px]")}>{call.name}</p>
+      {wide && (
+        <p className="truncate text-[11px] text-slate-500">
+          {needsConfirm(call, now) ? "À confirmer" : call.status === "booked" ? (call.confirmedAt ? "Confirmé" : "Prévu") : STATUS_LABEL[call.status]}
+          {call.lead?.place ? ` · ${call.lead.place}` : ""}
+          {isAdmin ? ` · ${call.closerName || "sans closer"}` : ""}
+        </p>
+      )}
+    </button>
+  );
+
+  return (
+    <div>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <button type="button" onClick={() => move(-1)} className="rounded-lg bg-slate-100 p-1.5 dark:bg-slate-800" aria-label="Semaine précédente">
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={() => move(1)} className="rounded-lg bg-slate-100 p-1.5 dark:bg-slate-800" aria-label="Semaine suivante">
+            <ChevronRight className="h-4 w-4" />
+          </button>
+          {week !== mondayOf(today) && (
+            <button
+              type="button"
+              onClick={() => {
+                setWeek(mondayOf(today));
+                setPicked(today);
+              }}
+              className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-[12px] font-semibold dark:bg-slate-800"
+            >
+              Aujourd&apos;hui
+            </button>
+          )}
+        </div>
+        <p className="text-[13px] font-bold">
+          {label(days[0], { day: "numeric", month: "short" })} – {label(days[6], { day: "numeric", month: "short" })}
+          <span className="ml-1.5 font-semibold text-slate-500">· {total} call{total > 1 ? "s" : ""}</span>
+        </p>
+      </div>
+
+      {/* Téléphone : la semaine en bandeau, puis les calls du jour choisi */}
+      <div className="sm:hidden">
+        <div className="grid grid-cols-7 gap-1">
+          {days.map((key, i) => {
+            const count = byDay.get(key)?.filter((call) => call.status !== "cancelled").length ?? 0;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setPicked(key)}
+                className={cn(
+                  "flex flex-col items-center rounded-xl py-1.5 text-[11px] font-semibold ring-1",
+                  key === day ? "bg-sky-600 text-white ring-sky-600" : "bg-white ring-slate-900/10 dark:bg-slate-900 dark:ring-white/10",
+                  key === today && key !== day && "ring-2 ring-sky-500"
+                )}
+              >
+                <span className="opacity-80">{WEEKDAYS[i]}</span>
+                <span className="text-[16px] font-bold">{Number(key.slice(8))}</span>
+                <span className={cn("mt-0.5 h-4 min-w-4 rounded-full px-1 text-[10px] leading-4", count ? (key === day ? "bg-white text-sky-700" : "bg-sky-600 text-white") : "opacity-0")}>
+                  {count || 0}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="mb-1.5 mt-3 text-[12px] font-bold text-slate-500">{dayTitle(day, now, tz)}</p>
+        <div className="space-y-1.5">
+          {(byDay.get(day) ?? []).length === 0 ? (
+            <p className="rounded-xl bg-slate-50 py-5 text-center text-[13px] text-slate-500 dark:bg-slate-800/50">Aucun call ce jour-là.</p>
+          ) : (
+            (byDay.get(day) ?? []).map((call) => chip(call, true))
+          )}
+        </div>
+      </div>
+
+      {/* Ordinateur : la semaine en colonnes */}
+      <div className="hidden grid-cols-7 gap-1.5 sm:grid">
+        {days.map((key, i) => (
+          <div key={key} className={cn("min-h-40 rounded-xl p-1.5 ring-1", key === today ? "bg-sky-50/70 ring-sky-300 dark:bg-sky-500/5 dark:ring-sky-500/40" : "ring-slate-900/[0.06] dark:ring-white/[0.06]")}>
+            <p className={cn("mb-1.5 text-center text-[12px] font-bold", key === today ? "text-sky-700 dark:text-sky-300" : "text-slate-500")}>
+              {WEEKDAYS[i]} <span className="text-[14px]">{Number(key.slice(8))}</span>
+            </p>
+            <div className="space-y-1">{(byDay.get(key) ?? []).map((call) => chip(call))}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-[11px] font-semibold text-slate-500">
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-amber-500" /> À confirmer</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-green-500" /> Confirmé</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-sky-500" /> Prévu</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-slate-400" /> Fait</span>
+        <span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-rose-400" /> No-show</span>
+      </div>
     </div>
   );
 }
