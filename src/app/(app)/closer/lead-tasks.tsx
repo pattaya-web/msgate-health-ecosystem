@@ -210,7 +210,7 @@ export function LeadsCard({
             return (
               <details key={day.key} open={todo > 0 || day.key === dayOf(now, tz)} className="group">
                 <summary className="mb-1.5 flex cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-bold">
-                  <span>{day.key === "inconnu" ? "Date inconnue" : dayHeading(day.key, now, tz)}</span>
+                  <span className="text-[14px] text-sky-700 dark:text-sky-300">{day.key === "inconnu" ? "Date inconnue" : dayHeading(day.key, now, tz)}</span>
                   <span className="flex items-center gap-2 font-semibold">
                     <span className={todo > 0 ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-400"}>
                       {todo > 0 ? `${todo} à appeler` : "Tout traité"}
@@ -229,7 +229,12 @@ export function LeadsCard({
                         <button type="button" onClick={() => onOpen(lead.id)} className="min-w-0 flex-1 text-left">
                           <p className="flex items-center gap-1.5 truncate text-[15px] font-semibold">
                             <span className="truncate">{lead.name || lead.email || lead.phone}</span>
-                            {status !== "todo" && (
+                            {lead.eligibility === "qualified" && status !== "not-eligible" ? (
+                              <span className="shrink-0 rounded-full bg-green-100 px-1.5 py-px text-[10px] font-bold text-green-800 dark:bg-green-500/15 dark:text-green-300">Qualifié</span>
+                            ) : (
+                              <span className="shrink-0 rounded-full bg-rose-100 px-1.5 py-px text-[10px] font-bold text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">Non qualifié</span>
+                            )}
+                            {status !== "todo" && status !== "not-eligible" && (
                               <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-bold", STATUS_TONE[status] ?? "bg-slate-100")}>{LEAD_STATUS_LABEL[status]}</span>
                             )}
                             {lead.reason !== "qualified" && lead.reason && (

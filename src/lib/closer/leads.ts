@@ -51,6 +51,24 @@ export function leadReason(lead: CloserLead): LeadReason | null {
   return null;
 }
 
+/* Les États US par leur abréviation. */
+const STATE_NAMES: Record<string, string> = {
+  AL: "alabama", AK: "alaska", AZ: "arizona", AR: "arkansas", CA: "california", CO: "colorado", CT: "connecticut", DE: "delaware",
+  DC: "district of columbia", FL: "florida", GA: "georgia", HI: "hawaii", ID: "idaho", IL: "illinois", IN: "indiana", IA: "iowa",
+  KS: "kansas", KY: "kentucky", LA: "louisiana", ME: "maine", MD: "maryland", MA: "massachusetts", MI: "michigan", MN: "minnesota",
+  MS: "mississippi", MO: "missouri", MT: "montana", NE: "nebraska", NV: "nevada", NH: "new hampshire", NJ: "new jersey",
+  NM: "new mexico", NY: "new york", NC: "north carolina", ND: "north dakota", OH: "ohio", OK: "oklahoma", OR: "oregon",
+  PA: "pennsylvania", PR: "puerto rico", RI: "rhode island", SC: "south carolina", SD: "south dakota", TN: "tennessee",
+  TX: "texas", UT: "utah", VT: "vermont", VA: "virginia", WA: "washington", WV: "west virginia", WI: "wisconsin", WY: "wyoming",
+};
+
+/** Les États américains, par ordre alphabétique : [nom affiché, fuseau]. */
+export function usStates(): Array<[string, string]> {
+  return Object.values(STATE_NAMES)
+    .map((name): [string, string] => [name.replace(/\b[a-z]/g, (c) => c.toUpperCase()), STATE_TZ[name]])
+    .sort((a, b) => a[0].localeCompare(b[0]));
+}
+
 /* Fuseau principal de chaque État US (abréviation ou nom complet), comme sur IBOState. */
 const STATE_TZ: Record<string, string> = (() => {
   const zones: Record<string, string> = {
@@ -63,15 +81,7 @@ const STATE_TZ: Record<string, string> = (() => {
     "Pacific/Honolulu": "HI",
     "America/Puerto_Rico": "PR",
   };
-  const names: Record<string, string> = {
-    AL: "alabama", AK: "alaska", AZ: "arizona", AR: "arkansas", CA: "california", CO: "colorado", CT: "connecticut", DE: "delaware",
-    DC: "district of columbia", FL: "florida", GA: "georgia", HI: "hawaii", ID: "idaho", IL: "illinois", IN: "indiana", IA: "iowa",
-    KS: "kansas", KY: "kentucky", LA: "louisiana", ME: "maine", MD: "maryland", MA: "massachusetts", MI: "michigan", MN: "minnesota",
-    MS: "mississippi", MO: "missouri", MT: "montana", NE: "nebraska", NV: "nevada", NH: "new hampshire", NJ: "new jersey",
-    NM: "new mexico", NY: "new york", NC: "north carolina", ND: "north dakota", OH: "ohio", OK: "oklahoma", OR: "oregon",
-    PA: "pennsylvania", PR: "puerto rico", RI: "rhode island", SC: "south carolina", SD: "south dakota", TN: "tennessee",
-    TX: "texas", UT: "utah", VT: "vermont", VA: "virginia", WA: "washington", WV: "west virginia", WI: "wisconsin", WY: "wyoming",
-  };
+  const names = STATE_NAMES;
   const map: Record<string, string> = {};
   for (const [tz, list] of Object.entries(zones)) {
     for (const ab of list.split(" ")) {

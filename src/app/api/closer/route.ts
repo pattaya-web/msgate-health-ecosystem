@@ -345,7 +345,8 @@ export async function POST(request: Request) {
         if (!String(input.name ?? "").trim()) fail("Nom du prospect requis");
         if (Number.isNaN(start.getTime())) fail("Date et heure du call requises");
         const now = new Date().toISOString();
-        const owner = store.closers.find((closer) => closer.id === input.closerId) ?? null;
+        // Pas de closer choisi : le call va au closer actif (Kelly), avec son lien Meet.
+        const owner = store.closers.find((closer) => closer.id === input.closerId) ?? store.closers.find((closer) => closer.active) ?? null;
         // Le prospect a déjà une fiche lead (même numéro ou e-mail) : le call s'y rattache.
         const known = leadFor(store.leads, String(input.phone ?? ""), String(input.email ?? ""));
         store.calls.push({

@@ -9,11 +9,11 @@ import type { Answer, CallStatus } from "@/lib/closer/store";
 import { CRITERIA, evaluateCriteria, overallVerdict, type CriterionState } from "@/lib/closer/criteria";
 import { cn } from "@/lib/utils";
 import { CLOSING_SCRIPT } from "@/lib/closer/scripts";
-import { zoneLabel } from "@/lib/closer/leads";
+import { usStates, zoneLabel } from "@/lib/closer/leads";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdminMailForm, CloserMailCard } from "./mail-card";
-import { BookingLinkCard } from "./booking-link";
+import { BookingLinkButton } from "./booking-link";
 import { AddCallModal, BookForm, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, isCalled } from "./lead-tasks";
 
 /** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
@@ -284,6 +284,7 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
           <button type="button" onClick={load} className="rounded-xl bg-slate-100 p-2.5 dark:bg-slate-800" aria-label="Actualiser">
             <RefreshCw className="h-4 w-4" />
           </button>
+          <BookingLinkButton />
           <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2.5 text-[14px] font-bold text-white">
             <Plus className="h-4 w-4" /> Rendez-vous
           </button>
@@ -362,8 +363,6 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
           </div>
         )
       )}
-
-      <BookingLinkCard />
 
       {toConfirm.length > 0 && (
         <button
@@ -1022,11 +1021,14 @@ function CriteriaCard({ open }: { open?: boolean }) {
   );
 }
 
+const US_STATES = usStates();
+
 function AdminPanel({ data, onAct }: { data: CloserPayload; onAct: (body: Record<string, unknown>, done?: string) => Promise<boolean> }) {
   const [form, setForm] = useState({ name: "", identifier: "", timezone: "Europe/Paris", aliases: "" });
   const [passwords, setPasswords] = useState<Record<string, string>>({});
   const [meets, setMeets] = useState<Record<string, string>>({});
-  const [call, setCall] = useState({ name: "", phone: "", email: "", start: "", durationMin: "15", joinUrl: "", closerId: "" });
+  const [call, setCall] = useState({ name: "", phone: "", state: "", round: 0 });
+  const [tz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
 
   const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => toast.success(`${what} copié`));
 
@@ -1180,40 +1182,39 @@ function AdminPanel({ data, onAct }: { data: CloserPayload; onAct: (body: Record
         </div>
 
         <div className={card}>
-          <h2 className="mb-2 text-[15px] font-bold">Ajouter un call à la main</h2>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <input value={call.name} onChange={(e) => setCall({ ...call, name: e.target.value })} placeholder="Nom du prospect" className={field} />
-            <input value={call.phone} onChange={(e) => setCall({ ...call, phone: e.target.value })} placeholder="Téléphone (+1…)" className={field} />
-            <input value={call.email} onChange={(e) => setCall({ ...call, email: e.target.value })} placeholder="E-mail" className={field} />
-            <input type="datetime-local" value={call.start} onChange={(e) => setCall({ ...call, start: e.target.value })} className={field} title="À ton heure (celle de ce navigateur)" />
-            <input value={call.joinUrl} onChange={(e) => setCall({ ...call, joinUrl: e.target.value })} placeholder="Lien du call (Meet, Zoom…)" className={field} />
-            <select value={call.closerId} onChange={(e) => setCall({ ...call, closerId: e.target.value })} className={field}>
-              <option value="">Sans closer</option>
-              {data.closers.map((closer) => (
-                <option key={closer.id} value={closer.id}>
-                  {closer.name}
+          <h2 className="mb-1 text-[15px] font-bold">Ajouter un call à la main</h2>
+          <p className="mb-3 text-[12px] text-slate-500">
+            Le call va à {data.closers.find((closer) => closer.active)?.name ?? "ton closer"}, avec le lien Meet habituel (le même pour tous).
+          </p>
+          <div className="mb-3 grid gap-2 sm:grid-cols-2">
+            <input value={call.name} onChange={(e) => setCall({ ...call, name: e.target.value })} placeholder="Nom complet" className={field} />
+            <input value={call.phone} onChange={(e) => setCall({ ...call, phone: e.target.value })} placeholder="Téléphone (+1…)" inputMode="tel" className={field} />
+            <select value={call.state} onChange={(e) => setCall({ ...call, state: e.target.value })} className={cn(field, "sm:col-span-2")}>
+              <option value="">État du lead…</option>
+              {US_STATES.map(([name, zone]) => (
+                <option key={name} value={name}>
+                  {name} · {zoneLabel(zone)}
                 </option>
               ))}
             </select>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              void onAct(
-                {
-                  action: "add-call",
-                  call: { name: call.name, phone: call.phone, email: call.email, startAt: call.start ? new Date(call.start).toISOString() : "", durationMin: Number(call.durationMin), joinUrl: call.joinUrl, closerId: call.closerId || null },
-                },
-                "Call ajouté"
-              ).then((ok) => {
-                if (ok) setCall({ name: "", phone: "", email: "", start: "", durationMin: "15", joinUrl: "", closerId: call.closerId });
-              })
-            }
-            className="mt-2 inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-[12px] font-semibold text-white dark:bg-white dark:text-slate-900"
-          >
-            <Plus className="h-3.5 w-3.5" /> Ajouter le call
-          </button>
-          <p className="mt-1 text-[11px] text-slate-500">L&apos;heure se saisit à ton heure ; chaque closer la voit à la sienne.</p>
+          <BookForm
+            key={`${call.state}-${call.round}`}
+            leadTz={US_STATES.find(([name]) => name === call.state)?.[1] ?? "America/New_York"}
+            myTz={tz}
+            unsure={!call.state}
+            submitLabel="Ajouter le call"
+            onBook={(startAt, prospectTz) => {
+              if (!call.name.trim()) {
+                toast.error("Le nom du prospect est requis");
+                return Promise.resolve(false);
+              }
+              return onAct({ action: "add-call", call: { name: call.name, phone: call.phone, startAt, prospectTz, durationMin: 15 } }, `Call de ${call.name} ajouté`).then((ok) => {
+                if (ok) setCall({ name: "", phone: "", state: "", round: call.round + 1 });
+                return ok;
+              });
+            }}
+          />
         </div>
 
         {data.leads.length > 0 && (
