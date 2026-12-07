@@ -80,6 +80,11 @@ export function isCalled(lead: LeadView) {
   return (lead.callStatus ?? "todo") !== "todo";
 }
 
+/** Encore à appeler : pas traité et pas de rendez-vous (un lead qui a réservé tout seul n'est plus à appeler pour booker). */
+function needsCall(lead: LeadView) {
+  return !isCalled(lead) && !lead.callAt;
+}
+
 function toggleCalled(lead: LeadView, onAct: Act) {
   const checked = isCalled(lead);
   void onAct({ action: "update-lead", id: lead.id, callStatus: checked ? "todo" : "called" });
@@ -181,7 +186,7 @@ export function LeadsCard({
   // Rangés par jour de réception (à l'heure du closer), le plus récent en haut.
   // Ordre fixe dans la journée : cocher ne déplace rien.
   const list = leads.filter((lead) => lead.reason).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
-  const left = list.filter((lead) => !isCalled(lead)).length;
+  const left = list.filter(needsCall).length;
   const days: Array<{ key: string; items: LeadView[] }> = [];
   for (const lead of list) {
     const key = lead.receivedAt ? dayOf(lead.receivedAt, tz) : "inconnu";
@@ -206,7 +211,7 @@ export function LeadsCard({
       ) : (
         <div className="space-y-3">
           {days.map((day) => {
-            const todo = day.items.filter((lead) => !isCalled(lead)).length;
+            const todo = day.items.filter(needsCall).length;
             return (
               <details key={day.key} open={todo > 0 || day.key === dayOf(now, tz)} className="group">
                 <summary className="mb-1.5 flex cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-bold">
@@ -234,7 +239,21 @@ export function LeadsCard({
                             ) : (
                               <span className="shrink-0 rounded-full bg-rose-100 px-1.5 py-px text-[10px] font-bold text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">Non qualifié</span>
                             )}
-                            {status !== "todo" && status !== "not-eligible" && (
+                            {lead.callAt ? (
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-full px-1.5 py-px text-[10px] font-bold",
+                                  lead.callSource === "ibostate" ? "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" : "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300"
+                                )}
+                              >
+                                {lead.callSource === "ibostate" ? "A réservé seul" : "RDV posé"}
+                              </span>
+                            ) : (
+                              status !== "not-eligible" && status !== "not-interested" && (
+                                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">Pas de RDV</span>
+                              )
+                            )}
+                            {status !== "todo" && status !== "not-eligible" && !(status === "booked" && lead.callAt) && (
                               <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-bold", STATUS_TONE[status] ?? "bg-slate-100")}>{LEAD_STATUS_LABEL[status]}</span>
                             )}
                             {lead.reason !== "qualified" && lead.reason && (
@@ -244,6 +263,12 @@ export function LeadsCard({
                             )}
                           </p>
                           <p className="truncate text-[12px] text-slate-500">
+                            {lead.callAt ? (
+                              <b className="text-slate-700 dark:text-slate-200">
+                                Call {fmt(lead.callAt, tz, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                                {Date.parse(lead.callAt) < now ? " (passé)" : ""} ·{" "}
+                              </b>
+                            ) : null}
                             {lead.receivedAt ? `reçu à ${fmt(lead.receivedAt, tz, { hour: "2-digit", minute: "2-digit" })} · ` : ""}
                             {creditOf(lead) || "—"} · {state(lead.place) || "—"} · {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui
                             {late ? " (trop tôt ou trop tard)" : ""}

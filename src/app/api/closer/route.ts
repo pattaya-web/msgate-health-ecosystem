@@ -28,7 +28,7 @@ export type CloserView = Omit<Closer, "accessToken" | "passwordHash"> & { access
 export type CloserMail = { address: string; password: string };
 /** Un lead à appeler, avec ce qu'il faut pour la liste : raison, fuseau, call déjà posé. */
 /** tzKnown : faux quand on ne connaît pas son État (fuseau de New York par défaut, à vérifier avec lui). callId : son rendez-vous. */
-export type LeadView = CloserLead & { reason: LeadReason | null; tz: string; tzKnown: boolean; ownerId: string | null; callAt: string | null; callId: string | null };
+export type LeadView = CloserLead & { reason: LeadReason | null; tz: string; tzKnown: boolean; ownerId: string | null; callAt: string | null; callId: string | null; callSource: "ibostate" | "manual" | null };
 export type CloserPayload = {
   role: "admin" | "closer";
   me: { name: string; timezone: string; meetUrl: string } | null;
@@ -74,7 +74,8 @@ function leadViews(store: CloserStore, leads: CloserLead[]): LeadView[] {
   return leads.map((lead) => {
     const call = [...store.calls]
       .reverse()
-      .find((item) => item.status !== "cancelled" && (item.leadId === lead.id || leadFor([lead], item.phone, item.email)));
+      // Un call annulé ou manqué (no-show) ne compte pas : le lead est à rappeler.
+      .find((item) => item.status !== "cancelled" && item.status !== "no-show" && (item.leadId === lead.id || leadFor([lead], item.phone, item.email)));
     return {
       ...lead,
       reason: leadReason(lead),
@@ -83,6 +84,8 @@ function leadViews(store: CloserStore, leads: CloserLead[]): LeadView[] {
       ownerId: leadOwner(store, lead),
       callAt: call?.startAt ?? null,
       callId: call?.id ?? null,
+      // « ibostate » : il a réservé tout seul sur le site ; « manual » : le closer a posé le RDV.
+      callSource: call?.source ?? null,
     };
   });
 }
