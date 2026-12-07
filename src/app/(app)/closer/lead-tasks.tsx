@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BookOpenText, CalendarPlus, Check, CircleCheck, Copy, FileText, Mail, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import type { LeadView } from "@/app/api/closer/route";
-import { creditOf, followUpText, zoneLabel, type LeadReason } from "@/lib/closer/leads";
+import { LEAD_STATUS_LABEL, creditOf, followUpText, zoneLabel, type LeadReason } from "@/lib/closer/leads";
 import { OBJECTIONS } from "@/lib/closer/resources";
 import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, RELAUNCH_SCRIPT, SETTING_SCRIPT, fillScript, type CallScript } from "@/lib/closer/scripts";
 import { cn } from "@/lib/utils";
@@ -138,12 +138,57 @@ const GROUPS: Array<{ reason: LeadReason; title: string }> = [
   { reason: "credit-550", title: "Non qualifiés · crédit 550–599" },
 ];
 
-export function LeadsCard({ leads, now, onOpen, onAct, showOwner }: { leads: LeadView[]; now: number; onOpen: (id: string) => void; onAct: Act; showOwner?: (lead: LeadView) => string }) {
-  // Classés par qualification (qualifiés d'abord, puis à vérifier, puis 550–599 ; en dessous de 550, rien),
-  // le plus récent en haut de chaque groupe. Ordre fixe : cocher ne déplace rien.
+/** Le jour (AAAA-MM-JJ) d'un instant, à l'heure du closer. */
+function dayOf(iso: string | number, tz: string) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(iso));
+  } catch {
+    return new Date(iso).toISOString().slice(0, 10);
+  }
+}
+
+function dayHeading(key: string, now: number, tz: string) {
+  const date = fmt(`${key}T12:00:00Z`, "UTC", { weekday: "long", day: "numeric", month: "long" });
+  if (key === dayOf(now, tz)) return `Aujourd'hui · ${date}`;
+  if (key === dayOf(now - 86_400_000, tz)) return `Hier · ${date}`;
+  return date.charAt(0).toUpperCase() + date.slice(1);
+}
+
+const STATUS_TONE: Record<string, string> = {
+  called: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
+  "no-answer": "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  booked: "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300",
+  "not-interested": "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
+  "not-eligible": "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
+};
+
+export function LeadsCard({
+  leads,
+  now,
+  tz,
+  onOpen,
+  onAct,
+  showOwner,
+}: {
+  leads: LeadView[];
+  now: number;
+  /** Fuseau du closer : les jours sont comptés à son heure (Dubaï pour Kelly). */
+  tz: string;
+  onOpen: (id: string) => void;
+  onAct: Act;
+  showOwner?: (lead: LeadView) => string;
+}) {
+  // Rangés par jour de réception (à l'heure du closer), le plus récent en haut.
+  // Ordre fixe dans la journée : cocher ne déplace rien.
   const list = leads.filter((lead) => lead.reason).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
   const left = list.filter((lead) => !isCalled(lead)).length;
-  const groups = GROUPS.map((group) => ({ ...group, items: list.filter((lead) => lead.reason === group.reason) })).filter((group) => group.items.length > 0);
+  const days: Array<{ key: string; items: LeadView[] }> = [];
+  for (const lead of list) {
+    const key = lead.receivedAt ? dayOf(lead.receivedAt, tz) : "inconnu";
+    const last = days[days.length - 1];
+    if (last && last.key === key) last.items.push(lead);
+    else days.push({ key, items: [lead] });
+  }
 
   return (
     <div className={card}>
@@ -153,48 +198,72 @@ export function LeadsCard({ leads, now, onOpen, onAct, showOwner }: { leads: Lea
         </h2>
         <span className="text-[13px] font-semibold text-slate-500">{left} à appeler</span>
       </div>
-      <p className="mb-3 text-[13px] text-slate-500">WhatsApp d&apos;abord, sinon son numéro. Pas de réponse : le message, puis le mail (dans sa fiche). Puis coche la case.</p>
+      <p className="mb-3 text-[13px] text-slate-500">
+        Rangés par jour d&apos;arrivée. WhatsApp d&apos;abord, sinon son numéro. Pas de réponse : le message, puis le mail (dans sa fiche). Puis coche la case ou note le résultat dans sa fiche.
+      </p>
       {list.length === 0 ? (
         <p className="py-6 text-center text-[14px] text-slate-500">Aucun lead pour l&apos;instant. Les nouveaux arrivent ici tout seuls.</p>
       ) : (
-        <div className="space-y-4">
-          {groups.map((group) => (
-            <div key={group.reason}>
-              <p className="mb-1.5 flex items-center gap-2 text-[13px] font-bold">
-                <span className={cn("rounded px-2 py-0.5 text-[12px]", REASON_TONE[group.reason])}>{group.title}</span>
-                <span className="text-slate-500">{group.items.filter((lead) => !isCalled(lead)).length} à appeler</span>
-              </p>
-        <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-900/[0.06] dark:divide-white/5 dark:ring-white/[0.06]">
-          {group.items.map((lead) => {
-            const hour = hourIn(now, lead.tz);
-            const late = hour < 9 || hour >= 21;
+        <div className="space-y-3">
+          {days.map((day) => {
+            const todo = day.items.filter((lead) => !isCalled(lead)).length;
             return (
-              <div key={lead.id} className="flex items-center gap-2 px-3 py-2.5">
-                <button type="button" onClick={() => onOpen(lead.id)} className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-[15px] font-semibold">{lead.name || lead.email || lead.phone}</p>
-                  <p className="truncate text-[12px] text-slate-500">
-                    {creditOf(lead) || "—"} · {state(lead.place) || "—"} · {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui{late ? " (trop tôt ou trop tard)" : ""}
-                    {showOwner ? ` · ${showOwner(lead)}` : ""}
-                  </p>
-                </button>
-                {lead.phone && (
-                  <a
-                    href={`https://wa.me/${digits(lead.phone)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white"
-                    aria-label={`WhatsApp ${lead.name}`}
-                  >
-                    <MessageCircle className="h-5 w-5" />
-                  </a>
-                )}
-                <CheckBox lead={lead} onAct={onAct} />
-              </div>
+              <details key={day.key} open={todo > 0 || day.key === dayOf(now, tz)} className="group">
+                <summary className="mb-1.5 flex cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-bold">
+                  <span>{day.key === "inconnu" ? "Date inconnue" : dayHeading(day.key, now, tz)}</span>
+                  <span className="flex items-center gap-2 font-semibold">
+                    <span className={todo > 0 ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-400"}>
+                      {todo > 0 ? `${todo} à appeler` : "Tout traité"}
+                    </span>
+                    <span className="text-slate-400">· {day.items.length}</span>
+                    <span className="text-slate-400 group-open:rotate-180">▾</span>
+                  </span>
+                </summary>
+                <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-900/[0.06] dark:divide-white/5 dark:ring-white/[0.06]">
+                  {day.items.map((lead) => {
+                    const hour = hourIn(now, lead.tz);
+                    const late = hour < 9 || hour >= 21;
+                    const status = lead.callStatus ?? "todo";
+                    return (
+                      <div key={lead.id} className="flex items-center gap-2 px-3 py-2.5">
+                        <button type="button" onClick={() => onOpen(lead.id)} className="min-w-0 flex-1 text-left">
+                          <p className="flex items-center gap-1.5 truncate text-[15px] font-semibold">
+                            <span className="truncate">{lead.name || lead.email || lead.phone}</span>
+                            {status !== "todo" && (
+                              <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-bold", STATUS_TONE[status] ?? "bg-slate-100")}>{LEAD_STATUS_LABEL[status]}</span>
+                            )}
+                            {lead.reason !== "qualified" && lead.reason && (
+                              <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-bold", REASON_TONE[lead.reason])}>
+                                {GROUPS.find((group) => group.reason === lead.reason)?.title}
+                              </span>
+                            )}
+                          </p>
+                          <p className="truncate text-[12px] text-slate-500">
+                            {lead.receivedAt ? `reçu à ${fmt(lead.receivedAt, tz, { hour: "2-digit", minute: "2-digit" })} · ` : ""}
+                            {creditOf(lead) || "—"} · {state(lead.place) || "—"} · {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui
+                            {late ? " (trop tôt ou trop tard)" : ""}
+                            {showOwner ? ` · ${showOwner(lead)}` : ""}
+                          </p>
+                        </button>
+                        {lead.phone && (
+                          <a
+                            href={`https://wa.me/${digits(lead.phone)}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white"
+                            aria-label={`WhatsApp ${lead.name}`}
+                          >
+                            <MessageCircle className="h-5 w-5" />
+                          </a>
+                        )}
+                        <CheckBox lead={lead} onAct={onAct} />
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
             );
           })}
-        </div>
-            </div>
-          ))}
         </div>
       )}
       <p className="mt-2 text-[12px] text-slate-500">« Trop tôt ou trop tard » : avant 9 h ou après 21 h chez lui.</p>
