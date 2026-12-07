@@ -16,6 +16,7 @@ import {
   type CloserStore,
 } from "@/lib/closer/store";
 import { loadAuthUsers } from "@/lib/auth/session";
+import { scheduleIboReminders } from "@/lib/closer/ibostate-link";
 import { importQualifiedLeads, type QualifiedLeadInput } from "@/lib/closer/ingest";
 import { hashPassword } from "@/lib/auth/password";
 import { IBOSTATE_HOST, LEAD_STATUS_LABEL, leadReason, leadTz, placeTz, type LeadCallStatus, type LeadReason } from "@/lib/closer/leads";
@@ -171,6 +172,8 @@ export async function POST(request: Request) {
     // Le hachage prend du temps : il se fait avant d'ouvrir le fichier des closers.
     const password = isAdmin && body.action === "set-password" ? String(body.password ?? "").trim() : "";
     const passwordHash = password.length >= 4 ? await hashPassword(password) : "";
+    // Call posé ou déplacé : ses rappels Telegram sont demandés à IBOState après l'enregistrement.
+    let remindId: string | null = null;
     const store = await updateClosers((store) => {
       const fail = (message: string): never => {
         throw new Error(message);
@@ -195,6 +198,7 @@ export async function POST(request: Request) {
             call.startAt = start.toISOString();
             call.confirmedAt = null;
             if (call.status !== "booked") call.status = "booked";
+            remindId = call.id;
           }
           if (validTimezone(String(body.prospectTz ?? ""))) call.prospectTz = String(body.prospectTz);
           store.calls.sort((a, b) => a.startAt.localeCompare(b.startAt));
@@ -235,8 +239,9 @@ export async function POST(request: Request) {
         const start = new Date(String(body.startAt ?? ""));
         if (Number.isNaN(start.getTime())) fail("Date et heure du rendez-vous requises");
         if (start.getTime() < Date.now() - 5 * 60_000) fail("Ce créneau est déjà passé");
+        remindId = newId();
         store.calls.push({
-          id: newId(),
+          id: remindId,
           closerId: closer.id,
           host: closer.aliases[0] || closer.name,
           startAt: start.toISOString(),
@@ -370,8 +375,9 @@ export async function POST(request: Request) {
         const owner = store.closers.find((closer) => closer.id === input.closerId) ?? store.closers.find((closer) => closer.active) ?? null;
         // Le prospect a déjà une fiche lead (même numéro ou e-mail) : le call s'y rattache.
         const known = leadFor(store.leads, String(input.phone ?? ""), String(input.email ?? ""));
+        remindId = newId();
         store.calls.push({
-          id: newId(),
+          id: remindId,
           closerId: owner?.id ?? null,
           host: owner ? owner.aliases[0] || owner.name : "",
           startAt: start.toISOString(),
@@ -409,6 +415,8 @@ export async function POST(request: Request) {
 
       return fail("Action inconnue");
     });
+    const remind = remindId ? store.calls.find((item) => item.id === remindId) : null;
+    if (remind) await scheduleIboReminders(remind);
     return NextResponse.json(payloadFor(request, store, isAdmin ? "admin" : "closer", session.email));
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Action impossible" }, { status: 400 });
