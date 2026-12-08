@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { BookOpenText, CalendarPlus, Check, CircleCheck, Copy, FileText, Mail, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import type { LeadView } from "@/app/api/closer/route";
-import { LEAD_STATUS_LABEL, creditOf, followUpText, zoneLabel, type LeadReason } from "@/lib/closer/leads";
+import { LEAD_STATUS_LABEL, creditOf, firstMessageText, followUpText, zoneLabel, type LeadReason } from "@/lib/closer/leads";
 import { OBJECTIONS } from "@/lib/closer/resources";
 import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, RELAUNCH_SCRIPT, SETTING_SCRIPT, fillScript, type CallScript } from "@/lib/closer/scripts";
 import { cn } from "@/lib/utils";
@@ -204,7 +204,7 @@ export function LeadsCard({
         <span className="text-[13px] font-semibold text-slate-500">{left} à appeler</span>
       </div>
       <p className="mb-3 text-[13px] text-slate-500">
-        Rangés par jour d&apos;arrivée. WhatsApp d&apos;abord, sinon son numéro. Pas de réponse : le message, puis le mail (dans sa fiche). Puis coche la case ou note le résultat dans sa fiche.
+        Nouveau lead : envoie-lui tout de suite le premier message (bouton vert WhatsApp, le message est déjà écrit, ou copie-le avec le bouton à côté). Puis appelle-le, et coche la case ou note le résultat dans sa fiche.
       </p>
       {list.length === 0 ? (
         <p className="py-6 text-center text-[14px] text-slate-500">Aucun lead pour l&apos;instant. Les nouveaux arrivent ici tout seuls.</p>
@@ -232,8 +232,8 @@ export function LeadsCard({
                     return (
                       <div key={lead.id} className="flex items-center gap-2 px-3 py-2.5">
                         <button type="button" onClick={() => onOpen(lead.id)} className="min-w-0 flex-1 text-left">
-                          <p className="flex items-center gap-1.5 truncate text-[15px] font-semibold">
-                            <span className="truncate">{lead.name || lead.email || lead.phone}</span>
+                          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[15px] font-semibold">
+                            <span className="min-w-0 break-words">{lead.name || lead.email || lead.phone}</span>
                             {lead.eligibility === "qualified" && status !== "not-eligible" ? (
                               <span className="shrink-0 rounded-full bg-green-100 px-1.5 py-px text-[10px] font-bold text-green-800 dark:bg-green-500/15 dark:text-green-300">Qualifié</span>
                             ) : (
@@ -275,13 +275,23 @@ export function LeadsCard({
                             {showOwner ? ` · ${showOwner(lead)}` : ""}
                           </p>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => copy(firstMessageText(lead.name), "Premier message")}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800"
+                          aria-label={`Copier le premier message pour ${lead.name}`}
+                          title="Copier le premier message"
+                        >
+                          <Copy className="h-4 w-4" />
+                        </button>
                         {lead.phone && (
                           <a
-                            href={`https://wa.me/${digits(lead.phone)}`}
+                            href={`https://wa.me/${digits(lead.phone)}?text=${encodeURIComponent(firstMessageText(lead.name))}`}
                             target="_blank"
                             rel="noreferrer"
                             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white"
-                            aria-label={`WhatsApp ${lead.name}`}
+                            aria-label={`Envoyer le premier message à ${lead.name} sur WhatsApp`}
+                            title="Envoyer le premier message sur WhatsApp"
                           >
                             <MessageCircle className="h-5 w-5" />
                           </a>
@@ -308,6 +318,7 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
   const [moving, setMoving] = useState(false);
   const phone = digits(lead.phone);
   const message = followUpText(lead.name);
+  const first = firstMessageText(lead.name);
   const step = "mb-2 text-[14px] font-bold";
 
   return (
@@ -328,9 +339,33 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
 
         <LeadFacts lead={lead} />
 
+        <div className="mb-5 rounded-xl bg-green-50 p-3 ring-1 ring-green-200 dark:bg-green-500/10 dark:ring-green-500/30">
+          <p className={step}>1. Nouveau lead : envoie-lui ce message tout de suite</p>
+          <p className="mb-2 whitespace-pre-line rounded-lg bg-white p-3 text-[13px] leading-relaxed dark:bg-slate-900">{first}</p>
+          <div className="grid grid-cols-2 gap-2">
+            {phone && (
+              <a
+                href={`https://wa.me/${phone}?text=${encodeURIComponent(first)}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-[14px] font-bold text-white"
+              >
+                <MessageCircle className="h-5 w-5" /> Envoyer sur WhatsApp
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => copy(first, "Premier message")}
+              className={cn("flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-[14px] font-bold text-white dark:bg-white dark:text-slate-900", !phone && "col-span-2")}
+            >
+              <Copy className="h-4 w-4" /> Copier le message
+            </button>
+          </div>
+        </div>
+
         {phone ? (
           <>
-            <p className={step}>1. Appelle-le</p>
+            <p className={step}>2. Appelle-le</p>
             <div className="mb-2 grid grid-cols-2 gap-2">
               <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-[14px] font-bold text-white">
                 <MessageCircle className="h-5 w-5" /> WhatsApp
@@ -343,7 +378,7 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
               <ScriptView script={RELAUNCH_SCRIPT} name={lead.name} />
             </div>
 
-            <p className={step}>2. Pas de réponse : envoie le message</p>
+            <p className={step}>3. Pas de réponse : envoie la relance</p>
             <p className="mb-2 whitespace-pre-line rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed dark:bg-slate-800/60">{message}</p>
             <div className="mb-5 grid grid-cols-2 gap-2">
               <a
@@ -368,7 +403,7 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
 
         {lead.email ? (
           <>
-            <p className={step}>{phone ? "3. Toujours rien sur WhatsApp : écris-lui par mail" : "Écris-lui par mail"}</p>
+            <p className={step}>{phone ? "4. Toujours rien sur WhatsApp : écris-lui par mail" : "Écris-lui par mail"}</p>
             <div className="mb-5 grid grid-cols-2 gap-2">
               <a
                 href={`mailto:${lead.email}?subject=${encodeURIComponent("IBO State - your application")}&body=${encodeURIComponent(message)}`}

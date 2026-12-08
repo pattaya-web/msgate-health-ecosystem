@@ -171,6 +171,20 @@ export function zoneLabel(tz: string) {
  * Le message à envoyer quand le lead ne répond pas (WhatsApp, sinon SMS),
  * au prénom du lead (texte de Mady, 23/11/2026).
  */
+/** Le premier message à envoyer dès qu'un nouveau lead arrive (texte de Mady, 09/12/2026). */
+export function firstMessageText(name: string) {
+  const first = name.trim().split(/\s+/)[0];
+  return [
+    `Hi${first ? ` ${first}` : ""}, this is Kelly from the Admissions Team!`,
+    "",
+    "You recently filled out a form for our program offering the opportunity to earn $1,000–$2,000 per month in passive income, depending on eligibility.",
+    "",
+    "We have limited spots available and are offering a $20 payment to confirm your attendance at an introductory call to explain the program.",
+    "",
+    "When would you be available for a quick call?",
+  ].join("\n");
+}
+
 export function followUpText(name: string) {
   const first = name.trim().split(/\s+/)[0];
   return [
