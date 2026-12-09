@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "fs";
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import path from "path";
 import { STORAGE_ROOT } from "@/lib/storage-root";
-import type { LeadCallStatus } from "@/lib/closer/leads";
+import type { LeadCallStatus } from "@/lib/closer/workflow";
 
 /**
  * Les closers et leurs calls.
@@ -65,6 +65,14 @@ export type CloserLead = {
   callAttempts?: number;
   lastCallAt?: string | null;
   callNote?: string;
+  /** Dernier contact (appel ou message envoyé), pour la liste. */
+  lastContactAt?: string | null;
+  /** Relance prévue (Follow-up) : avant cette date, rien à faire. */
+  followUpAt?: string | null;
+  /** Checklist cochée pendant le call (clés de CALL_CHECKLIST). */
+  checklist?: Record<string, boolean>;
+  /** Quand le closer a demandé à Mady de créer le groupe WhatsApp. */
+  groupRequestedAt?: string | null;
 };
 
 export type CallStatus = "booked" | "done" | "no-show" | "cancelled";
@@ -89,6 +97,12 @@ export type CloserCall = {
   closerNote: string;
   /** Quand le closer a envoyé la confirmation du rendez-vous au prospect (WhatsApp ou SMS). */
   confirmedAt?: string | null;
+  /** Le prospect a répondu qu'il serait là (« Attendance Confirmed »). */
+  attendanceAt?: string | null;
+  /** Message de bienvenue envoyé (lead qui a réservé tout seul). */
+  welcomeSentAt?: string | null;
+  /** Lien Meet envoyé (30 min avant). */
+  meetLinkSentAt?: string | null;
   source: "ibostate" | "manual";
   createdAt: string;
   updatedAt: string;

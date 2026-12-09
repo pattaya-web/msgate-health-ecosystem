@@ -20,6 +20,8 @@ import { scheduleIboReminders } from "@/lib/closer/ibostate-link";
 import { importQualifiedLeads, type QualifiedLeadInput } from "@/lib/closer/ingest";
 import { hashPassword } from "@/lib/auth/password";
 import { IBOSTATE_HOST, LEAD_STATUS_LABEL, leadReason, leadTz, placeTz, type LeadCallStatus, type LeadReason } from "@/lib/closer/leads";
+import { CALL_CHECKLIST, type Meeting } from "@/lib/closer/workflow";
+import { escapeHtml, sendTelegram } from "@/lib/sav/telegram";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +31,7 @@ export type CloserView = Omit<Closer, "accessToken" | "passwordHash"> & { access
 export type CloserMail = { address: string; password: string };
 /** Un lead à appeler, avec ce qu'il faut pour la liste : raison, fuseau, call déjà posé. */
 /** tzKnown : faux quand on ne connaît pas son État (fuseau de New York par défaut, à vérifier avec lui). callId : son rendez-vous. */
-export type LeadView = CloserLead & { reason: LeadReason | null; tz: string; tzKnown: boolean; ownerId: string | null; callAt: string | null; callId: string | null; callSource: "ibostate" | "manual" | null };
+export type LeadView = CloserLead & { reason: LeadReason | null; tz: string; tzKnown: boolean; ownerId: string | null; callAt: string | null; callId: string | null; callSource: "ibostate" | "manual" | null; meeting: Meeting | null };
 export type CloserPayload = {
   role: "admin" | "closer";
   me: { name: string; timezone: string; meetUrl: string } | null;
@@ -71,6 +73,18 @@ function meetOf(store: CloserStore, closer: Closer) {
   return [...store.calls].reverse().find((call) => call.closerId === closer.id && call.joinUrl)?.joinUrl ?? "";
 }
 
+function meetingOf(store: CloserStore, lead: CloserLead): Meeting | null {
+  const call = [...store.calls].reverse().find((item) => item.status !== "cancelled" && (item.leadId === lead.id || leadFor([lead], item.phone, item.email)));
+  if (!call) return null;
+  const { id, startAt, durationMin, status, source, joinUrl, confirmedAt, attendanceAt, welcomeSentAt, meetLinkSentAt } = call;
+  return { id, startAt, durationMin, status, source, joinUrl, confirmedAt, attendanceAt, welcomeSentAt, meetLinkSentAt };
+}
+
+/** Le lead d'un call (pour noter le dernier contact). */
+function leadOfCall(store: CloserStore, call: CloserCall) {
+  return (call.leadId && store.leads.find((lead) => lead.id === call.leadId)) || leadFor(store.leads, call.phone, call.email);
+}
+
 function leadViews(store: CloserStore, leads: CloserLead[]): LeadView[] {
   return leads.map((lead) => {
     const call = [...store.calls]
@@ -87,6 +101,8 @@ function leadViews(store: CloserStore, leads: CloserLead[]): LeadView[] {
       callId: call?.id ?? null,
       // « ibostate » : il a réservé tout seul sur le site ; « manual » : le closer a posé le RDV.
       callSource: call?.source ?? null,
+      // Son dernier rendez-vous, même manqué (No-show) ou fait : il décide de la prochaine action.
+      meeting: meetingOf(store, lead),
     };
   });
 }
@@ -137,6 +153,14 @@ type Body = {
   closerNote?: string;
   password?: string;
   confirmed?: boolean;
+  attendance?: boolean;
+  welcomeSent?: boolean;
+  meetLinkSent?: boolean;
+  callId?: string;
+  followUpAt?: string | null;
+  contacted?: boolean;
+  checklist?: Record<string, boolean>;
+  requestGroup?: boolean;
   meetUrl?: string;
   mailAddress?: string;
   mailPassword?: string;
@@ -151,6 +175,23 @@ type Body = {
 };
 
 const STATUSES: CallStatus[] = ["booked", "done", "no-show", "cancelled"];
+
+/** Prévient Mady sur Telegram : un candidat validé attend son groupe WhatsApp. */
+async function notifyGroupRequest(lead: { name: string; phone: string; place: string; closer: string }) {
+  const first = lead.name.trim().split(/\s+/)[0] || lead.name;
+  try {
+    await sendTelegram(
+      [
+        `👥 <b>Create the group for ${escapeHtml(first)}.</b>`,
+        `Nom du groupe : <b>IBO Partnership | ${escapeHtml(first)}</b>`,
+        `Candidat : ${escapeHtml(lead.name)}${lead.phone ? ` · ${escapeHtml(lead.phone)}` : ""}${lead.place ? ` · ${escapeHtml(lead.place)}` : ""}`,
+        `Validé par ${escapeHtml(lead.closer)} après le call.`,
+      ].join("\n")
+    );
+  } catch (error) {
+    console.error("[closer] demande de groupe non envoyée sur Telegram", error);
+  }
+}
 
 export async function POST(request: Request) {
   const session = sessionFromRequest(request);
@@ -174,6 +215,7 @@ export async function POST(request: Request) {
     const passwordHash = password.length >= 4 ? await hashPassword(password) : "";
     // Call posé ou déplacé : ses rappels Telegram sont demandés à IBOState après l'enregistrement.
     let remindId: string | null = null;
+    let groupFor: { name: string; phone: string; place: string; closer: string } | null = null;
     const store = await updateClosers((store) => {
       const fail = (message: string): never => {
         throw new Error(message);
@@ -189,6 +231,15 @@ export async function POST(request: Request) {
         if (body.status && STATUSES.includes(body.status)) call.status = body.status;
         if (typeof body.closerNote === "string") call.closerNote = body.closerNote.slice(0, 2000);
         if (typeof body.confirmed === "boolean") call.confirmedAt = body.confirmed ? new Date().toISOString() : null;
+        // Les messages du parcours : le closer les envoie lui-même, on note seulement que c'est fait.
+        const stamp = (value: unknown) => (value ? new Date().toISOString() : null);
+        if (typeof body.attendance === "boolean") call.attendanceAt = stamp(body.attendance);
+        if (typeof body.welcomeSent === "boolean") call.welcomeSentAt = stamp(body.welcomeSent);
+        if (typeof body.meetLinkSent === "boolean") call.meetLinkSentAt = stamp(body.meetLinkSent);
+        if (body.confirmed || body.welcomeSent || body.meetLinkSent) {
+          const lead = leadOfCall(store, call);
+          if (lead) lead.lastContactAt = new Date().toISOString();
+        }
         // Changer l'heure du rendez-vous (erreur de saisie, le prospect décale) : il faudra le reconfirmer.
         if (body.startAt !== undefined) {
           const start = new Date(String(body.startAt));
@@ -197,6 +248,8 @@ export async function POST(request: Request) {
           if (start.toISOString() !== call.startAt) {
             call.startAt = start.toISOString();
             call.confirmedAt = null;
+            call.attendanceAt = null;
+            call.meetLinkSentAt = null;
             if (call.status !== "booked") call.status = "booked";
             remindId = call.id;
           }
@@ -219,16 +272,42 @@ export async function POST(request: Request) {
           if (body.callStatus && body.callStatus in LEAD_STATUS_LABEL) {
             const before = lead.callStatus;
             lead.callStatus = body.callStatus;
+            if (body.callStatus !== "follow-up" && body.callStatus !== "no-answer") lead.followUpAt = null;
+            // Résultat noté après le call : le rendez-vous passé compte comme fait (Show up).
+            if (["qualified-ready", "not-eligible", "follow-up"].includes(body.callStatus) && typeof body.callId === "string") {
+              const call = store.calls.find((item) => item.id === body.callId);
+              if (call && call.status === "booked" && Date.parse(call.startAt) <= Date.now()) call.status = "done";
+            }
             // Case « appelé » décochée : l'essai ne compte plus.
             if (body.callStatus === "todo" && before === "called") {
               lead.callAttempts = Math.max(0, (lead.callAttempts ?? 1) - 1);
               lead.lastCallAt = null;
             }
             // Un essai d'appel compte quand le résultat est noté (sauf retour à « À appeler »).
-            if (body.callStatus !== "todo") {
+            if (["called", "no-answer", "interested"].includes(body.callStatus)) {
               lead.callAttempts = (lead.callAttempts ?? 0) + 1;
               lead.lastCallAt = now;
+              lead.lastContactAt = now;
             }
+          }
+          if (body.followUpAt !== undefined) {
+            const at = body.followUpAt ? new Date(String(body.followUpAt)) : null;
+            if (at && Number.isNaN(at.getTime())) fail("Date de relance invalide");
+            lead.followUpAt = at ? at.toISOString() : null;
+            if (at && lead.callStatus !== "no-answer") lead.callStatus = "follow-up";
+          }
+          if (body.contacted) lead.lastContactAt = now;
+          if (body.checklist && typeof body.checklist === "object") {
+            const keys = new Set(CALL_CHECKLIST.map((item) => item.key));
+            const next = { ...(lead.checklist ?? {}) };
+            for (const [key, value] of Object.entries(body.checklist as Record<string, unknown>)) if (keys.has(key)) next[key] = Boolean(value);
+            lead.checklist = next;
+          }
+          // Candidat validé : le closer demande à Mady de créer le groupe (il ne le crée jamais lui-même).
+          if (body.requestGroup) {
+            lead.callStatus = "group-requested";
+            lead.groupRequestedAt = now;
+            groupFor = { name: lead.name, phone: lead.phone, place: lead.place, closer: me?.name ?? "Mady" };
           }
           if (typeof body.callNote === "string") lead.callNote = body.callNote.slice(0, 2000);
           return store;
@@ -417,6 +496,7 @@ export async function POST(request: Request) {
     });
     const remind = remindId ? store.calls.find((item) => item.id === remindId) : null;
     if (remind) await scheduleIboReminders(remind);
+    if (groupFor) await notifyGroupRequest(groupFor);
     return NextResponse.json(payloadFor(request, store, isAdmin ? "admin" : "closer", session.email));
   } catch (error) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Action impossible" }, { status: 400 });

@@ -1,14 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookOpenText, CalendarPlus, Check, CircleCheck, Copy, FileText, Mail, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
+import { BookOpenText, CalendarPlus, CircleCheck, Copy, FileText, Mail, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import type { LeadView } from "@/app/api/closer/route";
-import { LEAD_STATUS_LABEL, creditOf, firstMessageText, followUpText, zoneLabel, type LeadReason } from "@/lib/closer/leads";
+import { creditOf, followUpText, zoneLabel } from "@/lib/closer/leads";
 import { OBJECTIONS } from "@/lib/closer/resources";
 import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, RELAUNCH_SCRIPT, SETTING_SCRIPT, fillScript, type CallScript } from "@/lib/closer/scripts";
 import { cn } from "@/lib/utils";
 import { BookingLinkInline } from "./booking-link";
+import {
+  AllMessages,
+  CallChecklist,
+  CopyMeetLink,
+  NextStepCard,
+  OutcomeButtons,
+  StatusPicker,
+  StatusPill,
+  ago,
+  candidateAction,
+  candidateStatus,
+  copyText,
+  markSent,
+  messageText,
+  whatsappUrl,
+  type Candidate,
+} from "./workflow-ui";
 
 /**
  * Les onglets Leads, Contrat et Ressources du closer : la liste des leads à
@@ -69,51 +86,11 @@ function copy(text: string, what: string) {
     .catch(() => toast.error("Copie impossible : sélectionne le texte à la main"));
 }
 
-const REASON_TONE: Record<LeadReason, string> = {
-  qualified: "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300",
-  review: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  "credit-550": "bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300",
-};
-
-/** Coché = appelé (ou rendez-vous posé). La case reste cochée, le lead garde sa place. */
-export function isCalled(lead: LeadView) {
-  return (lead.callStatus ?? "todo") !== "todo";
-}
-
-/** Encore à appeler : pas traité et pas de rendez-vous (un lead qui a réservé tout seul n'est plus à appeler pour booker). */
-function needsCall(lead: LeadView) {
-  return !isCalled(lead) && !lead.callAt;
-}
-
-function toggleCalled(lead: LeadView, onAct: Act) {
-  const checked = isCalled(lead);
-  void onAct({ action: "update-lead", id: lead.id, callStatus: checked ? "todo" : "called" });
-}
-
-function CheckBox({ lead, onAct, big }: { lead: LeadView; onAct: Act; big?: boolean }) {
-  const checked = isCalled(lead);
-  return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={checked}
-      aria-label={checked ? `${lead.name} appelé` : `Cocher ${lead.name} comme appelé`}
-      onClick={() => toggleCalled(lead, onAct)}
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-lg border-2 border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900",
-        big ? "h-9 w-9" : "h-8 w-8"
-      )}
-    >
-      {checked && <Check className={cn("text-green-600", big ? "h-6 w-6" : "h-5 w-5")} strokeWidth={3.5} />}
-    </button>
-  );
-}
-
 /* ---------- Tâches du jour (onglet Agenda) ---------- */
 
 export function TasksCard({ toCall, toConfirm, todayCalls, onLeads, onConfirm }: { toCall: number; toConfirm: number; todayCalls: number; onLeads: () => void; onConfirm: () => void }) {
   const tasks = [
-    { text: "Leads à appeler", count: toCall, onClick: onLeads },
+    { text: "Leads à traiter", count: toCall, onClick: onLeads },
     { text: "Rendez-vous à confirmer", count: toConfirm, onClick: onConfirm },
     { text: "Calls aujourd'hui", count: todayCalls },
   ];
@@ -137,12 +114,6 @@ export function TasksCard({ toCall, toConfirm, todayCalls, onLeads, onConfirm }:
 
 /* ---------- Onglet Leads ---------- */
 
-const GROUPS: Array<{ reason: LeadReason; title: string }> = [
-  { reason: "qualified", title: "Qualifiés" },
-  { reason: "review", title: "À vérifier" },
-  { reason: "credit-550", title: "Non qualifiés · crédit 550–599" },
-];
-
 /** Le jour (AAAA-MM-JJ) d'un instant, à l'heure du closer. */
 function dayOf(iso: string | number, tz: string) {
   try {
@@ -159,13 +130,44 @@ function dayHeading(key: string, now: number, tz: string) {
   return date.charAt(0).toUpperCase() + date.slice(1);
 }
 
-const STATUS_TONE: Record<string, string> = {
-  called: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
-  "no-answer": "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  booked: "bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-300",
-  "not-interested": "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
-  "not-eligible": "bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300",
-};
+/** Le candidat vu par le parcours (statut, prochaine action). */
+export function leadCandidate(lead: LeadView): Candidate {
+  return {
+    leadId: lead.id,
+    name: lead.name || lead.email || lead.phone,
+    phone: lead.phone,
+    tz: lead.tz,
+    callStatus: lead.callStatus,
+    followUpAt: lead.followUpAt,
+    lastContactAt: lead.lastContactAt ?? lead.lastCallAt,
+    checklist: lead.checklist,
+    meeting: lead.meeting,
+  };
+}
+
+/** Les leads qui ont une action à faire maintenant (compteur de l'agenda). */
+export function leadsToHandle(leads: LeadView[], now: number) {
+  return leads.filter((lead) => lead.reason && candidateAction(leadCandidate(lead), now).urgent).length;
+}
+
+type Filter = "new" | "today" | "booked" | "follow" | "qualified";
+const FILTERS: Array<{ key: Filter; text: string }> = [
+  { key: "new", text: "New Leads" },
+  { key: "today", text: "Calls Today" },
+  { key: "booked", text: "Meetings Booked" },
+  { key: "follow", text: "Follow-ups" },
+  { key: "qualified", text: "Qualified Leads" },
+];
+
+function matches(filter: Filter, lead: LeadView, now: number, tz: string) {
+  const candidate = leadCandidate(lead);
+  const status = candidateStatus(candidate);
+  if (filter === "new") return status === "new";
+  if (filter === "today") return Boolean(lead.meeting && lead.meeting.status !== "cancelled" && dayOf(lead.meeting.startAt, tz) === dayOf(now, tz));
+  if (filter === "booked") return status === "meeting-booked" || status === "confirmed";
+  if (filter === "follow") return ["follow-up", "reschedule"].includes(candidateAction(candidate, now).key);
+  return status === "qualified-ready" || status === "group-requested" || status === "onboarding";
+}
 
 export function LeadsCard({
   leads,
@@ -183,10 +185,12 @@ export function LeadsCard({
   onAct: Act;
   showOwner?: (lead: LeadView) => string;
 }) {
+  const [filter, setFilter] = useState<Filter | null>(null);
   // Rangés par jour de réception (à l'heure du closer), le plus récent en haut.
-  // Ordre fixe dans la journée : cocher ne déplace rien.
-  const list = leads.filter((lead) => lead.reason).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
-  const left = list.filter(needsCall).length;
+  const all = leads.filter((lead) => lead.reason).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+  const list = filter ? all.filter((lead) => matches(filter, lead, now, tz)) : all;
+  const urgent = (lead: LeadView) => candidateAction(leadCandidate(lead), now).urgent;
+  const left = all.filter(urgent).length;
   const days: Array<{ key: string; items: LeadView[] }> = [];
   for (const lead of list) {
     const key = lead.receivedAt ? dayOf(lead.receivedAt, tz) : "inconnu";
@@ -197,129 +201,147 @@ export function LeadsCard({
 
   return (
     <div className={card}>
-      <div className="mb-1 flex items-baseline justify-between gap-2">
-        <h2 className="flex items-center gap-2 text-[16px] font-bold">
-          <Phone className="h-4 w-4" /> Leads à appeler
-        </h2>
-        <span className="text-[13px] font-semibold text-slate-500">{left} à appeler</span>
+      <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+        {FILTERS.map((item) => {
+          const count = all.filter((lead) => matches(item.key, lead, now, tz)).length;
+          const on = filter === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setFilter(on ? null : item.key)}
+              className={cn("rounded-xl px-2 py-2 text-left ring-1", on ? "bg-slate-900 text-white ring-slate-900 dark:bg-white dark:text-slate-900" : "bg-slate-50 ring-slate-900/[0.06] dark:bg-slate-800/60 dark:ring-white/[0.06]")}
+            >
+              <p className="text-[20px] font-bold leading-none">{count}</p>
+              <p className={cn("mt-1 text-[11px] font-semibold leading-tight", on ? "opacity-80" : "text-slate-500")}>{item.text}</p>
+            </button>
+          );
+        })}
       </div>
-      <p className="mb-3 text-[13px] text-slate-500">
-        Nouveau lead : envoie-lui tout de suite le premier message (bouton vert WhatsApp, le message est déjà écrit, ou copie-le avec le bouton à côté). Puis appelle-le, et coche la case ou note le résultat dans sa fiche.
-      </p>
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-[16px] font-bold">
+          <Phone className="h-4 w-4" /> {filter ? FILTERS.find((item) => item.key === filter)?.text : "Leads"}
+        </h2>
+        {filter ? (
+          <button type="button" onClick={() => setFilter(null)} className="text-[13px] font-semibold text-sky-700 dark:text-sky-300">
+            Tout voir
+          </button>
+        ) : (
+          <span className="text-[13px] font-semibold text-slate-500">{left} à traiter</span>
+        )}
+      </div>
+      <p className="mb-3 text-[13px] text-slate-500">Chaque lead a une seule prochaine action (le bouton de couleur). Le bouton vert ouvre WhatsApp avec le bon message déjà écrit : c&apos;est toi qui l&apos;envoies.</p>
       {list.length === 0 ? (
-        <p className="py-6 text-center text-[14px] text-slate-500">Aucun lead pour l&apos;instant. Les nouveaux arrivent ici tout seuls.</p>
+        <p className="py-6 text-center text-[14px] text-slate-500">{filter ? "Aucun lead ici." : "Aucun lead pour l'instant. Les nouveaux arrivent ici tout seuls."}</p>
       ) : (
         <div className="space-y-3">
           {days.map((day) => {
-            const todo = day.items.filter(needsCall).length;
+            const todo = day.items.filter(urgent).length;
             return (
-              <details key={day.key} open={todo > 0 || day.key === dayOf(now, tz)} className="group">
+              <details key={day.key} open={Boolean(filter) || todo > 0 || day.key === dayOf(now, tz)} className="group">
                 <summary className="mb-1.5 flex cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-bold">
                   <span className="text-[14px] text-sky-700 dark:text-sky-300">{day.key === "inconnu" ? "Date inconnue" : dayHeading(day.key, now, tz)}</span>
                   <span className="flex items-center gap-2 font-semibold">
-                    <span className={todo > 0 ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-400"}>
-                      {todo > 0 ? `${todo} à appeler` : "Tout traité"}
-                    </span>
+                    <span className={todo > 0 ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-400"}>{todo > 0 ? `${todo} à traiter` : "Rien à faire"}</span>
                     <span className="text-slate-400">· {day.items.length}</span>
                     <span className="text-slate-400 group-open:rotate-180">▾</span>
                   </span>
                 </summary>
                 <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-900/[0.06] dark:divide-white/5 dark:ring-white/[0.06]">
-                  {day.items.map((lead) => {
-                    const hour = hourIn(now, lead.tz);
-                    const late = hour < 9 || hour >= 21;
-                    const status = lead.callStatus ?? "todo";
-                    return (
-                      <div key={lead.id} className="flex items-center gap-2 px-3 py-2.5">
-                        <button type="button" onClick={() => onOpen(lead.id)} className="min-w-0 flex-1 text-left">
-                          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[15px] font-semibold">
-                            <span className="min-w-0 break-words">{lead.name || lead.email || lead.phone}</span>
-                            {lead.eligibility === "qualified" && status !== "not-eligible" ? (
-                              <span className="shrink-0 rounded-full bg-green-100 px-1.5 py-px text-[10px] font-bold text-green-800 dark:bg-green-500/15 dark:text-green-300">Qualifié</span>
-                            ) : (
-                              <span className="shrink-0 rounded-full bg-rose-100 px-1.5 py-px text-[10px] font-bold text-rose-800 dark:bg-rose-500/15 dark:text-rose-300">Non qualifié</span>
-                            )}
-                            {lead.callAt ? (
-                              <span
-                                className={cn(
-                                  "shrink-0 rounded-full px-1.5 py-px text-[10px] font-bold",
-                                  lead.callSource === "ibostate" ? "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" : "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300"
-                                )}
-                              >
-                                {lead.callSource === "ibostate" ? "A réservé seul" : "RDV posé"}
-                              </span>
-                            ) : (
-                              status !== "not-eligible" && status !== "not-interested" && (
-                                <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-px text-[10px] font-bold text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">Pas de RDV</span>
-                              )
-                            )}
-                            {status !== "todo" && status !== "not-eligible" && !(status === "booked" && lead.callAt) && (
-                              <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-bold", STATUS_TONE[status] ?? "bg-slate-100")}>{LEAD_STATUS_LABEL[status]}</span>
-                            )}
-                            {lead.reason !== "qualified" && lead.reason && (
-                              <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-bold", REASON_TONE[lead.reason])}>
-                                {GROUPS.find((group) => group.reason === lead.reason)?.title}
-                              </span>
-                            )}
-                          </p>
-                          <p className="truncate text-[12px] text-slate-500">
-                            {lead.callAt ? (
-                              <b className="text-slate-700 dark:text-slate-200">
-                                Call {fmt(lead.callAt, tz, { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
-                                {Date.parse(lead.callAt) < now ? " (passé)" : ""} ·{" "}
-                              </b>
-                            ) : null}
-                            {lead.receivedAt ? `reçu à ${fmt(lead.receivedAt, tz, { hour: "2-digit", minute: "2-digit" })} · ` : ""}
-                            {creditOf(lead) || "—"} · {state(lead.place) || "—"} · {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui
-                            {late ? " (trop tôt ou trop tard)" : ""}
-                            {showOwner ? ` · ${showOwner(lead)}` : ""}
-                          </p>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => copy(firstMessageText(lead.name), "Premier message")}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800"
-                          aria-label={`Copier le premier message pour ${lead.name}`}
-                          title="Copier le premier message"
-                        >
-                          <Copy className="h-4 w-4" />
-                        </button>
-                        {lead.phone && (
-                          <a
-                            href={`https://wa.me/${digits(lead.phone)}?text=${encodeURIComponent(firstMessageText(lead.name))}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white"
-                            aria-label={`Envoyer le premier message à ${lead.name} sur WhatsApp`}
-                            title="Envoyer le premier message sur WhatsApp"
-                          >
-                            <MessageCircle className="h-5 w-5" />
-                          </a>
-                        )}
-                        <CheckBox lead={lead} onAct={onAct} />
-                      </div>
-                    );
-                  })}
+                  {day.items.map((lead) => (
+                    <LeadRow key={lead.id} lead={lead} now={now} tz={tz} onOpen={onOpen} onAct={onAct} owner={showOwner?.(lead)} />
+                  ))}
                 </div>
               </details>
             );
           })}
         </div>
       )}
-      <p className="mt-2 text-[12px] text-slate-500">« Trop tôt ou trop tard » : avant 9 h ou après 21 h chez lui.</p>
+    </div>
+  );
+}
+
+function LeadRow({ lead, now, tz, onOpen, onAct, owner }: { lead: LeadView; now: number; tz: string; onOpen: (id: string) => void; onAct: Act; owner?: string }) {
+  const candidate = leadCandidate(lead);
+  const status = candidateStatus(candidate);
+  const action = candidateAction(candidate, now);
+  const text = action.message ? messageText(action.message, candidate) : "";
+  const hour = hourIn(now, lead.tz);
+  const late = hour < 9 || hour >= 21;
+  const meeting = lead.meeting;
+  const info = [
+    state(lead.place) || "—",
+    `${fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui${late ? " 🌙" : ""}`,
+    creditOf(lead) || "crédit —",
+    lead.phone ? prettyPhone(lead.phone) : "",
+  ].filter(Boolean);
+  return (
+    <div className="flex items-start gap-2 px-3 py-2.5">
+      <button type="button" onClick={() => onOpen(lead.id)} className="min-w-0 flex-1 text-left">
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[15px] font-semibold">
+          <span className="min-w-0 break-words">{lead.name || lead.email || lead.phone}</span>
+          <StatusPill status={status} />
+          {meeting?.source === "ibostate" && meeting.status === "booked" && (
+            <span className="shrink-0 rounded-full bg-violet-50 px-1.5 py-px text-[10px] font-bold text-violet-700 dark:bg-violet-500/10 dark:text-violet-300">A réservé seul</span>
+          )}
+        </p>
+        {meeting && meeting.status !== "cancelled" && (
+          <p className="text-[12.5px] font-semibold text-slate-700 dark:text-slate-200">
+            Meet {fmt(meeting.startAt, tz, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+            <span className="font-normal text-slate-500"> · {fmt(meeting.startAt, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui</span>
+          </p>
+        )}
+        <p className="text-[12px] text-slate-500">{info.join(" · ")}</p>
+        <p className="text-[12px] text-slate-500">
+          Dernier contact : {ago(candidate.lastContactAt, now)}
+          {owner ? ` · ${owner}` : ""}
+        </p>
+        <span className={cn("mt-1.5 inline-block rounded-lg px-2.5 py-1 text-[12.5px] font-bold", action.tone)}>{action.label}</span>
+      </button>
+      {action.message && (
+        <div className="flex shrink-0 flex-col gap-1.5">
+          {lead.phone && (
+            <a
+              href={whatsappUrl(lead.phone, text)}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => void markSent(action.message!, candidate, onAct)}
+              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#25D366] text-white"
+              aria-label={`${action.label} : ouvrir WhatsApp avec le message pour ${lead.name}`}
+              title={`${action.label} : ouvrir WhatsApp avec le message`}
+            >
+              <MessageCircle className="h-5 w-5" />
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={() => copyText(text, "Message")}
+            className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800"
+            aria-label={`Copier le message pour ${lead.name}`}
+            title="Copier le message"
+          >
+            <Copy className="h-4 w-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 /* ---------- Fiche du lead ---------- */
 
-export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; now: number; tz: string; onClose: () => void; onAct: Act }) {
+export function LeadSheet({ lead, now, tz, isAdmin, onClose, onAct }: { lead: LeadView; now: number; tz: string; isAdmin?: boolean; onClose: () => void; onAct: Act }) {
   const [note, setNote] = useState(lead.callNote ?? "");
   const [moving, setMoving] = useState(false);
   const phone = digits(lead.phone);
-  const message = followUpText(lead.name);
-  const first = firstMessageText(lead.name);
+  const candidate = leadCandidate(lead);
+  const meeting = lead.meeting;
+  const started = Boolean(meeting && meeting.status !== "cancelled" && Date.parse(meeting.startAt) <= now + 10 * 60_000);
   const step = "mb-2 text-[14px] font-bold";
+  const toBooking = () => {
+    if (lead.callId) setMoving(true);
+    document.getElementById("lead-booking")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onClick={onClose}>
@@ -327,169 +349,140 @@ export function LeadSheet({ lead, now, tz, onClose, onAct }: { lead: LeadView; n
         className="h-full w-full max-w-md overflow-y-auto overscroll-contain bg-white p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-[calc(1.25rem+env(safe-area-inset-top))] shadow-xl dark:bg-slate-900"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="mb-4 flex items-start justify-between gap-2">
+        <div className="mb-3 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <h2 className="truncate text-[22px] font-bold">{lead.name || lead.email || lead.phone}</h2>
-            <p className="text-[13px] text-slate-500">Il est {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui</p>
+            <p className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-500">
+              <StatusPill status={candidateStatus(candidate)} />
+              Il est {fmt(now, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui · dernier contact {ago(candidate.lastContactAt, now)}
+            </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800" aria-label="Fermer">
             <X className="h-6 w-6" />
           </button>
         </div>
 
-        <LeadFacts lead={lead} />
+        <NextStepCard candidate={candidate} now={now} isAdmin={isAdmin} onAct={onAct} onBook={toBooking} />
 
-        <div className="mb-5 rounded-xl bg-green-50 p-3 ring-1 ring-green-200 dark:bg-green-500/10 dark:ring-green-500/30">
-          <p className={step}>1. Nouveau lead : envoie-lui ce message tout de suite</p>
-          <p className="mb-2 whitespace-pre-line rounded-lg bg-white p-3 text-[13px] leading-relaxed dark:bg-slate-900">{first}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {phone && (
-              <a
-                href={`https://wa.me/${phone}?text=${encodeURIComponent(first)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-[14px] font-bold text-white"
-              >
-                <MessageCircle className="h-5 w-5" /> Envoyer sur WhatsApp
+        <div className="mb-4 grid grid-cols-2 gap-2">
+          {phone ? (
+            <>
+              <a href={`tel:+${phone}`} className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-3 text-[14px] font-bold text-white">
+                <Phone className="h-5 w-5" /> Appeler
               </a>
-            )}
-            <button
-              type="button"
-              onClick={() => copy(first, "Premier message")}
-              className={cn("flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-[14px] font-bold text-white dark:bg-white dark:text-slate-900", !phone && "col-span-2")}
-            >
-              <Copy className="h-4 w-4" /> Copier le message
-            </button>
-          </div>
-        </div>
-
-        {phone ? (
-          <>
-            <p className={step}>2. Appelle-le</p>
-            <div className="mb-2 grid grid-cols-2 gap-2">
               <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-[14px] font-bold text-white">
                 <MessageCircle className="h-5 w-5" /> WhatsApp
-              </a>
-              <a href={`tel:+${phone}`} className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-3 text-[14px] font-bold text-white">
-                <Phone className="h-5 w-5" /> Appel normal
-              </a>
-            </div>
-            <div className="mb-5">
-              <ScriptView script={RELAUNCH_SCRIPT} name={lead.name} />
-            </div>
-
-            <p className={step}>3. Pas de réponse : envoie la relance</p>
-            <p className="mb-2 whitespace-pre-line rounded-xl bg-slate-50 p-3 text-[13px] leading-relaxed dark:bg-slate-800/60">{message}</p>
-            <div className="mb-5 grid grid-cols-2 gap-2">
-              <a
-                href={`https://wa.me/${phone}?text=${encodeURIComponent(message)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-[14px] font-bold text-white"
-              >
-                <MessageCircle className="h-5 w-5" /> Envoyer sur WhatsApp
               </a>
               <button type="button" onClick={() => copy(prettyPhone(lead.phone), "Numéro")} className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 py-3 text-[13px] font-bold dark:bg-slate-800">
                 <Copy className="h-4 w-4" /> {prettyPhone(lead.phone)}
               </button>
-              <button type="button" onClick={() => copy(message, "Message")} className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-[13px] font-bold text-white dark:bg-white dark:text-slate-900">
-                <Copy className="h-4 w-4" /> Copier le message
-              </button>
-            </div>
-          </>
-        ) : (
-          <p className="mb-5 text-[14px] text-rose-600">Pas de numéro pour ce lead.</p>
-        )}
-
-        {lead.email ? (
-          <>
-            <p className={step}>{phone ? "4. Toujours rien sur WhatsApp : écris-lui par mail" : "Écris-lui par mail"}</p>
-            <div className="mb-5 grid grid-cols-2 gap-2">
-              <a
-                href={`mailto:${lead.email}?subject=${encodeURIComponent("IBO State - your application")}&body=${encodeURIComponent(message)}`}
-                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 py-3 text-[14px] font-bold text-white dark:bg-white dark:text-slate-900"
-              >
-                <Mail className="h-5 w-5" /> Écrire le mail
-              </a>
-              <button type="button" onClick={() => copy(lead.email, "Mail")} className="col-span-2 flex min-w-0 items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-3 text-[13px] font-bold dark:bg-slate-800">
-                <Copy className="h-4 w-4 shrink-0" /> <span className="truncate">{lead.email}</span>
-              </button>
-            </div>
-          </>
-        ) : null}
-
-        <div className="mb-5 flex items-center gap-3">
-          <CheckBox lead={lead} onAct={onAct} big />
-          <p className="text-[14px] font-bold">{isCalled(lead) ? "Appelé" : "Coche quand il est appelé"}</p>
+            </>
+          ) : (
+            <p className="col-span-2 text-[14px] text-rose-600">Pas de numéro pour ce lead.</p>
+          )}
+          {meeting && meeting.status === "booked" ? (
+            <CopyMeetLink meeting={meeting} />
+          ) : lead.email ? (
+            <a
+              href={`mailto:${lead.email}?subject=${encodeURIComponent("IBO Partnership Program")}&body=${encodeURIComponent(followUpText(lead.name))}`}
+              className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 py-3 text-[13px] font-bold dark:bg-slate-800"
+            >
+              <Mail className="h-4 w-4" /> Mail
+            </a>
+          ) : null}
         </div>
 
-        <p className={cn(step, "flex items-center gap-1.5")}>
-          <CalendarPlus className="h-4 w-4" /> Il est d&apos;accord : pose le rendez-vous
-        </p>
-        {lead.callAt ? (
-          <div className="mb-5 space-y-2">
-            <div className="flex items-center justify-between gap-2 rounded-xl bg-green-50 p-3 dark:bg-green-500/10">
-              <p className="text-[14px] font-semibold text-green-800 dark:text-green-300">
-                RDV le {fmt(lead.callAt, tz, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
-                <span className="block text-[12px] font-medium">
-                  {fmt(lead.callAt, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui ({city(lead.tz)})
-                </span>
-              </p>
-              {lead.callId && (
-                <button type="button" onClick={() => setMoving((v) => !v)} className="shrink-0 rounded-lg bg-white px-3 py-2 text-[12px] font-bold ring-1 ring-slate-900/10 dark:bg-slate-900 dark:ring-white/10">
-                  {moving ? "Annuler" : "Changer l'heure"}
-                </button>
+        <div id="lead-booking">
+          <p className={cn(step, "flex items-center gap-1.5")}>
+            <CalendarPlus className="h-4 w-4" /> {lead.callAt ? "Son Google Meet" : "Poser le Google Meet (heure chez lui)"}
+          </p>
+          {lead.callAt ? (
+            <div className="mb-5 space-y-2">
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-green-50 p-3 dark:bg-green-500/10">
+                <p className="text-[14px] font-semibold text-green-800 dark:text-green-300">
+                  {fmt(lead.callAt, tz, { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}
+                  <span className="block text-[12px] font-medium">
+                    {fmt(lead.callAt, lead.tz, { hour: "2-digit", minute: "2-digit" })} chez lui ({city(lead.tz)}) · ne propose pas d&apos;autre RDV
+                  </span>
+                </p>
+                {lead.callId && (
+                  <button type="button" onClick={() => setMoving((v) => !v)} className="shrink-0 rounded-lg bg-white px-3 py-2 text-[12px] font-bold ring-1 ring-slate-900/10 dark:bg-slate-900 dark:ring-white/10">
+                    {moving ? "Annuler" : "Reschedule"}
+                  </button>
+                )}
+              </div>
+              {moving && lead.callId && (
+                <BookForm
+                  leadTz={lead.tz}
+                  myTz={tz}
+                  unsure={!lead.tzKnown}
+                  submitLabel="Enregistrer la nouvelle heure"
+                  onBook={(startAt, prospectTz) =>
+                    onAct({ action: "update-call", id: lead.callId, startAt, prospectTz }, "Nouvelle heure enregistrée").then((ok) => {
+                      if (ok) setMoving(false);
+                      return ok;
+                    })
+                  }
+                />
               )}
             </div>
-            {moving && lead.callId && (
+          ) : (
+            <div className="mb-5">
+              <BookingLinkInline />
               <BookForm
                 leadTz={lead.tz}
                 myTz={tz}
                 unsure={!lead.tzKnown}
-                submitLabel="Enregistrer la nouvelle heure"
                 onBook={(startAt, prospectTz) =>
-                  onAct({ action: "update-call", id: lead.callId, startAt, prospectTz }, "Nouvelle heure enregistrée").then((ok) => {
-                    if (ok) setMoving(false);
+                  onAct({ action: "book-lead", id: lead.id, startAt, prospectTz, durationMin: 15 }, "Meeting Booked : ajouté à ton agenda").then((ok) => {
+                    if (ok) onClose();
                     return ok;
                   })
                 }
               />
-            )}
-          </div>
-        ) : (
-          <div className="mb-5">
-            <BookingLinkInline />
-            <BookForm
-              leadTz={lead.tz}
-              myTz={tz}
-              unsure={!lead.tzKnown}
-              onBook={(startAt, prospectTz) =>
-                onAct({ action: "book-lead", id: lead.id, startAt, prospectTz, durationMin: 15 }, "Rendez-vous ajouté à ton agenda").then((ok) => {
-                  if (ok) onClose();
-                  return ok;
-                })
-              }
-            />
+            </div>
+          )}
+        </div>
+
+        {started && <CallChecklist candidate={candidate} onAct={onAct} />}
+        {started && candidateAction(candidate, now).key !== "result" && (
+          <div className="mb-4">
+            <p className={step}>Résultat du call</p>
+            <OutcomeButtons candidate={candidate} onAct={onAct} />
           </div>
         )}
 
+        <StatusPicker candidate={candidate} onAct={onAct} />
+
+        <p className={step}>Notes rapides (objections, rappel…)</p>
         <textarea
           value={note}
           onChange={(event) => setNote(event.target.value)}
           rows={3}
-          placeholder="Note (rappel, objection…)"
+          placeholder="Ex. : veut en parler à sa femme, rappeler vendredi"
           className="mb-2 w-full rounded-xl bg-slate-50 p-3 text-[16px] outline-none ring-1 ring-slate-900/10 focus:bg-white dark:bg-slate-800 dark:ring-white/10"
         />
         {note !== (lead.callNote ?? "") && (
           <button
             type="button"
             onClick={() => void onAct({ action: "update-lead", id: lead.id, callNote: note }, "Note enregistrée")}
-            className="mb-5 rounded-xl bg-slate-900 px-4 py-2 text-[13px] font-bold text-white dark:bg-white dark:text-slate-900"
+            className="mb-4 rounded-xl bg-slate-900 px-4 py-2 text-[13px] font-bold text-white dark:bg-white dark:text-slate-900"
           >
             Enregistrer la note
           </button>
         )}
 
+        <AllMessages candidate={candidate} onAct={onAct} />
+
+        <details className="mb-4 rounded-xl ring-1 ring-slate-900/10 dark:ring-white/10">
+          <summary className="cursor-pointer list-none px-3 py-2.5 text-[14px] font-bold">Script d&apos;appel</summary>
+          <div className="px-3 pb-3">
+            <ScriptView script={RELAUNCH_SCRIPT} name={lead.name} />
+          </div>
+        </details>
+
+        <p className={step}>Son formulaire</p>
+        <LeadFacts lead={lead} />
       </div>
     </div>
   );

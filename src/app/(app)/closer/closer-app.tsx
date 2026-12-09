@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BellRing, CalendarClock, Check, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CircleX, ClipboardList, Copy, ExternalLink, Loader2, MessageCircle, MessageSquare, Phone, Plus, RefreshCw, Trash2, UserRound, Video, X } from "lucide-react";
+import { BellRing, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CircleX, ClipboardList, Copy, ExternalLink, Loader2, MessageCircle, MessageSquare, Phone, Plus, RefreshCw, Trash2, UserRound, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { CallView, CloserPayload, CloserView } from "@/app/api/closer/route";
@@ -14,7 +14,9 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdminMailForm, CloserMailCard } from "./mail-card";
 import { BookingLinkButton } from "./booking-link";
-import { AddCallModal, BookForm, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, isCalled } from "./lead-tasks";
+import { AddCallModal, BookForm, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, leadsToHandle } from "./lead-tasks";
+import { CallChecklist, NextStepCard, type Candidate } from "./workflow-ui";
+import { confirmationText } from "@/lib/closer/workflow";
 
 /** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
 export type CloserTab = "agenda" | "leads" | "mail" | "scripts" | "contrat" | "ressources";
@@ -155,16 +157,7 @@ function needsConfirm(call: CallView, now: number) {
 
 /** Le message de confirmation, en anglais, à l'heure du prospect, avec le lien du call. */
 function confirmText(call: CallView) {
-  const first = call.name.trim().split(/\s+/)[0] || "there";
-  let when = "";
-  try {
-    when = new Intl.DateTimeFormat("en-US", { timeZone: call.prospectTz, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date(call.startAt));
-  } catch {
-    when = new Date(call.startAt).toUTCString();
-  }
-  const host = call.host || "Kelly";
-  const join = call.joinUrl ? `Join here at that time:\n${call.joinUrl}` : "I'll call you at this number.";
-  return `Hi ${first}, this is ${host} from IBOState 👋\nJust confirming our call on ${when}.\n${join}\n\nCan you reply YES to confirm? Talk soon!`;
+  return confirmationText(call.name);
 }
 
 function confirmLinks(call: CallView) {
@@ -246,7 +239,7 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
   const leads = !isAdmin || view === "all" ? allLeads : view === "none" ? allLeads.filter((lead) => !lead.ownerId) : allLeads.filter((lead) => lead.ownerId === view);
   const openLead = allLeads.find((lead) => lead.id === leadId) ?? null;
   const closerNames = new Map((data?.closers ?? []).map((closer) => [closer.id, closer.name]));
-  const toCall = leads.filter((lead) => lead.reason && !isCalled(lead)).length;
+  const toCall = leadsToHandle(leads, now);
 
   const act = async (body: Record<string, unknown>, done?: string) => {
     try {
@@ -500,7 +493,7 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
 
       {adding && <AddCallModal leads={leads} myTz={tz} now={now} onAct={act} onClose={() => setAdding(false)} />}
 
-      {openLead && <LeadSheet key={openLead.id} lead={openLead} now={now} tz={tz} onClose={() => setLeadId(null)} onAct={act} />}
+      {openLead && <LeadSheet key={openLead.id} lead={openLead} now={now} tz={tz} isAdmin={isAdmin} onClose={() => setLeadId(null)} onAct={act} />}
 
       {open && <ProspectSheet call={open} now={now} tz={tz} isAdmin={isAdmin} closers={data.closers} onClose={() => setOpenId(null)} onAct={act} />}
     </div>
@@ -719,6 +712,18 @@ function ProspectSheet({
     ...(lead?.preferredContact ? [["Contact préféré", lead.preferredContact] as [string, string]] : []),
     ...(lead?.telegram ? [["Telegram", `@${lead.telegram.replace(/^@/, "")}`] as [string, string]] : []),
   ];
+  const candidate: Candidate = {
+    leadId: lead?.id ?? null,
+    name: call.name,
+    phone: call.phone,
+    tz: call.prospectTz,
+    callStatus: lead?.callStatus,
+    followUpAt: lead?.followUpAt,
+    lastContactAt: lead?.lastContactAt ?? lead?.lastCallAt,
+    checklist: lead?.checklist,
+    meeting: { id: call.id, startAt: call.startAt, durationMin: call.durationMin, status: call.status, source: call.source, joinUrl: call.joinUrl, confirmedAt: call.confirmedAt, attendanceAt: call.attendanceAt, welcomeSentAt: call.welcomeSentAt, meetLinkSentAt: call.meetLinkSentAt },
+  };
+  const started = call.status !== "cancelled" && Date.parse(call.startAt) <= now + 10 * 60_000;
   const answers = allAnswers(call);
   const results = evaluateCriteria(answers);
   const verdict = overallVerdict(results);
@@ -761,6 +766,8 @@ function ProspectSheet({
             </>
           )}
         </div>
+
+        {call.status !== "cancelled" && <NextStepCard candidate={candidate} now={now} isAdmin={isAdmin} onAct={onAct} onBook={() => setMoving(true)} />}
 
         {call.status !== "cancelled" && Date.parse(call.startAt) <= now && (
           <div className={cn("mb-4 rounded-xl p-3", call.status === "done" ? "bg-green-50 dark:bg-green-500/10" : call.status === "no-show" ? "bg-rose-50 dark:bg-rose-500/10" : "bg-violet-50 dark:bg-violet-500/10")}>
@@ -833,24 +840,7 @@ function ProspectSheet({
             )}
         </div>
 
-        {call.status === "booked" && Date.parse(call.startAt) > now - 3_600_000 && (
-          <div className={cn("mb-4 rounded-xl p-3", call.confirmedAt ? "bg-green-50 dark:bg-green-500/10" : "bg-amber-50 dark:bg-amber-500/10")}>
-            <p className={cn(label, "mb-1")}>Confirmation du rendez-vous</p>
-            {call.confirmedAt ? (
-              <p className="text-[13px]">
-                ✅ Confirmation envoyée le {fmt(call.confirmedAt, tz, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.{" "}
-                <button type="button" onClick={() => void onAct({ action: "update-call", id: call.id, confirmed: false })} className="font-semibold text-slate-500 underline">
-                  Annuler
-                </button>
-              </p>
-            ) : (
-              <>
-                <p className="mb-2 text-[13px]">Envoie-lui le message de confirmation (déjà écrit, avec l&apos;heure chez lui et le lien du call).</p>
-                <ConfirmButtons call={call} onAct={onAct} />
-              </>
-            )}
-          </div>
-        )}
+        {started && <CallChecklist candidate={candidate} onAct={onAct} />}
 
         <div
           className={cn(
@@ -913,20 +903,6 @@ function ProspectSheet({
           <ContractCard />
         </div>
 
-        <p className={cn(label, "mb-1.5")}>Résultat du call</p>
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          {(Object.keys(STATUS_LABEL) as CallStatus[]).map((status) => (
-            <button
-              key={status}
-              type="button"
-              onClick={() => void onAct({ action: "update-call", id: call.id, status }, `Call : ${STATUS_LABEL[status]}`)}
-              className={cn("rounded-lg px-3 py-1.5 text-[12px] font-semibold ring-1 ring-slate-900/10 dark:ring-white/10", call.status === status ? STATUS_TONE[status] : "bg-white dark:bg-slate-900")}
-            >
-              {call.status === status && <Check className="mr-1 inline h-3.5 w-3.5" />}
-              {STATUS_LABEL[status]}
-            </button>
-          ))}
-        </div>
         <textarea
           value={note}
           onChange={(event) => setNote(event.target.value)}
