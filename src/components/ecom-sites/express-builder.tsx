@@ -1,13 +1,20 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Check, ExternalLink, FileText, ImagePlus, Loader2, Rocket, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, ImagePlus, Loader2, Rocket, Search, Shuffle, Upload, X } from "lucide-react";
 import { toast } from "sonner";
-import { MAX_PRICE, SUBSCRIPTION_WORDS, type EcomSite } from "@/lib/ecom-sites/types";
+import { MAX_PRICE, SUBSCRIPTION_WORDS, money, type EcomSite } from "@/lib/ecom-sites/types";
+import { LOOKS, PALETTES, lookOf, type LookId } from "@/lib/ecom-sites/looks";
 import { cn } from "@/lib/utils";
 
 /**
- * La boutique express : un écran, un bouton.
+ * La boutique express, en 4 étapes guidées (10/12/2026) : le site à copier
+ * (lu tout de suite : produits et prix montrés), la marque (nom, style du
+ * site, couleurs, logo), la société (papiers de la LLC déposés), puis un gros
+ * bouton. Chaque boutique a son style : un même modèle recopié une 2e fois
+ * prend un autre design et de nouvelles photos.
+ *
+ * Avant : un écran, un bouton.
  *
  * Le parcours détaillé demandait une dizaine de gestes dans l'ordre — lire le
  * modèle, cocher, copier, charger la LLC, lancer les packagings, puis les
@@ -164,10 +171,65 @@ function Field({ label, children, className }: { label: string; children: React.
   );
 }
 
+/** Les polices des styles, approchées dans le CRM pour les vignettes de choix (la boutique a les vraies). */
+const LOOK_PREVIEW: Record<LookId, { family: string; weight: number; upper?: boolean }> = {
+  classic: { family: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif", weight: 750 },
+  editorial: { family: "Georgia, 'Times New Roman', serif", weight: 600 },
+  soft: { family: "'Trebuchet MS', 'Segoe UI', sans-serif", weight: 800 },
+  bold: { family: "Impact, 'Arial Narrow', 'Arial Black', sans-serif", weight: 400, upper: true },
+  minimal: { family: "'Helvetica Neue', Arial, sans-serif", weight: 500 },
+  luxe: { family: "'Didot', 'Bodoni MT', Georgia, serif", weight: 500 },
+};
+
+/** Les styles déjà utilisés par modèle (sur ce navigateur) : une 2e boutique du même modèle prend un autre style. */
+const USED_KEY = "msgate-store-looks";
+function usedLooks(model: string): LookId[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(USED_KEY) || "{}") as Record<string, LookId[]>;
+    return all[model] ?? [];
+  } catch {
+    return [];
+  }
+}
+function rememberLook(model: string, look: LookId) {
+  try {
+    const all = JSON.parse(localStorage.getItem(USED_KEY) || "{}") as Record<string, LookId[]>;
+    all[model] = [...(all[model] ?? []), look].slice(-12);
+    localStorage.setItem(USED_KEY, JSON.stringify(all));
+  } catch {
+    /* rien */
+  }
+}
+const modelKey = (url: string) => url.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+const pick = <T,>(items: T[]) => items[Math.floor(Math.random() * items.length)];
+
+/** Un style pas encore utilisé pour ce modèle, au hasard, avec une palette au hasard. */
+function freshDesign(model: string) {
+  const used = new Set(usedLooks(model));
+  const free = LOOKS.filter((look) => !used.has(look.id));
+  const look = pick(free.length ? free : LOOKS).id;
+  const palette = pick(PALETTES);
+  const wordmark = pick(Object.keys(WORDMARKS) as WordmarkStyle[]);
+  return { look, palette, wordmark };
+}
+
+type ModelRead = { products: Array<{ handle: string; name: string; price: number; imageUrl?: string }> };
+
+const STEPS = ["Le site à copier", "Ta marque", "Ta société", "C'est parti"] as const;
+
+const big =
+  "h-12 w-full rounded-xl bg-white px-4 text-[15px] text-slate-900 ring-1 ring-slate-900/15 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-white/15";
+
 export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
+  const [step, setStep] = useState(0);
   const [url, setUrl] = useState("");
+  const [model, setModel] = useState<ModelRead | null>(null);
+  const [modelFor, setModelFor] = useState("");
+  const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState("");
   const [brand, setBrand] = useState("");
   const [maxProducts, setMaxProducts] = useState(0);
+  const [look, setLook] = useState<LookId>("classic");
   const [primary, setPrimary] = useState("#1f2937");
   const [secondary, setSecondary] = useState("#f3f4f6");
   const [logo, setLogo] = useState("");
@@ -175,18 +237,51 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
   const [llc, setLlc] = useState<Llc>(EMPTY_LLC);
   const [llcNote, setLlcNote] = useState("");
   const [llcBusy, setLlcBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [domain, setDomain] = useState("");
   const [creating, setCreating] = useState<string | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
+  const [launched, setLaunched] = useState("");
   const docInput = useRef<HTMLInputElement>(null);
 
   const patchRun = (siteId: string, patch: Partial<Run>) =>
     setRuns((current) => current.map((run) => (run.siteId === siteId ? { ...run, ...patch } : run)));
 
+  /** Un nouveau design au hasard (style jamais utilisé pour ce modèle, palette, logo écrit). */
+  function surprise(forModel = url) {
+    const design = freshDesign(modelKey(forModel));
+    setLook(design.look);
+    setPrimary(design.palette.primary);
+    setSecondary(design.palette.secondary);
+    setStyle(design.wordmark);
+    setLogo("");
+  }
+
+  /** Étape 1 : on lit le site modèle tout de suite, pour montrer ce qu'on va reprendre. */
+  async function readModel() {
+    const target = url.trim();
+    if (!target) return toast.error("Colle le lien du site à copier");
+    setReading(true);
+    setReadError("");
+    try {
+      const read = await postJson<ModelRead>("/api/ecom-sites/reference", { action: "read", domain: target });
+      const usable = (read.products ?? []).filter((product) => !SUBSCRIPTION_WORDS.test(product.name));
+      if (!usable.length) throw new Error("On n'a trouvé aucun produit sur ce site. Vérifie le lien, ou essaie un autre site.");
+      setModel({ products: usable });
+      setModelFor(target);
+      surprise(target);
+    } catch (error) {
+      setModel(null);
+      setReadError(error instanceof Error ? error.message : "Site illisible");
+    } finally {
+      setReading(false);
+    }
+  }
+
   /** Les statuts et documents de la LLC : raison sociale, État, adresse. Jamais de valeur devinée. */
-  async function readLlc(files: FileList | null) {
+  async function readLlc(files: FileList | File[] | null) {
     const list = files ? [...files] : [];
     if (!list.length) return;
     setLlcBusy(true);
@@ -206,9 +301,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
       if (entity.supportEmail && !email) setEmail(entity.supportEmail);
       if (entity.supportPhone && !phone) setPhone(entity.supportPhone);
       const hints = (body.files ?? []).map((file) => file.hint).filter(Boolean);
-      setLlcNote(
-        [entity.missing?.length ? `Pas trouvé dans les documents : ${entity.missing.join(", ")}.` : "Documents lus.", ...hints].join(" ")
-      );
+      setLlcNote([entity.missing?.length ? `Pas trouvé dans les papiers : ${entity.missing.join(", ")}. Remplis-le à la main.` : "Papiers lus ✓", ...hints].join(" "));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Documents illisibles");
     } finally {
@@ -219,8 +312,9 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
 
   /**
    * Les images, toutes seules après la copie : photos produit (le produit seul,
-   * d'après la source), puis bannière, catégories et scènes avec ce produit, et la page
-   * « about ». Chaque image est enregistrée dès qu'elle sort.
+   * d'après la source, sur le fond du style), puis bannière, catégories et
+   * scènes avec ce produit, et la page « about ». Chaque image est enregistrée
+   * dès qu'elle sort.
    */
   async function runImages(siteId: string) {
     const deadline = Date.now() + 12 * 60_000;
@@ -248,9 +342,9 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
 
     let firstPack = "";
     try {
-      patchRun(siteId, { step: "Photos produit" });
-      const launched = await postJson<{ jobs: Array<{ handle: string; taskId: string | null }> }>("/api/ecom-sites/packaging", { action: "generate", siteId });
-      const pending = new Map(launched.jobs.filter((job) => job.taskId).map((job) => [job.taskId as string, job.handle]));
+      patchRun(siteId, { step: "Photos des produits" });
+      const started = await postJson<{ jobs: Array<{ handle: string; taskId: string | null }> }>("/api/ecom-sites/packaging", { action: "generate", siteId });
+      const pending = new Map(started.jobs.filter((job) => job.taskId).map((job) => [job.taskId as string, job.handle]));
       const total = pending.size;
       patchRun(siteId, { packs: { done: 0, total } });
       while (pending.size && Date.now() < deadline) {
@@ -278,13 +372,13 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
         patchRun(siteId, { packs: { done: total - pending.size, total } });
       }
     } catch (error) {
-      toast.error(`Packagings : ${error instanceof Error ? error.message : "échec"}`);
+      toast.error(`Photos produit : ${error instanceof Error ? error.message : "échec"}`);
     }
 
     try {
-      patchRun(siteId, { step: "Bannière, catégories et scènes" });
-      const launched = await postJson<{ jobs: Array<{ key: string; taskId: string | null }> }>("/api/ecom-sites/media", { action: "generate", siteId, packUrl: firstPack || undefined });
-      const pending = new Map(launched.jobs.filter((job) => job.taskId).map((job) => [job.taskId as string, job.key]));
+      patchRun(siteId, { step: "Bannière et photos d'ambiance" });
+      const started = await postJson<{ jobs: Array<{ key: string; taskId: string | null }> }>("/api/ecom-sites/media", { action: "generate", siteId, packUrl: firstPack || undefined });
+      const pending = new Map(started.jobs.filter((job) => job.taskId).map((job) => [job.taskId as string, job.key]));
       const total = pending.size;
       patchRun(siteId, { media: { done: 0, total } });
       while (pending.size && Date.now() < deadline) {
@@ -326,37 +420,36 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
     }
 
     await about;
-    patchRun(siteId, { step: "Prête", finished: true });
-    toast.success("Boutique prête : images de marque posées");
+    patchRun(siteId, { step: "Prête ✓", finished: true });
+    toast.success("Boutique prête : toutes les images sont posées");
   }
 
   async function create() {
-    const model = url.trim();
+    const target = modelFor || url.trim();
     const name = brand.trim();
-    if (!model) return toast.error("Colle le site modèle");
-    if (!name) return toast.error("Donne un nom à la marque");
-    if (!email.trim() || !phone.trim()) return toast.error("Email pro et téléphone : le processeur vérifie qu'ils répondent");
-    setCreating("Lecture du site modèle");
+    if (!model || !target) return setStep(0);
+    if (!name) return setStep(1);
+    if (!email.trim() || !phone.trim()) return setStep(2);
+    setCreating("Copie des produits");
     try {
-      const read = await postJson<{ products: Array<{ handle: string; name: string; price: number }> }>("/api/ecom-sites/reference", { action: "read", domain: model });
-      const usable = (read.products ?? []).filter((product) => !SUBSCRIPTION_WORDS.test(product.name));
-      if (!usable.length) throw new Error("Aucun produit lisible sur ce site");
-      const handles = (maxProducts ? usable.slice(0, maxProducts) : usable).map((product) => product.handle);
-
-      setCreating(`${handles.length} produits — copie et textes de marque`);
+      const handles = (maxProducts ? model.products.slice(0, maxProducts) : model.products).map((product) => product.handle);
+      const chosen = lookOf(look);
+      setCreating(`${handles.length} produits — textes de marque`);
       const logoDataUrl = logo || (await renderWordmark(name, primary, style));
       const cloned = await postJson<{ site: EcomSite; warnings?: string[] }>("/api/ecom-sites/clone", {
-        domain: model,
+        domain: target,
         brandName: name,
-        themeId: "mono",
+        themeId: chosen?.theme ?? "mono",
         logoDataUrl,
         brandColors: { primary, secondary },
         handles,
       });
 
-      setCreating("LLC, contact et domaine");
+      setCreating("Société et contact");
       const site = await patchSite(cloned.site.id, {
         ...Object.fromEntries(Object.entries(llc).filter(([, value]) => value.trim())),
+        look,
+        themeId: chosen?.theme ?? "mono",
         country: "United States",
         supportEmail: email.trim(),
         supportPhone: phone.trim(),
@@ -365,6 +458,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
         shipsFrom: "United States",
         domain: domain.trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""),
       });
+      rememberLook(modelKey(target), look);
 
       await onListChange();
       await onOpen(site.id);
@@ -372,14 +466,18 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
         { siteId: site.id, brand: name, slug: site.slug, step: "Images en cours", packs: null, media: null, about: "running", finished: false },
         ...current,
       ]);
-      toast.success(`${name} créée — ${site.products.length} produits, images en route (≈ 3 min)`);
       if (cloned.warnings?.length) toast.warning(cloned.warnings.join(" "));
+      setLaunched(name);
 
-      // Prochaine boutique : on garde les couleurs, le reste repart à zéro.
+      // Boutique suivante : la société et le téléphone restent, le reste repart à zéro.
       setUrl("");
+      setModel(null);
+      setModelFor("");
       setBrand("");
       setLogo("");
+      setEmail("");
       setDomain("");
+      setStep(0);
       void runImages(site.id);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Création impossible");
@@ -388,195 +486,403 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
     }
   }
 
-  const spec = WORDMARKS[style];
   const llcFilled = Object.values(llc).filter((value) => value.trim()).length;
+  const prices = model?.products.map((product) => product.price).filter((price) => price > 0) ?? [];
+  const priceText = prices.length ? `de ${money(Math.min(...prices))} à ${money(Math.min(Math.max(...prices), MAX_PRICE))}` : "";
+  const alreadyMade = model ? usedLooks(modelKey(modelFor)).length : 0;
+  const canNext = [Boolean(model && modelFor === url.trim()), Boolean(brand.trim()), Boolean(email.trim() && phone.trim()), true][step];
+  const chosenLook = lookOf(look);
+  const preview = LOOK_PREVIEW[look];
+  const brandText = brand.trim() || "Ta marque";
 
   return (
-    <div className="space-y-3 rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
-      <div className="flex flex-wrap items-baseline gap-2">
-        <h3 className="text-[13px] font-semibold">Nouvelle boutique express</h3>
-        <span className="text-[11px] text-slate-500">
-          Marché US · achat unique · prix du modèle (max ${MAX_PRICE}) · politiques, footer LLC et contact remplis · photos produit fidèles à la source · brouillon jusqu&apos;à la publication
-        </span>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_110px]">
-        <Field label="1 · Site modèle">
-          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://site-exemple.com" className={field} autoFocus />
-        </Field>
-        <Field label="2 · Nouveau nom">
-          <input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Nom de la marque" className={field} />
-        </Field>
-        <Field label="Produits max">
-          <select value={maxProducts} onChange={(e) => setMaxProducts(Number(e.target.value))} className={field}>
-            <option value={0}>Tous</option>
-            {[6, 8, 12, 20].map((count) => (
-              <option key={count} value={count}>{count}</option>
-            ))}
-          </select>
-        </Field>
-      </div>
-
-      {/* Logo : le sien, ou un logo écrit à la couleur de la marque. */}
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="3 · Logo">
-          <div className="flex items-center gap-1.5">
-            {(Object.keys(WORDMARKS) as WordmarkStyle[]).map((key) => {
-              const item = WORDMARKS[key];
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setStyle(key);
-                    setLogo("");
-                  }}
-                  title={`Logo écrit · ${item.label}`}
-                  className={cn(
-                    "flex h-10 max-w-[170px] items-center overflow-hidden rounded-lg bg-white px-2.5 ring-1",
-                    !logo && style === key ? "ring-2 ring-emerald-500" : "ring-slate-900/10 dark:ring-white/10"
-                  )}
-                >
-                  <span
-                    className="truncate text-[15px] leading-none"
-                    style={{ fontFamily: item.family, fontWeight: item.weight, letterSpacing: `${item.spacing}em`, color: primary }}
-                  >
-                    {(item.upper ? (brand || "Brand").toUpperCase() : (brand || "brand").toLowerCase()) + (item.dot ? "." : "")}
-                  </span>
-                </button>
-              );
-            })}
-            <label
+    <div className="space-y-3">
+      <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.08] dark:bg-slate-900/70 dark:ring-white/10">
+        {/* Les étapes, en haut, cliquables pour revenir en arrière. */}
+        <div className="grid grid-cols-4 border-b border-slate-100 dark:border-white/10">
+          {STEPS.map((title, index) => (
+            <button
+              key={title}
+              type="button"
+              onClick={() => index <= step && setStep(index)}
               className={cn(
-                "flex h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-slate-50 px-2.5 text-[11px] font-semibold ring-1 dark:bg-slate-800",
-                logo ? "ring-2 ring-emerald-500" : "ring-slate-900/10 dark:ring-white/10"
+                "flex flex-col items-center gap-1 px-1 py-3 text-center sm:flex-row sm:justify-center sm:gap-2",
+                index === step ? "bg-sky-50 dark:bg-sky-500/10" : "",
+                index > step && "cursor-default opacity-50"
               )}
-              title="Ton propre logo (PNG ou JPG)"
             >
-              {logo ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={logo} alt="" className="h-6 w-auto max-w-[90px] object-contain" />
-              ) : (
-                <ImagePlus className="h-3.5 w-3.5" />
-              )}
-              {logo ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : "Mon logo"}
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = () => setLogo(String(reader.result || ""));
-                  reader.readAsDataURL(file);
-                }}
-              />
-            </label>
-          </div>
-        </Field>
-        <Field label="Couleurs">
-          <div className="flex h-10 items-center gap-1.5">
-            <input type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} title="Couleur principale" className="h-9 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
-            <input type="color" value={secondary} onChange={(e) => setSecondary(e.target.value)} title="Couleur de fond douce" className="h-9 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
-          </div>
-        </Field>
-        {!logo ? (
-          <span className="pb-3 text-[11px] text-slate-400">
-            Logo écrit « {spec.label} » à la couleur principale — ou charge le tien.
-          </span>
-        ) : null}
-      </div>
-
-      {/* La LLC : on dépose les documents, les champs se remplissent. */}
-      <div className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/50">
-        <div className="mb-2 flex flex-wrap items-center gap-2">
-          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">4 · Documents LLC</span>
-          <button
-            type="button"
-            onClick={() => docInput.current?.click()}
-            disabled={llcBusy}
-            className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
-          >
-            {llcBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-            {llcBusy ? "Lecture…" : "Déposer les docs de la LLC"}
-          </button>
-          <input ref={docInput} type="file" multiple accept=".pdf,.txt,application/pdf,text/plain,image/*" className="hidden" onChange={(event) => void readLlc(event.target.files)} />
-          <span className="text-[11px] text-slate-400">
-            {llcNote || "Articles, EIN, statuts : raison sociale, État et adresse se remplissent seuls (PDF, même scanné, photo ou capture)."}
-          </span>
-          {llcFilled ? (
-            <button type="button" onClick={() => { setLlc(EMPTY_LLC); setLlcNote(""); }} className="ml-auto inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-rose-600">
-              <X className="h-3 w-3" />
-              Vider
+              <span
+                className={cn(
+                  "flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-bold",
+                  index < step ? "bg-green-600 text-white" : index === step ? "bg-sky-600 text-white" : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"
+                )}
+              >
+                {index < step ? <Check className="h-4 w-4" /> : index + 1}
+              </span>
+              <span className="text-[11.5px] font-semibold leading-tight sm:text-[13px]">{title}</span>
             </button>
-          ) : null}
+          ))}
         </div>
-        <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          <Field label="Raison sociale" className="sm:col-span-2">
-            <input value={llc.legalName} onChange={(e) => setLlc({ ...llc, legalName: e.target.value })} placeholder="BRAND HOLDINGS LLC" className={field} />
-          </Field>
-          <Field label="État de la LLC">
-            <input value={llc.stateOfIncorporation} onChange={(e) => setLlc({ ...llc, stateOfIncorporation: e.target.value })} placeholder="Wyoming" className={field} />
-          </Field>
-          <Field label="Adresse" className="sm:col-span-3 lg:col-span-3">
-            <input value={llc.addressLine} onChange={(e) => setLlc({ ...llc, addressLine: e.target.value })} placeholder="30 N Gould St Ste R" className={field} />
-          </Field>
-          <Field label="Ville">
-            <input value={llc.city} onChange={(e) => setLlc({ ...llc, city: e.target.value })} placeholder="Sheridan" className={field} />
-          </Field>
-          <Field label="État (adresse)">
-            <input value={llc.region} onChange={(e) => setLlc({ ...llc, region: e.target.value })} placeholder="WY" className={field} />
-          </Field>
-          <Field label="Code postal">
-            <input value={llc.postalCode} onChange={(e) => setLlc({ ...llc, postalCode: e.target.value })} placeholder="82801" className={field} />
-          </Field>
+
+        <div className="p-4 sm:p-6">
+          {launched && step === 0 && !url && (
+            <div className="mb-4 rounded-xl bg-green-50 p-3 text-[14px] text-green-900 ring-1 ring-green-200 dark:bg-green-500/10 dark:text-green-200 dark:ring-green-500/30">
+              🎉 <b>{launched}</b> est lancée ! Les images se font toutes seules (≈ 3 min, garde l&apos;onglet ouvert). Tu peux déjà faire la boutique suivante.
+            </div>
+          )}
+
+          {step === 0 && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-[20px] font-bold">Colle le lien du site à copier</h3>
+                <p className="text-[13.5px] text-slate-500">On reprend ses produits et ses prix. Le design et les photos seront nouveaux.</p>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  value={url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    setReadError("");
+                  }}
+                  onKeyDown={(e) => e.key === "Enter" && void readModel()}
+                  placeholder="https://site-exemple.com"
+                  className={big}
+                  autoFocus
+                />
+                <button
+                  type="button"
+                  onClick={() => void readModel()}
+                  disabled={reading}
+                  className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-sky-600 px-6 text-[15px] font-bold text-white disabled:opacity-60"
+                >
+                  {reading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Search className="h-5 w-5" />}
+                  {reading ? "Lecture…" : "Lire le site"}
+                </button>
+              </div>
+              {readError && <p className="rounded-xl bg-rose-50 p-3 text-[14px] text-rose-800 dark:bg-rose-500/10 dark:text-rose-200">😕 {readError}</p>}
+              {model && modelFor === url.trim() && (
+                <div className="space-y-3 rounded-xl bg-green-50 p-3 ring-1 ring-green-200 dark:bg-green-500/10 dark:ring-green-500/30">
+                  <p className="text-[15px] font-bold text-green-900 dark:text-green-200">
+                    ✓ {model.products.length} produits trouvés{priceText ? ` · prix ${priceText}` : ""} (on garde les mêmes prix)
+                  </p>
+                  {alreadyMade > 0 && (
+                    <p className="text-[13px] text-green-900 dark:text-green-200">
+                      Tu as déjà fait {alreadyMade} boutique{alreadyMade > 1 ? "s" : ""} avec ce site : on te met un autre design automatiquement.
+                    </p>
+                  )}
+                  <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                    {model.products.slice(0, 12).map((product) => (
+                      <div key={product.handle} className="overflow-hidden rounded-lg bg-white ring-1 ring-slate-900/5 dark:bg-slate-900">
+                        {product.imageUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={product.imageUrl} alt="" className="aspect-square w-full bg-slate-100 object-cover dark:bg-slate-800" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = "hidden"; }} />
+                        ) : (
+                          <div className="aspect-square w-full bg-slate-100 dark:bg-slate-800" />
+                        )}
+                        <p className="truncate px-1.5 pt-1 text-[10.5px] text-slate-600 dark:text-slate-300">{product.name}</p>
+                        <p className="px-1.5 pb-1 text-[11px] font-bold">{money(Math.min(product.price, MAX_PRICE))}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <label className="flex flex-wrap items-center gap-2 text-[14px] font-semibold">
+                    Combien de produits ?
+                    <select value={maxProducts} onChange={(e) => setMaxProducts(Number(e.target.value))} className="h-10 rounded-lg bg-white px-3 text-[14px] ring-1 ring-slate-900/15 dark:bg-slate-900">
+                      <option value={0}>Tous ({model.products.length})</option>
+                      {[6, 8, 12, 20].filter((count) => count < model.products.length).map((count) => (
+                        <option key={count} value={count}>
+                          {count}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
+
+          {step === 1 && (
+            <div className="space-y-5">
+              <div>
+                <h3 className="text-[20px] font-bold">Ta marque</h3>
+                <p className="text-[13.5px] text-slate-500">Le nom, le style et les couleurs. Pas d&apos;idée ? Appuie sur « Surprends-moi ».</p>
+              </div>
+              <label className="block">
+                <span className="mb-1 block text-[14px] font-semibold">Nom de la boutique</span>
+                <input value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Ex. : Cat & Nest" className={big} autoFocus />
+              </label>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[14px] font-semibold">Le style du site</span>
+                  <button type="button" onClick={() => surprise()} className="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-[13px] font-bold text-white">
+                    <Shuffle className="h-4 w-4" /> Surprends-moi
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {LOOKS.map((item) => {
+                    const font = LOOK_PREVIEW[item.id];
+                    const on = item.id === look;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setLook(item.id)}
+                        className={cn("overflow-hidden text-left ring-1 transition", on ? "ring-[3px] ring-sky-500" : "ring-slate-900/10 hover:ring-slate-900/30 dark:ring-white/10")}
+                        style={{ borderRadius: Math.min(parseInt(item.card) || 0, 16) + 4, background: secondary }}
+                      >
+                        <div className="p-3">
+                          <p className="truncate text-[19px] leading-tight" style={{ fontFamily: font.family, fontWeight: font.weight, textTransform: font.upper ? "uppercase" : undefined, color: "#1a1a1a" }}>
+                            {brandText}
+                          </p>
+                          <span className="mt-2 inline-block px-3 py-1 text-[11px] font-bold text-white" style={{ background: primary, borderRadius: item.btn === "999px" ? 999 : parseInt(item.btn) || 0 }}>
+                            Shop now
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 bg-white/80 px-3 py-1.5 dark:bg-slate-900/80">
+                          <span className="text-[13px] font-bold">{item.label}</span>
+                          <span className="truncate text-[11px] text-slate-500">{item.hint}</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <span className="mb-2 block text-[14px] font-semibold">Les couleurs</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {PALETTES.map((palette) => {
+                    const on = palette.primary === primary && palette.secondary === secondary;
+                    return (
+                      <button
+                        key={palette.name}
+                        type="button"
+                        title={palette.name}
+                        onClick={() => {
+                          setPrimary(palette.primary);
+                          setSecondary(palette.secondary);
+                        }}
+                        className={cn("flex h-10 w-10 overflow-hidden rounded-full ring-1", on ? "ring-[3px] ring-sky-500" : "ring-slate-900/15")}
+                      >
+                        <span className="h-full w-1/2" style={{ background: palette.primary }} />
+                        <span className="h-full w-1/2" style={{ background: palette.secondary }} />
+                      </button>
+                    );
+                  })}
+                  <label className="flex items-center gap-1.5 text-[12px] text-slate-500" title="Choisir à la main">
+                    <input type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
+                    <input type="color" value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
+                    À la main
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <span className="mb-2 block text-[14px] font-semibold">Le logo</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(Object.keys(WORDMARKS) as WordmarkStyle[]).map((key) => {
+                    const item = WORDMARKS[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => {
+                          setStyle(key);
+                          setLogo("");
+                        }}
+                        className={cn("flex h-12 max-w-[200px] items-center overflow-hidden rounded-xl bg-white px-3 ring-1", !logo && style === key ? "ring-[3px] ring-sky-500" : "ring-slate-900/10 dark:ring-white/10")}
+                      >
+                        <span className="truncate text-[17px] leading-none" style={{ fontFamily: item.family, fontWeight: item.weight, letterSpacing: `${item.spacing}em`, color: primary }}>
+                          {(item.upper ? brandText.toUpperCase() : brandText.toLowerCase()) + (item.dot ? "." : "")}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  <label className={cn("flex h-12 cursor-pointer items-center gap-1.5 rounded-xl bg-slate-50 px-3 text-[13px] font-semibold ring-1 dark:bg-slate-800", logo ? "ring-[3px] ring-sky-500" : "ring-slate-900/10 dark:ring-white/10")}>
+                    {logo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={logo} alt="" className="h-7 w-auto max-w-[100px] object-contain" />
+                    ) : (
+                      <ImagePlus className="h-4 w-4" />
+                    )}
+                    {logo ? "Mon logo ✓" : "J'ai mon logo"}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => setLogo(String(reader.result || ""));
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-[20px] font-bold">Ta société</h3>
+                <p className="text-[13.5px] text-slate-500">Dépose les papiers de la LLC : tout se remplit tout seul. Vérifie juste que c&apos;est bon.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => docInput.current?.click()}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setDragging(true);
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setDragging(false);
+                  void readLlc([...event.dataTransfer.files]);
+                }}
+                disabled={llcBusy}
+                className={cn(
+                  "flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-7 text-center",
+                  dragging ? "border-sky-500 bg-sky-50 dark:bg-sky-500/10" : "border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-800/50"
+                )}
+              >
+                {llcBusy ? <Loader2 className="h-8 w-8 animate-spin text-sky-600" /> : <Upload className="h-8 w-8 text-sky-600" />}
+                <span className="text-[16px] font-bold">{llcBusy ? "Lecture des papiers…" : "Dépose ici les papiers de la LLC"}</span>
+                <span className="text-[12.5px] text-slate-500">PDF, photo ou capture d&apos;écran · ou clique pour choisir</span>
+              </button>
+              <input ref={docInput} type="file" multiple accept=".pdf,.txt,application/pdf,text/plain,image/*" className="hidden" onChange={(event) => void readLlc(event.target.files)} />
+              {llcNote && <p className="rounded-xl bg-slate-50 p-3 text-[13px] dark:bg-slate-800/60">{llcNote}</p>}
+
+              <div className="grid gap-2 sm:grid-cols-6">
+                <Field label="Nom de la société" className="sm:col-span-4">
+                  <input value={llc.legalName} onChange={(e) => setLlc({ ...llc, legalName: e.target.value })} placeholder="BRAND HOLDINGS LLC" className={field} />
+                </Field>
+                <Field label="État de la LLC" className="sm:col-span-2">
+                  <input value={llc.stateOfIncorporation} onChange={(e) => setLlc({ ...llc, stateOfIncorporation: e.target.value })} placeholder="Wyoming" className={field} />
+                </Field>
+                <Field label="Adresse" className="sm:col-span-3">
+                  <input value={llc.addressLine} onChange={(e) => setLlc({ ...llc, addressLine: e.target.value })} placeholder="30 N Gould St Ste R" className={field} />
+                </Field>
+                <Field label="Ville">
+                  <input value={llc.city} onChange={(e) => setLlc({ ...llc, city: e.target.value })} placeholder="Sheridan" className={field} />
+                </Field>
+                <Field label="État">
+                  <input value={llc.region} onChange={(e) => setLlc({ ...llc, region: e.target.value })} placeholder="WY" className={field} />
+                </Field>
+                <Field label="Code postal">
+                  <input value={llc.postalCode} onChange={(e) => setLlc({ ...llc, postalCode: e.target.value })} placeholder="82801" className={field} />
+                </Field>
+              </div>
+              {llcFilled ? (
+                <button type="button" onClick={() => { setLlc(EMPTY_LLC); setLlcNote(""); }} className="inline-flex items-center gap-1 text-[12px] text-slate-400 hover:text-rose-600">
+                  <X className="h-3 w-3" /> Vider la société
+                </button>
+              ) : null}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-[14px] font-semibold">Email de la boutique *</span>
+                  <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder={`support@${(brand.trim() || "marque").toLowerCase().replace(/[^a-z0-9]+/g, "")}.com`} className={big} type="email" />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[14px] font-semibold">Téléphone *</span>
+                  <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 (307) 555-0123" className={big} />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className="mb-1 block text-[14px] font-semibold">Nom de domaine <span className="font-normal text-slate-400">(pas obligatoire)</span></span>
+                  <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="marque.com" className={big} />
+                </label>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-[20px] font-bold">Tout est prêt</h3>
+                <p className="text-[13.5px] text-slate-500">Vérifie, puis appuie sur le gros bouton vert.</p>
+              </div>
+              <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-900/10 dark:divide-white/5 dark:ring-white/10">
+                {(
+                  [
+                    ["Site copié", `${modelKey(modelFor)} · ${maxProducts || model?.products.length || 0} produits${priceText ? ` · ${priceText}` : ""}`, 0],
+                    ["Marque", brand.trim(), 1],
+                    ["Style", `${chosenLook?.label ?? ""} — ${chosenLook?.hint ?? ""}`, 1],
+                    ["Société", llc.legalName || "— (pas de société)", 2],
+                    ["Contact", `${email} · ${phone}`, 2],
+                  ] as Array<[string, string, number]>
+                ).map(([label, value, target]) => (
+                  <div key={label} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0">
+                      <p className="text-[12px] text-slate-500">{label}</p>
+                      <p className="truncate text-[15px] font-semibold" style={label === "Marque" ? { fontFamily: preview.family, fontWeight: preview.weight, color: primary } : undefined}>
+                        {value}
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => setStep(target)} className="shrink-0 text-[13px] font-semibold text-sky-700 dark:text-sky-300">
+                      Modifier
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => void create()}
+                disabled={Boolean(creating)}
+                className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-green-600 text-[17px] font-bold text-white shadow-sm hover:bg-green-700 disabled:opacity-70"
+              >
+                {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Rocket className="h-5 w-5" />}
+                {creating ? creating : "Créer la boutique"}
+              </button>
+              <p className="text-center text-[12.5px] text-slate-500">≈ 1 min pour la boutique, puis ≈ 3 min pour les photos. Elle reste en brouillon jusqu&apos;à ce que tu la publies.</p>
+            </div>
+          )}
+
+          {step < 3 && (
+            <div className="mt-6 flex items-center justify-between gap-2">
+              {step > 0 ? (
+                <button type="button" onClick={() => setStep(step - 1)} className="inline-flex h-12 items-center gap-1.5 rounded-xl bg-slate-100 px-5 text-[15px] font-semibold dark:bg-slate-800">
+                  <ArrowLeft className="h-4 w-4" /> Retour
+                </button>
+              ) : (
+                <span />
+              )}
+              <button
+                type="button"
+                onClick={() => canNext && setStep(step + 1)}
+                disabled={!canNext}
+                className="inline-flex h-12 items-center gap-1.5 rounded-xl bg-sky-600 px-6 text-[15px] font-bold text-white disabled:opacity-40"
+              >
+                Suivant <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          {!canNext && step < 3 && (
+            <p className="mt-2 text-right text-[12.5px] text-slate-500">
+              {step === 0 ? "Lis d'abord le site (bouton bleu)." : step === 1 ? "Donne un nom à la boutique." : "Email et téléphone sont obligatoires."}
+            </p>
+          )}
         </div>
-      </div>
-
-      <div className="grid gap-2 sm:grid-cols-3">
-        <Field label="5 · Email pro">
-          <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="support@marque.com" className={field} type="email" />
-        </Field>
-        <Field label="Téléphone">
-          <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 (307) 555-0123" className={field} />
-        </Field>
-        <Field label="Domaine (plus tard, optionnel)">
-          <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="marque.com" className={field} />
-        </Field>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="button"
-          onClick={() => void create()}
-          disabled={Boolean(creating)}
-          className="inline-flex h-10 items-center gap-2 rounded-xl bg-emerald-600 px-5 text-[13px] font-semibold text-white shadow-sm hover:bg-emerald-700 disabled:opacity-60"
-        >
-          {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Rocket className="h-4 w-4" />}
-          {creating ? creating : "Créer la boutique"}
-        </button>
-        <span className="text-[11px] text-slate-400">
-          ≈ 1 min pour la boutique, puis ≈ 3 min d&apos;images en tâche de fond : tu peux lancer la suivante, garde juste l&apos;onglet ouvert.
-        </span>
       </div>
 
       {runs.length ? (
-        <div className="space-y-1.5">
+        <div className="space-y-2">
           {runs.map((run) => (
-            <div key={run.siteId} className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-[12px] dark:bg-slate-800/60">
-              {run.finished ? <Check className="h-4 w-4 text-emerald-600" /> : <Loader2 className="h-4 w-4 animate-spin text-slate-400" />}
-              <span className="font-semibold">{run.brand}</span>
+            <div key={run.siteId} className="flex flex-wrap items-center gap-2 rounded-xl bg-white px-4 py-3 text-[14px] ring-1 ring-slate-900/[0.08] dark:bg-slate-900/70">
+              {run.finished ? <Check className="h-5 w-5 text-green-600" /> : <Loader2 className="h-5 w-5 animate-spin text-sky-600" />}
+              <span className="font-bold">{run.brand}</span>
               <span className="text-slate-500">{run.step}</span>
-              {run.packs ? <span className="text-[11px] text-slate-400">packagings {run.packs.done}/{run.packs.total}</span> : null}
-              {run.media ? <span className="text-[11px] text-slate-400">visuels {run.media.done}/{run.media.total}</span> : null}
-              <span className="text-[11px] text-slate-400">about {run.about === "running" ? "…" : run.about === "done" ? "✓" : "✗"}</span>
-              <div className="ml-auto flex gap-1.5">
-                <button type="button" onClick={() => void onOpen(run.siteId)} className="rounded-md bg-white px-2 py-1 text-[11px] font-semibold ring-1 ring-slate-900/10 dark:bg-slate-900">
-                  Ouvrir l&apos;éditeur
+              {run.packs ? <span className="text-[12px] text-slate-400">photos {run.packs.done}/{run.packs.total}</span> : null}
+              {run.media ? <span className="text-[12px] text-slate-400">ambiance {run.media.done}/{run.media.total}</span> : null}
+              <div className="ml-auto flex gap-2">
+                <button type="button" onClick={() => void onOpen(run.siteId)} className="rounded-lg bg-sky-600 px-3 py-1.5 text-[13px] font-semibold text-white">
+                  Modifier dans l&apos;aperçu
                 </button>
-                <a href={`/s/${run.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-1 text-[11px] font-semibold ring-1 ring-slate-900/10 dark:bg-slate-900">
-                  <ExternalLink className="h-3 w-3" />
+                <a href={`/s/${run.slug}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-3 py-1.5 text-[13px] font-semibold dark:bg-slate-800">
+                  <ExternalLink className="h-3.5 w-3.5" />
                   Voir
                 </a>
               </div>

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createKieTask, getKieTask, uploadBase64 } from "@/lib/studio/kie";
 import { getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
 import { sitePalette, type EcomProduct, type EcomSite } from "@/lib/ecom-sites/types";
+import { lookOf } from "@/lib/ecom-sites/looks";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -66,7 +67,7 @@ function productPrompt(product: EcomProduct, site: EcomSite, referenceCount: num
       ? `Show exactly what the customer receives, and nothing else: ${included.join("; ")}.`
       : "Show only the product as it appears in the reference, without any additional item.",
     NO_INVENTION,
-    `Plain seamless background in a soft tone close to ${theme.sand}, the product centred and fully in frame.`,
+    lookOf(site.look)?.photo.replace("the brand colour", `the brand colour ${theme.accent}`) ?? `Plain seamless background in a soft tone close to ${theme.sand}, the product centred and fully in frame.`,
     PHOTO_REALISM,
   ].join(" ");
 }

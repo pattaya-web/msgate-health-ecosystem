@@ -17,6 +17,7 @@ import { fullAddress, money, sitePalette, type EcomPage, type EcomProduct, type 
 import { alignClass, assuranceItems, pillarsOf, sectionStyle, sectionsOf, spaceClass } from "@/lib/ecom-sites/sections";
 import type { EcomSection } from "@/lib/ecom-sites/types";
 import { cn } from "@/lib/utils";
+import { lookCss, lookOf } from "@/lib/ecom-sites/looks";
 
 /* ------------------------------------------------------------------ *
  * Coquille : barre promo, header, footer.
@@ -49,6 +50,7 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
     <div className="shopfront min-h-screen bg-white text-[15px] antialiased" style={vars}>
       {/* Les mots du gabarit corrigés depuis l'aperçu, appliqués à la page rendue. */}
       <ApplyTextEdits edits={site.textEdits} />
+      {lookOf(site.look) ? <style>{lookCss(site.look)}</style> : null}
       <style>{`
         .shopfront { color: var(--ink); font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; }
         /*

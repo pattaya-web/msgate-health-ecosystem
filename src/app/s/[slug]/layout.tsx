@@ -1,11 +1,20 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import { Anton, Bodoni_Moda, DM_Sans, Inter, Jost, Nunito, Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import { getEcomSiteBySlug } from "@/lib/ecom-sites/store";
 import { SESSION_COOKIE, getAuthSecret, verifySession } from "@/lib/auth/session";
 import { previewCookieName, verifyPreviewToken } from "@/lib/ecom-sites/preview-link";
 
-const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], display: "swap" });
+const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], display: "swap", variable: "--f-jakarta" });
+// Les polices des styles de boutique (lib/ecom-sites/looks.ts) : chargées seulement si le style les utilise.
+const playfair = Playfair_Display({ subsets: ["latin"], display: "swap", variable: "--f-playfair", preload: false });
+const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--f-inter", preload: false });
+const nunito = Nunito({ subsets: ["latin"], display: "swap", variable: "--f-nunito", preload: false });
+const anton = Anton({ subsets: ["latin"], display: "swap", weight: "400", variable: "--f-anton", preload: false });
+const dmsans = DM_Sans({ subsets: ["latin"], display: "swap", variable: "--f-dmsans", preload: false });
+const bodoni = Bodoni_Moda({ subsets: ["latin"], display: "swap", variable: "--f-bodoni", preload: false });
+const jost = Jost({ subsets: ["latin"], display: "swap", variable: "--f-jost", preload: false });
+const fonts = [jakarta.className, jakarta.variable, playfair.variable, inter.variable, nunito.variable, anton.variable, dmsans.variable, bodoni.variable, jost.variable].join(" ");
 
 type Props = { children: React.ReactNode; params: Promise<{ slug: string }> };
 
@@ -45,5 +54,5 @@ export default async function EcomSiteLayout({ children, params }: Props) {
       );
     }
   }
-  return <div className={jakarta.className}>{children}</div>;
+  return <div className={fonts}>{children}</div>;
 }

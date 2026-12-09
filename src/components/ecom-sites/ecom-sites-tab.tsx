@@ -21,6 +21,7 @@ import { ImagePromptDialog, type ImageTarget } from "@/components/ecom-sites/ima
 import { LivePreview } from "@/components/ecom-sites/live-preview";
 import { MessagesInbox } from "@/components/ecom-sites/messages-inbox";
 import { ExpressBuilder, llcDoc } from "@/components/ecom-sites/express-builder";
+import { LOOKS, lookOf } from "@/lib/ecom-sites/looks";
 import { ClaimsPanel, OperationsPanel, ProductFactsPanel, PublishPanel, ReviewBadge } from "@/components/ecom-sites/review-panels";
 import { assuranceItems, BLOCK_LABELS, newSectionId, sectionsOf } from "@/lib/ecom-sites/sections";
 import { blankPage, navItems } from "@/lib/ecom-sites/pages";
@@ -1942,6 +1943,14 @@ export function EcomSitesTab() {
               </Labelled>
               <Labelled text="Tagline">
                 <input value={draft.tagline} onChange={(e) => patchDraft({ tagline: e.target.value })} className={field} />
+              </Labelled>
+              <Labelled text="Style du site">
+                <select value={draft.look ?? ""} onChange={(e) => { const look = lookOf(e.target.value); patchDraft(look ? { look: look.id, themeId: look.theme } : { look: undefined }); }} className={field}>
+                  <option value="">Original</option>
+                  {LOOKS.map((look) => (
+                    <option key={look.id} value={look.id}>{look.label} — {look.hint}</option>
+                  ))}
+                </select>
               </Labelled>
               <Labelled text="Thème de base">
                 <select value={draft.themeId} onChange={(e) => patchDraft({ themeId: e.target.value as EcomThemeId })} className={field}>

@@ -332,6 +332,8 @@ export type EcomSite = {
   /** Tâches d'images en cours, pour retrouver une génération au rechargement. */
   mediaTaskIds?: string[];
   themeId: EcomThemeId;
+  /** Style de la boutique (polices, boutons, cartes, ambiance des photos) : voir looks.ts. Vide = rendu d'origine. */
+  look?: string;
   /** Deux couleurs de marque ; vide = on garde celles du thème. */
   brandColors: BrandColors | null;
 

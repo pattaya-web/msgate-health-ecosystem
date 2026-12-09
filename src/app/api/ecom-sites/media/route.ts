@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createKieTask, getKieTask } from "@/lib/studio/kie";
 import { getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
 import { sitePalette, type EcomProduct, type EcomSite } from "@/lib/ecom-sites/types";
+import { lookOf } from "@/lib/ecom-sites/looks";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -127,7 +128,8 @@ function absoluteUrl(url: string) {
 }
 
 function slotsFor(site: EcomSite): Slot[] {
-  const palette = `Colour world: ${sitePalette(site.themeId, site.brandColors).accent} accents, calm and coherent across every image.`;
+  const mood = lookOf(site.look)?.mood;
+  const palette = `Colour world: ${sitePalette(site.themeId, site.brandColors).accent} accents, calm and coherent across every image.${mood ? ` Mood: ${mood}` : ""}`;
   const brief = brandBrief(site);
   const anchor = brief ? `What the shop sells: ${brief}` : "";
   const products = site.products.filter(showable);
