@@ -1,5 +1,6 @@
 import { htmlToBlocks } from "@/lib/ecom-sites/pages";
 import type { PageBlock } from "@/lib/ecom-sites/types";
+import { getEcomSiteByDomain, getEcomSiteBySlug } from "@/lib/ecom-sites/store";
 /**
  * Lecture d'un site modèle.
  *
@@ -517,9 +518,66 @@ async function readScraped(domain: string): Promise<ReferenceRead> {
   };
 }
 
+/* ------------------------------------------------------------------ *
+ * Une de nos boutiques (faite par le générateur, servie par ce serveur)
+ * ------------------------------------------------------------------ */
+
+/**
+ * Nos boutiques n'ont ni /products.json ni liens /products/ : leurs pages
+ * sont sous /s/<slug>/product/<handle>. Plutôt que de gratter le HTML, on lit
+ * directement la fiche du site dans nos données — le catalogue exact, avec
+ * ses prix et ses photos.
+ */
+async function readOwnStore(input: string, domain: string): Promise<ReferenceRead | null> {
+  const slugInUrl = /\/s\/([a-z0-9-]+)/i.exec(input)?.[1]?.toLowerCase();
+  let site = (slugInUrl ? await getEcomSiteBySlug(slugInUrl) : null) || (await getEcomSiteByDomain(domain));
+  if (!site) {
+    // Domaine pas encore relié dans nos données : la page d'accueil donne le slug.
+    try {
+      const slug = /\/s\/([a-z0-9-]+)\//.exec(await getText(`https://${domain}/`))?.[1];
+      if (slug) site = await getEcomSiteBySlug(slug);
+    } catch {
+      return null;
+    }
+  }
+  if (!site || !site.products.length) return null;
+  const base = `https://${domain}`;
+  const abs = (url?: string) => (url ? (url.startsWith("/") ? `${base}${url}` : url) : undefined);
+  const products: ReferenceProduct[] = site.products.slice(0, MAX_PRODUCTS).map((product) => {
+    const text = [product.description, ...(product.bullets ?? []), product.usage, product.ingredients].filter(Boolean).join("\n");
+    const image = abs(product.imageUrl || product.sourceImageUrl);
+    return {
+      handle: product.handle,
+      name: product.name,
+      vendor: site.brandName,
+      dosage: product.dosage || product.subtitle || "",
+      price: product.price,
+      description: product.description.slice(0, 700),
+      descriptionBlocks: product.descriptionBlocks?.length ? product.descriptionBlocks : undefined,
+      raw: text.slice(0, 2000),
+      imageUrl: image,
+      imageRatio: product.sourceImageRatio ?? 0,
+      url: `${base}/s/${site.slug}/product/${product.handle}`,
+      sku: product.sku ?? "",
+      imageUrls: [image, ...(product.sourceImageUrls ?? []).map(abs)].filter((url): url is string => Boolean(url)).slice(0, 8),
+    };
+  });
+  return {
+    domain,
+    source: "scrape",
+    products,
+    warnings: [],
+    imageRatio: site.imageRatio || dominantRatio(products),
+    layout: site.layout ?? [],
+    headings: [],
+  };
+}
+
 export async function readReferenceSite(input: string): Promise<ReferenceRead> {
   const domain = normalizeDomain(input);
   if (!domain) throw new Error("Domaine invalide");
+  const own = await readOwnStore(input, domain);
+  if (own) return own;
   const shopify = await readShopify(domain);
   if (shopify) return shopify;
   const woo = await readWooCommerce(domain);
