@@ -117,7 +117,14 @@ export type CloserCall = {
  */
 export type CloserMailbox = { address: string; password: string };
 /** Réglages des messages automatiques aux prospects (mail, SMS, pseudo Telegram de la closeuse). */
-export type CloserAuto = { email: boolean; sms: boolean; telegramMention: string; since: string };
+export type CloserAuto = {
+  email: boolean;
+  sms: boolean;
+  telegramMention: string;
+  since: string;
+  /** Compte Twilio collé par l'admin dans le CRM (le jeton reste sur le disque du serveur, jamais renvoyé à l'écran). */
+  twilio?: { sid: string; token: string; from: string };
+};
 export type CloserAutoLog = { at: string; callId: string; name: string; kind: string; email: string; sms: string };
 export type CloserStore = { closers: Closer[]; calls: CloserCall[]; leads: CloserLead[]; mail?: CloserMailbox; auto?: CloserAuto; autoLog?: CloserAutoLog[] };
 

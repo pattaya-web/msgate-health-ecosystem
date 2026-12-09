@@ -16,6 +16,7 @@ type View = {
   settings: { email: boolean; sms: boolean; telegramMention: string; since: string };
   mailbox: string;
   smsReady: boolean;
+  twilio: { sid: string; from: string; tokenSet: boolean };
   upcoming: Array<{ at: string; name: string; kind: Kind; label: string }>;
   log: Array<{ at: string; name: string; kind: string; email: string; sms: string }>;
   results?: Array<{ kind: Kind; email: string; sms: string }>;
@@ -36,9 +37,9 @@ const field = "h-9 w-full rounded-lg bg-slate-50 px-3 text-[13px] outline-none r
 const TIMELINE: Array<[string, string, string]> = [
   ["Réservation", "Prospect : mail + SMS de confirmation", "s'il a réservé tout seul sur ibostate.com"],
   ["3 h avant", "Prospect : mail + SMS de rappel", ""],
-  ["2 h avant", "Kelly : rappel Telegram tagué", "avec « confirmé » ou non"],
+  ["2 h avant", "Kelly : rappel Telegram avec le nom du lead", "confirmé ou non"],
   ["1 h avant", "Prospect : mail + SMS avec le lien Meet", ""],
-  ["30 min avant", "Kelly : « tu as un call dans 30 minutes »", ""],
+  ["30 min avant", "Kelly : « tu as un call dans 30 minutes avec X »", ""],
   ["Après le call", "Prospect : merci (Show up) ou nouveau créneau (No show)", "dès que Kelly a marqué Show up / No show"],
 ];
 
@@ -57,9 +58,9 @@ function okText(value: string) {
 export function AutoMessagesCard({ tz }: { tz: string }) {
   const [view, setView] = useState<View | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [mention, setMention] = useState<string | null>(null);
   const [testEmail, setTestEmail] = useState("");
   const [testPhone, setTestPhone] = useState("");
+  const [twilio, setTwilio] = useState<{ sid: string; token: string; from: string } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -99,7 +100,6 @@ export function AutoMessagesCard({ tz }: { tz: string }) {
   }
 
   const s = view.settings;
-  const mentionValue = mention ?? (s.telegramMention ? `@${s.telegramMention}` : "");
 
   return (
     <div className={cn(card, "space-y-4")}>
@@ -149,19 +149,48 @@ export function AutoMessagesCard({ tz }: { tz: string }) {
         </button>
       </div>
 
-      <div>
-        <p className="mb-1 text-[12.5px] font-semibold">Pseudo Telegram de Kelly (tagué dans les rappels du groupe Call Booked)</p>
-        <div className="flex gap-2">
-          <input value={mentionValue} onChange={(e) => setMention(e.target.value)} placeholder="@pseudo" className={field} />
-          <button
-            type="button"
-            disabled={mention === null || busy === "mention"}
-            onClick={() => void post({ action: "save", telegramMention: mention ?? "" }, "mention").then((ok) => ok && (setMention(null), toast.success("Pseudo enregistré")))}
-            className="shrink-0 rounded-lg bg-slate-900 px-3 text-[12px] font-semibold text-white disabled:opacity-40 dark:bg-white dark:text-slate-900"
-          >
-            Enregistrer
-          </button>
+      {/* Le compte Twilio : collé ici une fois, le jeton reste sur le serveur. */}
+      <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+        <p className="mb-2 text-[12.5px] font-semibold">
+          Compte Twilio (pour les SMS){view.smsReady ? <span className="ml-1 text-green-700">✓ branché</span> : null}
+        </p>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <input
+            value={twilio?.sid ?? view.twilio.sid}
+            onChange={(e) => setTwilio({ sid: e.target.value, token: twilio?.token ?? "", from: twilio?.from ?? view.twilio.from })}
+            placeholder="Account SID (AC…)"
+            className={field}
+          />
+          <input
+            value={twilio?.token ?? ""}
+            onChange={(e) => setTwilio({ sid: twilio?.sid ?? view.twilio.sid, token: e.target.value, from: twilio?.from ?? view.twilio.from })}
+            placeholder={view.twilio.tokenSet ? "Auth Token (déjà enregistré)" : "Auth Token"}
+            type="password"
+            autoComplete="off"
+            className={field}
+          />
+          <input
+            value={twilio?.from ?? view.twilio.from}
+            onChange={(e) => setTwilio({ sid: twilio?.sid ?? view.twilio.sid, token: twilio?.token ?? "", from: e.target.value })}
+            placeholder="Numéro Twilio (+1…)"
+            className={field}
+          />
         </div>
+        <button
+          type="button"
+          disabled={!twilio || busy === "twilio"}
+          onClick={() =>
+            void post({ action: "save", twilioSid: twilio?.sid, twilioToken: twilio?.token, twilioFrom: twilio?.from }, "twilio").then((ok) => {
+              if (ok) {
+                setTwilio(null);
+                toast.success("Compte Twilio enregistré");
+              }
+            })
+          }
+          className="mt-2 rounded-lg bg-slate-900 px-3 py-2 text-[12px] font-semibold text-white disabled:opacity-40 dark:bg-white dark:text-slate-900"
+        >
+          Enregistrer Twilio
+        </button>
       </div>
 
       <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">

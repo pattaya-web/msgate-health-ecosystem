@@ -29,10 +29,13 @@ async function view() {
     }
   }
   upcoming.sort((a, b) => a.at.localeCompare(b.at));
+  const { twilio, ...visible } = settings;
   return {
-    settings,
+    // Le jeton Twilio ne quitte jamais le serveur : l'écran sait seulement qu'il est posé.
+    settings: visible,
+    twilio: { sid: twilio?.sid ?? "", from: twilio?.from ?? "", tokenSet: Boolean(twilio?.token) },
     mailbox: store.mail?.address && store.mail.password ? store.mail.address : "",
-    smsReady: smsReady(),
+    smsReady: smsReady(settings),
     upcoming: upcoming.slice(0, 30),
     log: store.autoLog ?? [],
   };
@@ -53,6 +56,9 @@ type Body = {
   email?: boolean;
   sms?: boolean;
   telegramMention?: string;
+  twilioSid?: string;
+  twilioToken?: string;
+  twilioFrom?: string;
   testEmail?: string;
   testPhone?: string;
   kind?: AutoKind | "all";
@@ -73,6 +79,14 @@ export async function POST(request: Request) {
         telegramMention: mention,
         since: current.since || new Date().toISOString(),
       };
+      // Twilio : SID et numéro remplacés s'ils sont donnés ; jeton vide = on garde l'ancien.
+      if (typeof body.twilioSid === "string" || typeof body.twilioFrom === "string" || body.twilioToken) {
+        const sid = String(body.twilioSid ?? current.twilio?.sid ?? "").trim().slice(0, 64);
+        const from = String(body.twilioFrom ?? current.twilio?.from ?? "").trim().slice(0, 30);
+        const token = String(body.twilioToken ?? "").trim().slice(0, 128) || current.twilio?.token || "";
+        if (sid || from || token) store.auto.twilio = { sid, token, from };
+        else delete store.auto.twilio;
+      } else if (current.twilio) store.auto.twilio = current.twilio;
     });
     return NextResponse.json(await view());
   }

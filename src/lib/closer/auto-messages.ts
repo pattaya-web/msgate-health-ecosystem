@@ -32,6 +32,7 @@ export const AUTO_LABEL: Record<AutoKind, string> = {
 export type AutoSettings = {
   email: boolean;
   sms: boolean;
+  twilio?: { sid: string; token: string; from: string };
   /** Pseudo Telegram de la closeuse, tagué dans les rappels du groupe « Call Booked ». */
   telegramMention: string;
   /** Les calls réservés avant cette date ne reçoivent pas de confirmation (pas de rafale au lancement). */
@@ -50,13 +51,27 @@ export function autoSettings(store: CloserStore): AutoSettings {
     sms: store.auto?.sms ?? true,
     telegramMention: store.auto?.telegramMention ?? "",
     since: store.auto?.since ?? "",
+    twilio: store.auto?.twilio,
   };
 }
 
 /* ---------- Canaux ---------- */
 
-export function smsReady() {
-  return Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && (process.env.TWILIO_FROM || process.env.TWILIO_MESSAGING_SERVICE_SID));
+/** Le compte Twilio : celui collé dans le CRM, sinon les variables d'environnement. */
+function twilioOf(settings?: Pick<AutoSettings, "twilio">) {
+  const saved = settings?.twilio;
+  if (saved?.sid && saved.token && saved.from) return { sid: saved.sid, token: saved.token, from: saved.from, service: "" };
+  return {
+    sid: process.env.TWILIO_ACCOUNT_SID || "",
+    token: process.env.TWILIO_AUTH_TOKEN || "",
+    from: process.env.TWILIO_FROM || "",
+    service: process.env.TWILIO_MESSAGING_SERVICE_SID || "",
+  };
+}
+
+export function smsReady(settings?: Pick<AutoSettings, "twilio">) {
+  const t = twilioOf(settings);
+  return Boolean(t.sid && t.token && (t.from || t.service));
 }
 
 /** Numéro au format international : un numéro américain à 10 chiffres prend +1. */
@@ -69,19 +84,20 @@ export function e164(phone: string) {
   return digits.length >= 8 ? `+${digits}` : "";
 }
 
-async function sendSms(to: string, text: string): Promise<string> {
-  if (!smsReady()) return "SMS non réglé";
+async function sendSms(settings: AutoSettings, to: string, text: string): Promise<string> {
+  if (!smsReady(settings)) return "SMS non réglé";
   const number = e164(to);
   if (!number) return "numéro illisible";
-  const sid = process.env.TWILIO_ACCOUNT_SID!;
+  const t = twilioOf(settings);
+  const sid = t.sid;
   const form = new URLSearchParams({ To: number, Body: text });
-  if (process.env.TWILIO_MESSAGING_SERVICE_SID) form.set("MessagingServiceSid", process.env.TWILIO_MESSAGING_SERVICE_SID);
-  else form.set("From", process.env.TWILIO_FROM!);
+  if (t.from) form.set("From", e164(t.from) || t.from);
+  else form.set("MessagingServiceSid", t.service);
   try {
     const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
       method: "POST",
       headers: {
-        Authorization: `Basic ${Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString("base64")}`,
+        Authorization: `Basic ${Buffer.from(`${sid}:${t.token}`).toString("base64")}`,
         "Content-Type": "application/x-www-form-urlencoded",
       },
       body: form,
@@ -291,7 +307,7 @@ function linkOf(store: CloserStore, call: CloserCall) {
 async function deliver(store: CloserStore, settings: AutoSettings, kind: AutoKind, target: { email: string; phone: string }, call: MessageCall) {
   const message = messageFor(kind, call);
   const email = !settings.email ? "coupé" : target.email ? await sendEmail(store, target.email, message.subject, message.email) : "pas d'adresse";
-  const sms = !settings.sms ? "coupé" : target.phone ? await sendSms(target.phone, message.sms) : "pas de numéro";
+  const sms = !settings.sms ? "coupé" : target.phone ? await sendSms(settings, target.phone, message.sms) : "pas de numéro";
   return { email, sms };
 }
 
