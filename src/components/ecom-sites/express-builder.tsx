@@ -563,11 +563,11 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
               {model && modelFor === url.trim() && (
                 <div className="space-y-3 rounded-xl bg-green-50 p-3 ring-1 ring-green-200 dark:bg-green-500/10 dark:ring-green-500/30">
                   <p className="text-[15px] font-bold text-green-900 dark:text-green-200">
-                    ✓ {model.products.length} produits trouvés{priceText ? ` · prix ${priceText}` : ""} (on garde les mêmes prix)
+                    {`✓ ${model.products.length} produits trouvés${priceText ? ` · prix ${priceText}` : ""} (on garde les mêmes prix)`}
                   </p>
                   {alreadyMade > 0 && (
                     <p className="text-[13px] text-green-900 dark:text-green-200">
-                      Tu as déjà fait {alreadyMade} boutique{alreadyMade > 1 ? "s" : ""} avec ce site : on te met un autre design automatiquement.
+                      {`Tu as déjà fait ${alreadyMade} boutique${alreadyMade > 1 ? "s" : ""} avec ce site : on te met un autre design automatiquement.`}
                     </p>
                   )}
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
@@ -587,7 +587,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
                   <label className="flex flex-wrap items-center gap-2 text-[14px] font-semibold">
                     Combien de produits ?
                     <select value={maxProducts} onChange={(e) => setMaxProducts(Number(e.target.value))} className="h-10 rounded-lg bg-white px-3 text-[14px] ring-1 ring-slate-900/15 dark:bg-slate-900">
-                      <option value={0}>Tous ({model.products.length})</option>
+                      <option value={0}>{`Tous (${model.products.length})`}</option>
                       {[6, 8, 12, 20].filter((count) => count < model.products.length).map((count) => (
                         <option key={count} value={count}>
                           {count}
@@ -875,8 +875,8 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
               {run.finished ? <Check className="h-5 w-5 text-green-600" /> : <Loader2 className="h-5 w-5 animate-spin text-sky-600" />}
               <span className="font-bold">{run.brand}</span>
               <span className="text-slate-500">{run.step}</span>
-              {run.packs ? <span className="text-[12px] text-slate-400">photos {run.packs.done}/{run.packs.total}</span> : null}
-              {run.media ? <span className="text-[12px] text-slate-400">ambiance {run.media.done}/{run.media.total}</span> : null}
+              {run.packs ? <span className="text-[12px] text-slate-400">{`photos ${run.packs.done}/${run.packs.total}`}</span> : null}
+              {run.media ? <span className="text-[12px] text-slate-400">{`ambiance ${run.media.done}/${run.media.total}`}</span> : null}
               <div className="ml-auto flex gap-2">
                 <button type="button" onClick={() => void onOpen(run.siteId)} className="rounded-lg bg-sky-600 px-3 py-1.5 text-[13px] font-semibold text-white">
                   Modifier dans l&apos;aperçu
