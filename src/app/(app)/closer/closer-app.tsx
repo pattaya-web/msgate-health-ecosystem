@@ -13,6 +13,7 @@ import { usStates, zoneLabel } from "@/lib/closer/leads";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AdminMailForm, CloserMailCard } from "./mail-card";
+import { AutoMessagesCard } from "./auto-messages-card";
 import { BookingLinkButton } from "./booking-link";
 import { AddCallModal, BookForm, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, leadsToHandle } from "./lead-tasks";
 import { CallChecklist, NextStepCard, type Candidate } from "./workflow-ui";
@@ -444,6 +445,7 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
       <TasksCard toCall={toCall} toConfirm={toConfirm.length} todayCalls={todayCount} onLeads={() => router.push("/closer/leads")} onConfirm={() => setConfirmOpen(true)} />
 
       {isAdmin && <AdminPanel data={data} onAct={act} />}
+      {isAdmin && <AutoMessagesCard tz={tz} />}
         </>
       )}
 

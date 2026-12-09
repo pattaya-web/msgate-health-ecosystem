@@ -250,6 +250,8 @@ export async function POST(request: Request) {
             call.confirmedAt = null;
             call.attendanceAt = null;
             call.meetLinkSentAt = null;
+            // Nouvelle heure : les messages automatiques repartent (confirmation de la nouvelle heure comprise).
+            call.autoSent = {};
             if (call.status !== "booked") call.status = "booked";
             remindId = call.id;
           }

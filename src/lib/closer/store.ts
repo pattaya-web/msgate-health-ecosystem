@@ -104,6 +104,8 @@ export type CloserCall = {
   /** Lien Meet envoyé (30 min avant). */
   meetLinkSentAt?: string | null;
   source: "ibostate" | "manual";
+  /** Messages automatiques déjà envoyés au prospect (confirm, r180, r60, after, missed → date) : lib/closer/auto-messages.ts. */
+  autoSent?: Partial<Record<"confirm" | "r180" | "r60" | "after" | "missed", string>>;
   createdAt: string;
   updatedAt: string;
 };
@@ -114,7 +116,10 @@ export type CloserCall = {
  * serveur seulement (le dépôt est public).
  */
 export type CloserMailbox = { address: string; password: string };
-export type CloserStore = { closers: Closer[]; calls: CloserCall[]; leads: CloserLead[]; mail?: CloserMailbox };
+/** Réglages des messages automatiques aux prospects (mail, SMS, pseudo Telegram de la closeuse). */
+export type CloserAuto = { email: boolean; sms: boolean; telegramMention: string; since: string };
+export type CloserAutoLog = { at: string; callId: string; name: string; kind: string; email: string; sms: string };
+export type CloserStore = { closers: Closer[]; calls: CloserCall[]; leads: CloserLead[]; mail?: CloserMailbox; auto?: CloserAuto; autoLog?: CloserAutoLog[] };
 
 const FILE = path.join(STORAGE_ROOT, ".msgate-cache", "closers.json");
 const EMPTY: CloserStore = { closers: [], calls: [], leads: [] };
@@ -125,6 +130,8 @@ function normalize(raw: Partial<CloserStore> | null): CloserStore {
     calls: Array.isArray(raw?.calls) ? raw!.calls : [],
     leads: Array.isArray(raw?.leads) ? raw!.leads : [],
     ...(raw?.mail && typeof raw.mail.address === "string" ? { mail: { address: raw.mail.address, password: typeof raw.mail.password === "string" ? raw.mail.password : "" } } : {}),
+    ...(raw?.auto && typeof raw.auto === "object" ? { auto: raw.auto } : {}),
+    ...(Array.isArray(raw?.autoLog) ? { autoLog: raw!.autoLog } : {}),
   };
 }
 

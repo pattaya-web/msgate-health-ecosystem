@@ -9,5 +9,8 @@ export async function register() {
     installMetaUsageLog();
     const { startBackupScheduler } = await import("@/lib/backup");
     startBackupScheduler();
+    // Mails et SMS automatiques aux prospects d'IBOState (confirmation, rappels, après le call).
+    const { startAutoMessages } = await import("@/lib/closer/auto-messages");
+    startAutoMessages();
   }
 }

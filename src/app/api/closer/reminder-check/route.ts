@@ -24,5 +24,12 @@ export async function POST(request: Request) {
       Math.abs(Date.parse(item.startAt) - start) < 2 * 60_000 &&
       (phone.length >= 7 ? phoneKey(item.phone) === phone : Boolean(name) && item.name.trim().toLowerCase() === name)
   );
-  return NextResponse.json({ send: Boolean(call) });
+  // Avec le rappel : qui taguer (pseudo Telegram de la closeuse, réglé dans le CRM) et où en est le prospect.
+  const mention = store.auto?.telegramMention?.trim().replace(/^@?/, "@") ?? "";
+  return NextResponse.json({
+    send: Boolean(call),
+    mention: mention.length > 1 ? mention : "",
+    confirmed: Boolean(call?.attendanceAt),
+    leadReminded: Boolean(call?.autoSent?.r180 || call?.autoSent?.confirm),
+  });
 }
