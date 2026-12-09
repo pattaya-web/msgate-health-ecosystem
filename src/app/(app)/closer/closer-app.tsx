@@ -16,7 +16,6 @@ import { AdminMailForm, CloserMailCard } from "./mail-card";
 import { BookingLinkButton } from "./booking-link";
 import { AddCallModal, BookForm, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, leadsToHandle } from "./lead-tasks";
 import { CallChecklist, NextStepCard, type Candidate } from "./workflow-ui";
-import { confirmationText } from "@/lib/closer/workflow";
 
 /** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
 export type CloserTab = "agenda" | "leads" | "mail" | "scripts" | "contrat" | "ressources";
@@ -155,15 +154,9 @@ function needsConfirm(call: CallView, now: number) {
   return call.status === "booked" && !call.confirmedAt && Date.parse(call.startAt) > now;
 }
 
-/** Le message de confirmation, en anglais, à l'heure du prospect, avec le lien du call. */
-function confirmText(call: CallView) {
-  return confirmationText(call.name);
-}
-
 function confirmLinks(call: CallView) {
   const phone = digits(call.phone);
-  const text = encodeURIComponent(confirmText(call));
-  return phone ? { whatsapp: `https://wa.me/${phone}?text=${text}`, sms: `sms:+${phone}?&body=${text}` } : null;
+  return phone ? { whatsapp: `https://wa.me/${phone}`, sms: `sms:+${phone}` } : null;
 }
 
 async function post(body: Record<string, unknown>) {
@@ -985,7 +978,7 @@ function ConfirmModal({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="mb-4 text-[13px] text-slate-500">Un clic ouvre WhatsApp (ou tes SMS) avec le message déjà écrit : l&apos;heure chez le prospect et le lien du call. Tu n&apos;as plus qu&apos;à envoyer.</p>
+        <p className="mb-4 text-[13px] text-slate-500">Un clic ouvre WhatsApp (ou tes SMS) avec le prospect.</p>
         <div className="space-y-3">
           {calls.map((call) => (
             <div key={call.id} className="rounded-xl p-3 ring-1 ring-slate-900/[0.08] dark:ring-white/10">

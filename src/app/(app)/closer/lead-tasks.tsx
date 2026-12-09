@@ -10,7 +10,6 @@ import { CALL_GOAL, CLOSING_SCRIPT, CONTRACT_FILE, RELAUNCH_SCRIPT, SETTING_SCRI
 import { cn } from "@/lib/utils";
 import { BookingLinkInline } from "./booking-link";
 import {
-  AllMessages,
   CallChecklist,
   CopyMeetLink,
   NextStepCard,
@@ -20,10 +19,7 @@ import {
   ago,
   candidateAction,
   candidateStatus,
-  copyText,
   markSent,
-  messageText,
-  whatsappUrl,
   type Candidate,
 } from "./workflow-ui";
 
@@ -230,7 +226,7 @@ export function LeadsCard({
           <span className="text-[13px] font-semibold text-slate-500">{left} à traiter</span>
         )}
       </div>
-      <p className="mb-3 text-[13px] text-slate-500">Chaque lead a une seule prochaine action (le bouton de couleur). Le bouton vert ouvre WhatsApp avec le bon message déjà écrit : c&apos;est toi qui l&apos;envoies.</p>
+      <p className="mb-3 text-[13px] text-slate-500">Chaque lead a une seule prochaine action (le bouton de couleur). Le bouton vert ouvre WhatsApp.</p>
       {list.length === 0 ? (
         <p className="py-6 text-center text-[14px] text-slate-500">{filter ? "Aucun lead ici." : "Aucun lead pour l'instant. Les nouveaux arrivent ici tout seuls."}</p>
       ) : (
@@ -265,7 +261,6 @@ function LeadRow({ lead, now, tz, onOpen, onAct, owner }: { lead: LeadView; now:
   const candidate = leadCandidate(lead);
   const status = candidateStatus(candidate);
   const action = candidateAction(candidate, now);
-  const text = action.message ? messageText(action.message, candidate) : "";
   const hour = hourIn(now, lead.tz);
   const late = hour < 9 || hour >= 21;
   const meeting = lead.meeting;
@@ -298,31 +293,18 @@ function LeadRow({ lead, now, tz, onOpen, onAct, owner }: { lead: LeadView; now:
         </p>
         <span className={cn("mt-1.5 inline-block rounded-lg px-2.5 py-1 text-[12.5px] font-bold", action.tone)}>{action.label}</span>
       </button>
-      {action.message && (
-        <div className="flex shrink-0 flex-col gap-1.5">
-          {lead.phone && (
-            <a
-              href={whatsappUrl(lead.phone, text)}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => void markSent(action.message!, candidate, onAct)}
-              className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#25D366] text-white"
-              aria-label={`${action.label} : ouvrir WhatsApp avec le message pour ${lead.name}`}
-              title={`${action.label} : ouvrir WhatsApp avec le message`}
-            >
-              <MessageCircle className="h-5 w-5" />
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={() => copyText(text, "Message")}
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800"
-            aria-label={`Copier le message pour ${lead.name}`}
-            title="Copier le message"
-          >
-            <Copy className="h-4 w-4" />
-          </button>
-        </div>
+      {lead.phone && (
+        <a
+          href={`https://wa.me/${digits(lead.phone)}`}
+          target="_blank"
+          rel="noreferrer"
+          onClick={() => action.message && void markSent(action.message, candidate, onAct)}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white"
+          aria-label={`Ouvrir WhatsApp avec ${lead.name}`}
+          title="Ouvrir WhatsApp"
+        >
+          <MessageCircle className="h-5 w-5" />
+        </a>
       )}
     </div>
   );
@@ -471,15 +453,6 @@ export function LeadSheet({ lead, now, tz, isAdmin, onClose, onAct }: { lead: Le
             Enregistrer la note
           </button>
         )}
-
-        <AllMessages candidate={candidate} onAct={onAct} />
-
-        <details className="mb-4 rounded-xl ring-1 ring-slate-900/10 dark:ring-white/10">
-          <summary className="cursor-pointer list-none px-3 py-2.5 text-[14px] font-bold">Script d&apos;appel</summary>
-          <div className="px-3 pb-3">
-            <ScriptView script={RELAUNCH_SCRIPT} name={lead.name} />
-          </div>
-        </details>
 
         <p className={step}>Son formulaire</p>
         <LeadFacts lead={lead} />

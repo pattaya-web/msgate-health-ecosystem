@@ -132,7 +132,6 @@ export function ago(iso: string | null | undefined, now: number) {
 
 export function NextStepCard({ candidate, now, isAdmin, onAct, onBook }: { candidate: Candidate; now: number; isAdmin?: boolean; onAct: Act; onBook?: () => void }) {
   const action = candidateAction(candidate, now);
-  const text = action.message ? messageText(action.message, candidate) : "";
   const phone = digits(candidate.phone);
   const meeting = candidate.meeting;
   const lead = candidate.leadId;
@@ -147,27 +146,16 @@ export function NextStepCard({ candidate, now, isAdmin, onAct, onBook }: { candi
       </div>
       <div className="space-y-2 bg-white p-3 dark:bg-slate-900">
         {action.message && (
-          <>
-            <p className="whitespace-pre-line rounded-lg bg-slate-50 p-3 text-[13px] leading-relaxed dark:bg-slate-800/60">{text}</p>
-            <div className="grid grid-cols-2 gap-2">
-              {phone ? (
-                <a href={whatsappUrl(phone, text)} target="_blank" rel="noreferrer" onClick={() => void markSent(action.message!, candidate, onAct)} className={cn(big, "bg-[#25D366] text-white")}>
-                  <MessageCircle className="h-5 w-5" /> Ouvrir WhatsApp
-                </a>
-              ) : null}
-              <button
-                type="button"
-                onClick={() => {
-                  copyText(text, "Message");
-                  void markSent(action.message!, candidate, onAct);
-                }}
-                className={cn(big, "bg-slate-900 text-white dark:bg-white dark:text-slate-900", !phone && "col-span-2")}
-              >
-                <Copy className="h-4 w-4" /> Copier le message
-              </button>
-            </div>
-            <p className="text-[11.5px] text-slate-500">Le message s&apos;ouvre dans WhatsApp : c&apos;est toi qui appuies sur Envoyer.</p>
-          </>
+          <div className="grid grid-cols-2 gap-2">
+            {phone ? (
+              <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" onClick={() => void markSent(action.message!, candidate, onAct)} className={cn(big, "bg-[#25D366] text-white")}>
+                <MessageCircle className="h-5 w-5" /> WhatsApp
+              </a>
+            ) : null}
+            <button type="button" onClick={() => void markSent(action.message!, candidate, onAct)} className={cn(big, "bg-slate-900 text-white dark:bg-white dark:text-slate-900", !phone && "col-span-2")}>
+              <Check className="h-5 w-5" /> C&apos;est fait
+            </button>
+          </div>
         )}
 
         {action.key === "book" && onBook && (
