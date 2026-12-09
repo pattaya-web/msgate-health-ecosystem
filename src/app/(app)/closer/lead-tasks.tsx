@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BookOpenText, CalendarPlus, CircleCheck, Copy, FileText, Mail, MessageCircle, Phone, Search, Share2, Target, X } from "lucide-react";
+import { BookOpenText, CalendarPlus, CircleCheck, Copy, FileText, Mail, Phone, Search, Share2, Target, X } from "lucide-react";
 import { toast } from "sonner";
 import type { LeadView } from "@/app/api/closer/route";
 import { creditOf, followUpText, zoneLabel } from "@/lib/closer/leads";
@@ -12,6 +12,9 @@ import { BookingLinkInline } from "./booking-link";
 import {
   CallChecklist,
   CopyMeetLink,
+  PhoneCopy,
+  copyText,
+  usPhone,
   NextStepCard,
   OutcomeButtons,
   StatusPicker,
@@ -19,7 +22,6 @@ import {
   ago,
   candidateAction,
   candidateStatus,
-  markSent,
   type Candidate,
 } from "./workflow-ui";
 
@@ -68,11 +70,9 @@ const city = (tz: string) => zoneLabel(tz);
 const state = (place: string) => place.split(",").pop()?.trim() || place;
 const digits = (phone: string) => phone.replace(/\D/g, "");
 
-/** Le numéro lisible : +1 305 555 0102. */
+/** Le numéro lisible, toujours avec l'indicatif US : +1 (305) 555-0102. */
 function prettyPhone(phone: string) {
-  const d = digits(phone);
-  if (d.length === 11 && d.startsWith("1")) return `+1 ${d.slice(1, 4)} ${d.slice(4, 7)} ${d.slice(7)}`;
-  return d ? `+${d}` : phone;
+  return usPhone(phone).display || phone;
 }
 
 function copy(text: string, what: string) {
@@ -245,7 +245,7 @@ export function LeadsCard({
                 </summary>
                 <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-900/[0.06] dark:divide-white/5 dark:ring-white/[0.06]">
                   {day.items.map((lead) => (
-                    <LeadRow key={lead.id} lead={lead} now={now} tz={tz} onOpen={onOpen} onAct={onAct} owner={showOwner?.(lead)} />
+                    <LeadRow key={lead.id} lead={lead} now={now} tz={tz} onOpen={onOpen} owner={showOwner?.(lead)} />
                   ))}
                 </div>
               </details>
@@ -257,7 +257,7 @@ export function LeadsCard({
   );
 }
 
-function LeadRow({ lead, now, tz, onOpen, onAct, owner }: { lead: LeadView; now: number; tz: string; onOpen: (id: string) => void; onAct: Act; owner?: string }) {
+function LeadRow({ lead, now, tz, onOpen, owner }: { lead: LeadView; now: number; tz: string; onOpen: (id: string) => void; owner?: string }) {
   const candidate = leadCandidate(lead);
   const status = candidateStatus(candidate);
   const action = candidateAction(candidate, now);
@@ -294,17 +294,15 @@ function LeadRow({ lead, now, tz, onOpen, onAct, owner }: { lead: LeadView; now:
         <span className={cn("mt-1.5 inline-block rounded-lg px-2.5 py-1 text-[12.5px] font-bold", action.tone)}>{action.label}</span>
       </button>
       {lead.phone && (
-        <a
-          href={`https://wa.me/${digits(lead.phone)}`}
-          target="_blank"
-          rel="noreferrer"
-          onClick={() => action.message && void markSent(action.message, candidate, onAct)}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#25D366] text-white"
-          aria-label={`Ouvrir WhatsApp avec ${lead.name}`}
-          title="Ouvrir WhatsApp"
+        <button
+          type="button"
+          onClick={() => copyText(usPhone(lead.phone).copy, "Numéro")}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800"
+          aria-label={`Copier le numéro de ${lead.name}`}
+          title="Copier le numéro"
         >
-          <MessageCircle className="h-5 w-5" />
-        </a>
+          <Copy className="h-5 w-5" />
+        </button>
       )}
     </div>
   );
@@ -349,15 +347,7 @@ export function LeadSheet({ lead, now, tz, isAdmin, onClose, onAct }: { lead: Le
         <div className="mb-4 grid grid-cols-2 gap-2">
           {phone ? (
             <>
-              <a href={`tel:+${phone}`} className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 py-3 text-[14px] font-bold text-white">
-                <Phone className="h-5 w-5" /> Appeler
-              </a>
-              <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-1.5 rounded-xl bg-[#25D366] py-3 text-[14px] font-bold text-white">
-                <MessageCircle className="h-5 w-5" /> WhatsApp
-              </a>
-              <button type="button" onClick={() => copy(prettyPhone(lead.phone), "Numéro")} className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 py-3 text-[13px] font-bold dark:bg-slate-800">
-                <Copy className="h-4 w-4" /> {prettyPhone(lead.phone)}
-              </button>
+              <PhoneCopy phone={lead.phone} className="col-span-2 py-3 text-[16px]" />
             </>
           ) : (
             <p className="col-span-2 text-[14px] text-rose-600">Pas de numéro pour ce lead.</p>
@@ -398,6 +388,8 @@ export function LeadSheet({ lead, now, tz, isAdmin, onClose, onAct }: { lead: Le
                   leadTz={lead.tz}
                   myTz={tz}
                   unsure={!lead.tzKnown}
+                  place={lead.place}
+                  initialAt={lead.callAt ?? undefined}
                   submitLabel="Enregistrer la nouvelle heure"
                   onBook={(startAt, prospectTz) =>
                     onAct({ action: "update-call", id: lead.callId, startAt, prospectTz }, "Nouvelle heure enregistrée").then((ok) => {
@@ -415,6 +407,7 @@ export function LeadSheet({ lead, now, tz, isAdmin, onClose, onAct }: { lead: Le
                 leadTz={lead.tz}
                 myTz={tz}
                 unsure={!lead.tzKnown}
+                place={lead.place}
                 onBook={(startAt, prospectTz) =>
                   onAct({ action: "book-lead", id: lead.id, startAt, prospectTz, durationMin: 15 }, "Meeting Booked : ajouté à ton agenda").then((ok) => {
                     if (ok) onClose();
@@ -487,7 +480,11 @@ function LeadFacts({ lead }: { lead: LeadView }) {
           <div key={label} className="flex items-baseline justify-between gap-3 px-3 py-2">
             <dt className="shrink-0 text-slate-500">{label}</dt>
             <dd className={cn("min-w-0 break-words text-right font-semibold", !value && "font-normal text-slate-400")}>
-              {label === "Mail" && value ? (
+              {label === "Téléphone" && value ? (
+                <button type="button" onClick={() => copyText(usPhone(lead.phone).copy, "Numéro")} className="text-right tabular-nums underline decoration-slate-300 underline-offset-2" title="Copier le numéro">
+                  {value}
+                </button>
+              ) : label === "Mail" && value ? (
                 <button type="button" onClick={() => copy(value, "Mail")} className="break-all text-right underline decoration-slate-300 underline-offset-2" title="Copier le mail">
                   {value}
                 </button>
@@ -516,24 +513,51 @@ const ZONES: Array<[string, string]> = [
   ["Europe/Paris", "Paris (France)"],
 ];
 
-/** Les heures à l'américaine (« 4:00 PM »), de 7 AM à 10 PM, toutes les 15 min : plus de confusion 04:00 / 16:00. */
-const TIMES: Array<[string, string]> = Array.from({ length: (22 - 7) * 4 + 1 }, (_, i) => {
-  const h = 7 + Math.floor(i / 4);
-  const min = (i % 4) * 15;
-  const value = `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
-  return [value, `${h % 12 || 12}:${String(min).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`];
-});
+/** Les heures proposées, à l'américaine (« 4 PM ») : de 7 AM à 10 PM chez lui. */
+const HOURS = Array.from({ length: 16 }, (_, i) => 7 + i);
+const MINUTES = [0, 15, 30, 45];
+const hourLabel = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+const WEEK = ["L", "M", "M", "J", "V", "S", "D"];
+
+/** Aujourd'hui chez lui, en « AAAA-MM-JJ ». */
+function todayIn(tz: string) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+/** Un call existant, relu dans le fuseau du lead : jour et heure pour pré-remplir. */
+function partsIn(iso: string | undefined, tz: string) {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date).split(":").map(Number);
+  return { day, hour: h, minute: m - (m % 15) };
+}
+
+/** Le mois affiché : grille du lundi au dimanche, comme le calendrier de l'iPhone. */
+function monthGrid(year: number, month: number) {
+  const first = new Date(Date.UTC(year, month, 1));
+  const offset = (first.getUTCDay() + 6) % 7;
+  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const cells: Array<string | null> = Array.from({ length: offset }, () => null);
+  for (let d = 1; d <= count; d += 1) cells.push(`${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+  while (cells.length % 7) cells.push(null);
+  return cells;
+}
 
 /**
- * Le lead dit « demain 13 h » : la closeuse tape 13 h à SON heure à lui
- * (fuseau de son État, modifiable) ; le CRM convertit et range le call dans
- * son agenda, à son heure à elle.
+ * Le lead dit « jeudi à 1 PM » : la closeuse touche ce jour dans le
+ * calendrier, puis l'heure qu'il a dite, chez lui (fuseau de son État,
+ * détecté tout seul). Le CRM convertit et range le call à son heure à elle.
+ * Pas de « aujourd'hui / demain » : avec les fuseaux, ça embrouille.
  */
 export function BookForm({
   leadTz,
   myTz,
   onBook,
   unsure,
+  place,
+  initialAt,
   submitLabel = "Ajouter le rendez-vous",
 }: {
   leadTz: string;
@@ -541,89 +565,172 @@ export function BookForm({
   onBook: (startAt: string, prospectTz: string) => Promise<boolean>;
   /** Son État n'est pas connu : le fuseau proposé est une supposition. */
   unsure?: boolean;
+  /** Sa ville / son État, tels qu'il les a donnés. */
+  place?: string;
+  /** Le rendez-vous actuel (changer l'heure) : le calendrier s'ouvre dessus. */
+  initialAt?: string;
   submitLabel?: string;
 }) {
   const [zone, setZone] = useState(leadTz);
-  const [day, setDay] = useState("");
-  const [time, setTime] = useState("");
-  const [busy, setBusy] = useState(false);
-  // Les 10 prochains jours, comptés à SON heure à lui (aujourd'hui chez lui d'abord).
-  const [days] = useState(() => {
-    const [y, m, d] = new Intl.DateTimeFormat("en-CA", { timeZone: leadTz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()).split("-").map(Number);
-    return Array.from({ length: 10 }, (_, i) => {
-      const at = Date.UTC(y, m - 1, d + i, 12);
-      const label = i === 0 ? "Aujourd'hui" : i === 1 ? "Demain" : fmt(at, "UTC", { weekday: "short", day: "numeric" });
-      return { id: new Date(at).toISOString().slice(0, 10), label };
-    });
+  const [today] = useState(() => todayIn(leadTz));
+  // Un rendez-vous déjà passé (no-show qu'on replace) : le calendrier s'ouvre sur aujourd'hui, rien de choisi.
+  const [initial] = useState(() => {
+    const parts = partsIn(initialAt, leadTz);
+    return parts && parts.day >= today ? parts : null;
   });
+  const [day, setDay] = useState(initial?.day ?? "");
+  const [hour, setHour] = useState<number | null>(initial?.hour ?? null);
+  const [minute, setMinute] = useState(initial?.minute ?? 0);
+  const [view, setView] = useState(() => {
+    const [y, m] = (initial?.day ?? today).split("-").map(Number);
+    return { y, m: m - 1 };
+  });
+  const [changeZone, setChangeZone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [openedAt] = useState(() => Date.now());
+
+  const time = hour === null ? "" : `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
   const startMs = day && time ? zonedToUtc(`${day}T${time}`, zone) : NaN;
+  const past = Number.isFinite(startMs) && startMs < openedAt - 5 * 60_000;
   const zones = ZONES.some(([id]) => id === zone) ? ZONES : [[zone, city(zone)] as [string, string], ...ZONES];
   const when = (tz: string, locale: string) =>
     new Intl.DateTimeFormat(locale, { timeZone: tz, weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }).format(new Date(startMs));
+  const monthTitle = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(view.y, view.m, 1));
+  const [ty, tm] = today.split("-").map(Number);
+  const canBack = view.y > ty || (view.y === ty && view.m > tm - 1);
+  const move = (step: number) => setView(({ y, m }) => ({ y: m + step < 0 ? y - 1 : m + step > 11 ? y + 1 : y, m: (m + step + 12) % 12 }));
+
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {/* Son fuseau, détecté depuis son État : c'est à SON heure qu'on choisit. */}
+      <div className={cn("rounded-xl px-3 py-2.5 text-[13px]", unsure ? "bg-amber-50 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200" : "bg-slate-50 dark:bg-slate-800/60")}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {unsure ? "⚠️ État inconnu : demande-lui où il vit. " : "📍 "}
+            {place ? <b>{place}</b> : null}
+            {place ? " → " : ""}
+            son heure : <b>{city(zone)}</b>
+          </span>
+          <button type="button" onClick={() => setChangeZone((open) => !open)} className="text-[12px] font-semibold text-sky-700 dark:text-sky-300">
+            {changeZone ? "OK" : "Changer"}
+          </button>
+        </div>
+        {changeZone && (
+          <select value={zone} onChange={(event) => setZone(event.target.value)} className={cn(field, "mt-2")}>
+            {zones.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
       <div>
-        <p className="mb-1 text-[12px] font-semibold text-slate-500">1. Quel jour ? (le jour qu&apos;il t&apos;a dit)</p>
-        <div className="flex flex-wrap gap-1.5">
-          {days.map((item) => (
+        <p className="mb-2 text-[13px] font-semibold text-slate-500">1. Le jour qu&apos;il t&apos;a dit</p>
+        <div className="rounded-2xl bg-white p-3 ring-1 ring-slate-900/10 dark:bg-slate-900 dark:ring-white/10">
+          <div className="mb-2 flex items-center justify-between">
+            <button type="button" onClick={() => move(-1)} disabled={!canBack} className="flex h-9 w-9 items-center justify-center rounded-full text-[20px] text-sky-600 disabled:opacity-25" aria-label="Mois précédent">
+              ‹
+            </button>
+            <span className="text-[16px] font-bold capitalize">{monthTitle}</span>
+            <button type="button" onClick={() => move(1)} className="flex h-9 w-9 items-center justify-center rounded-full text-[20px] text-sky-600" aria-label="Mois suivant">
+              ›
+            </button>
+          </div>
+          <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400">
+            {WEEK.map((letter, index) => (
+              <span key={index} className="py-1">
+                {letter}
+              </span>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-y-1 text-center">
+            {monthGrid(view.y, view.m).map((cell, index) => {
+              if (!cell) return <span key={index} />;
+              const before = cell < today;
+              const on = cell === day;
+              return (
+                <button
+                  key={cell}
+                  type="button"
+                  disabled={before}
+                  onClick={() => setDay(cell)}
+                  className={cn(
+                    "mx-auto flex h-10 w-10 flex-col items-center justify-center rounded-full text-[16px] font-semibold transition",
+                    on ? "bg-sky-600 text-white" : before ? "text-slate-300 dark:text-slate-600" : "hover:bg-slate-100 dark:hover:bg-slate-800"
+                  )}
+                >
+                  {Number(cell.slice(8))}
+                  {cell === today && !on ? <span className="-mt-0.5 h-1 w-1 rounded-full bg-sky-600" /> : null}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <p className="mb-2 text-[13px] font-semibold text-slate-500">2. L&apos;heure qu&apos;il t&apos;a dite, chez lui</p>
+        <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+          {HOURS.map((h) => (
             <button
-              key={item.id}
+              key={h}
               type="button"
-              onClick={() => setDay(item.id)}
+              onClick={() => setHour(h)}
               className={cn(
-                "rounded-xl px-3 py-2 text-[14px] font-semibold capitalize ring-1",
-                day === item.id ? "bg-sky-600 text-white ring-sky-600" : "bg-slate-50 ring-slate-900/10 dark:bg-slate-800 dark:ring-white/10"
+                "rounded-xl py-2.5 text-[14px] font-semibold ring-1",
+                hour === h ? "bg-sky-600 text-white ring-sky-600" : "bg-slate-50 ring-slate-900/10 dark:bg-slate-800 dark:ring-white/10"
               )}
             >
-              {item.label}
+              {hourLabel(h)}
             </button>
           ))}
         </div>
-      </div>
-      <div>
-        <p className="mb-1 text-[12px] font-semibold text-slate-500">2. Quelle heure ? (l&apos;heure qu&apos;il t&apos;a dite, chez lui)</p>
-        <select value={time} onChange={(event) => setTime(event.target.value)} className={cn(field, "font-semibold")}>
-          <option value="">Choisir l&apos;heure…</option>
-          {TIMES.map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div>
-        <p className="mb-1 text-[12px] font-semibold text-slate-500">Son fuseau (rempli tout seul selon sa ville et son État)</p>
-        {unsure && (
-          <p className="mb-1 rounded-lg bg-amber-50 px-2.5 py-1.5 text-[12px] font-semibold text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-            On ne connaît pas son État : demande-lui dans quel État il vit et choisis son fuseau.
-          </p>
+        {hour !== null && (
+          <div className="mt-2 flex items-center gap-1.5">
+            <span className="text-[12.5px] text-slate-500">Minutes :</span>
+            {MINUTES.map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setMinute(m)}
+                className={cn(
+                  "whitespace-nowrap rounded-xl px-3.5 py-2 text-[14px] font-semibold ring-1",
+                  minute === m ? "bg-sky-600 text-white ring-sky-600" : "bg-slate-50 ring-slate-900/10 dark:bg-slate-800 dark:ring-white/10"
+                )}
+              >
+                {`${hour % 12 || 12}:${String(m).padStart(2, "0")}`}
+              </button>
+            ))}
+          </div>
         )}
-        <select value={zone} onChange={(event) => setZone(event.target.value)} className={field}>
-          {zones.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
       </div>
+
       {Number.isFinite(startMs) && (
-        <div className="space-y-1 rounded-xl bg-sky-50 p-3 text-[14px] dark:bg-sky-500/10">
-          <p>
-            Lui : <b>{when(zone, "en-US")}</b> ({city(zone)})
-          </p>
-          <p>
-            Toi : <b>{when(myTz, "fr-FR")}</b> ({city(myTz)})
-          </p>
+        <div className={cn("space-y-1 rounded-xl p-3 text-[14px]", past ? "bg-rose-50 dark:bg-rose-500/10" : "bg-sky-50 dark:bg-sky-500/10")}>
+          {past ? (
+            <p className="font-semibold text-rose-800 dark:text-rose-200">Ce moment est déjà passé chez lui : choisis un autre jour ou une autre heure.</p>
+          ) : (
+            <>
+              <p>
+                Lui : <b>{when(zone, "en-US")}</b> ({city(zone)})
+              </p>
+              <p>
+                Toi : <b>{when(myTz, "fr-FR")}</b> ({city(myTz)})
+              </p>
+            </>
+          )}
         </div>
       )}
       <button
         type="button"
-        disabled={!Number.isFinite(startMs) || busy}
+        disabled={!Number.isFinite(startMs) || past || busy}
         onClick={() => {
           setBusy(true);
           void onBook(new Date(startMs).toISOString(), zone).finally(() => setBusy(false));
         }}
-        className="w-full rounded-xl bg-sky-600 py-3 text-[15px] font-bold text-white disabled:opacity-40"
+        className="w-full rounded-xl bg-sky-600 py-3.5 text-[15px] font-bold text-white disabled:opacity-40"
       >
         {submitLabel}
       </button>
@@ -687,6 +794,8 @@ export function AddCallModal({ leads, myTz, now, onAct, onClose }: { leads: Lead
               key={picked.id}
               leadTz={picked.tz}
               myTz={myTz}
+              unsure={!picked.tzKnown}
+              place={picked.place}
               onBook={(startAt, prospectTz) => onAct({ action: "book-lead", id: picked.id, startAt, prospectTz, durationMin: 15 }, `Rendez-vous de ${picked.name} ajouté`).then(done)}
             />
           </>

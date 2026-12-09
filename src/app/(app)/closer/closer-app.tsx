@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { BellRing, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CircleX, ClipboardList, Copy, ExternalLink, Loader2, MessageCircle, MessageSquare, Phone, Plus, RefreshCw, Trash2, UserRound, Video, X } from "lucide-react";
+import { BellRing, CalendarClock, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleHelp, CircleX, ClipboardList, Copy, ExternalLink, Loader2, Plus, RefreshCw, Trash2, UserRound, Video, X } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth/auth-context";
 import type { CallView, CloserPayload, CloserView } from "@/app/api/closer/route";
@@ -16,7 +16,7 @@ import { AdminMailForm, CloserMailCard } from "./mail-card";
 import { AutoMessagesCard } from "./auto-messages-card";
 import { BookingLinkButton } from "./booking-link";
 import { AddCallModal, BookForm, ContractCard, GoalCard, LeadSheet, LeadsCard, ObjectionsCard, ScriptView, ScriptsSection, TasksCard, leadsToHandle } from "./lead-tasks";
-import { CallChecklist, NextStepCard, type Candidate } from "./workflow-ui";
+import { CallChecklist, NextStepCard, PhoneCopy, copyText, usPhone, type Candidate } from "./workflow-ui";
 
 /** Les pages du closer (une entrée chacune dans le menu) : /closer, /closer/leads, /closer/mail, /closer/scripts, /closer/contrat, /closer/ressources. */
 export type CloserTab = "agenda" | "leads" | "mail" | "scripts" | "contrat" | "ressources";
@@ -155,10 +155,6 @@ function needsConfirm(call: CallView, now: number) {
   return call.status === "booked" && !call.confirmedAt && Date.parse(call.startAt) > now;
 }
 
-function confirmLinks(call: CallView) {
-  const phone = digits(call.phone);
-  return phone ? { whatsapp: `https://wa.me/${phone}`, sms: `sms:+${phone}` } : null;
-}
 
 async function post(body: Record<string, unknown>) {
   const res = await fetch("/api/closer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -670,10 +666,12 @@ function JoinButton({ call, big, compact }: { call: CallView; big?: boolean; com
       </a>
     );
   }
+  // Pas de lien d'appel : on copie le numéro (+1), Kelly l'ouvre elle-même dans WhatsApp Business.
+  if (!digits(call.phone)) return null;
   return (
-    <a href={`tel:+${digits(call.phone)}`} className={cn("inline-flex items-center gap-1.5 rounded-xl bg-sky-600 font-semibold text-white hover:bg-sky-700", size)}>
-      <Phone className="h-4 w-4" /> <span className={text}>Appeler</span>
-    </a>
+    <button type="button" onClick={() => copyText(usPhone(call.phone).copy, "Numéro")} className={cn("inline-flex items-center gap-1.5 rounded-xl bg-sky-600 font-semibold text-white hover:bg-sky-700", size)}>
+      <Copy className="h-4 w-4" /> <span className={text}>Copier le n°</span>
+    </button>
   );
 }
 
@@ -750,16 +748,7 @@ function ProspectSheet({
 
         <div className="mb-4 flex flex-wrap gap-2">
           <JoinButton call={call} big />
-          {phone && (
-            <>
-              <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2.5 text-[13px] font-semibold dark:bg-slate-800">
-                <MessageCircle className="h-4 w-4" /> WhatsApp
-              </a>
-              <a href={`tel:+${phone}`} className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2.5 text-[13px] font-semibold dark:bg-slate-800">
-                <Phone className="h-4 w-4" /> {call.phone}
-              </a>
-            </>
-          )}
+          {phone && call.joinUrl ? <PhoneCopy phone={call.phone} /> : null}
         </div>
 
         {call.status !== "cancelled" && <NextStepCard candidate={candidate} now={now} isAdmin={isAdmin} onAct={onAct} onBook={() => setMoving(true)} />}
@@ -823,6 +812,7 @@ function ProspectSheet({
                 <BookForm
                   leadTz={call.prospectTz}
                   myTz={tz}
+                  initialAt={call.startAt}
                   submitLabel="Enregistrer la nouvelle heure"
                   onBook={(startAt, prospectTz) =>
                     onAct({ action: "update-call", id: call.id, startAt, prospectTz }, "Nouvelle heure enregistrée").then((ok) => {
@@ -940,19 +930,14 @@ function ProspectSheet({
 }
 
 function ConfirmButtons({ call, onAct }: { call: CallView; onAct: (body: Record<string, unknown>, done?: string) => Promise<boolean> }) {
-  const links = confirmLinks(call);
   const mark = () => void onAct({ action: "update-call", id: call.id, confirmed: true }, `Rendez-vous de ${call.name} confirmé`);
-  if (!links) return <p className="text-[12px] text-rose-600">Pas de numéro pour ce prospect.</p>;
+  if (!digits(call.phone)) return <p className="text-[12px] text-rose-600">Pas de numéro pour ce prospect.</p>;
+  // On copie le numéro, Kelly écrit elle-même dans WhatsApp Business, puis « C'est confirmé ».
   return (
     <div className="flex flex-wrap gap-2">
-      <a href={links.whatsapp} target="_blank" rel="noreferrer" onClick={mark} className="inline-flex items-center gap-1.5 rounded-xl bg-[#25D366] px-3 py-2 text-[13px] font-bold text-white">
-        <MessageCircle className="h-4 w-4" /> WhatsApp
-      </a>
-      <a href={links.sms} onClick={mark} className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-[13px] font-bold text-white dark:bg-white dark:text-slate-900">
-        <MessageSquare className="h-4 w-4" /> SMS
-      </a>
-      <button type="button" onClick={mark} className="rounded-xl bg-slate-100 px-3 py-2 text-[12px] font-semibold dark:bg-slate-800">
-        Déjà confirmé
+      <PhoneCopy phone={call.phone} className="py-2 text-[13px]" />
+      <button type="button" onClick={mark} className="rounded-xl bg-green-600 px-3 py-2 text-[13px] font-bold text-white">
+        C&apos;est confirmé
       </button>
     </div>
   );
@@ -980,7 +965,7 @@ function ConfirmModal({
             <X className="h-5 w-5" />
           </button>
         </div>
-        <p className="mb-4 text-[13px] text-slate-500">Un clic ouvre WhatsApp (ou tes SMS) avec le prospect.</p>
+        <p className="mb-4 text-[13px] text-slate-500">Copie le numéro, écris-lui toi-même dans WhatsApp Business, puis appuie sur « C&apos;est confirmé ».</p>
         <div className="space-y-3">
           {calls.map((call) => (
             <div key={call.id} className="rounded-xl p-3 ring-1 ring-slate-900/[0.08] dark:ring-white/10">

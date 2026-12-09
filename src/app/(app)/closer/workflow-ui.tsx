@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarClock, Check, Copy, Link2, MessageCircle, Users } from "lucide-react";
+import { CalendarClock, Check, Copy, Link2, Users } from "lucide-react";
 import { toast } from "sonner";
 import { followUpText } from "@/lib/closer/leads";
 import {
@@ -54,11 +54,72 @@ export type Candidate = {
 
 export const digits = (phone: string) => phone.replace(/\D/g, "");
 
+/**
+ * Copier, y compris dans l'appli iPhone (écran d'accueil) où le presse-papiers
+ * moderne refuse parfois : on retombe sur l'ancienne méthode (zone de texte cachée).
+ */
 export function copyText(text: string, what: string) {
-  navigator.clipboard
-    .writeText(text)
-    .then(() => toast.success(`${what} copié`))
-    .catch(() => toast.error("Copie impossible : sélectionne le texte à la main"));
+  const fallback = () => {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "0";
+    area.style.opacity = "0";
+    area.style.fontSize = "16px";
+    document.body.appendChild(area);
+    area.focus();
+    area.select();
+    area.setSelectionRange(0, text.length);
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    area.remove();
+    if (ok) toast.success(`${what} copié`);
+    else toast.error("Copie impossible : sélectionne le texte à la main");
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => toast.success(`${what} copié`))
+      .catch(fallback);
+  } else fallback();
+}
+
+/**
+ * Le numéro d'un prospect américain, toujours avec l'indicatif +1 (consigne de
+ * Mady, 10/12/2026) : « 615… » donnait « +615… ». display pour lire, copy
+ * pour coller dans WhatsApp Business (à la main : pas de lien WhatsApp, on a
+ * déjà été bannis).
+ */
+export function usPhone(raw: string) {
+  const d = digits(raw);
+  if (!d) return { display: "", copy: "" };
+  const us = d.length === 10 ? d : d.length === 11 && d.startsWith("1") ? d.slice(1) : null;
+  if (us) return { display: `+1 (${us.slice(0, 3)}) ${us.slice(3, 6)}-${us.slice(6)}`, copy: `+1${us}` };
+  return { display: `+${d}`, copy: `+${d}` };
+}
+
+/** Le numéro, en gros bouton : un toucher le copie (jamais d'appel ni de WhatsApp ouvert). */
+export function PhoneCopy({ phone, className, onCopied }: { phone: string; className?: string; onCopied?: () => void }) {
+  const number = usPhone(phone);
+  if (!number.copy) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        copyText(number.copy, "Numéro");
+        onCopied?.();
+      }}
+      className={cn("inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 py-2.5 text-[14px] font-bold tabular-nums dark:bg-slate-800", className)}
+      title="Copier le numéro"
+    >
+      <Copy className="h-4 w-4" /> {number.display}
+    </button>
+  );
 }
 
 export function candidateStatus(candidate: Candidate): PipelineStatus {
@@ -107,9 +168,6 @@ export function markSent(key: MessageKey, candidate: Candidate, onAct: Act) {
   return onAct({ action: "update-lead", id: candidate.leadId, contacted: true, followUpAt: null });
 }
 
-export function whatsappUrl(phone: string, text: string) {
-  return `https://wa.me/${digits(phone)}?text=${encodeURIComponent(text)}`;
-}
 
 export function StatusPill({ status, className }: { status: PipelineStatus; className?: string }) {
   return (
@@ -147,11 +205,7 @@ export function NextStepCard({ candidate, now, isAdmin, onAct, onBook }: { candi
       <div className="space-y-2 bg-white p-3 dark:bg-slate-900">
         {action.message && (
           <div className="grid grid-cols-2 gap-2">
-            {phone ? (
-              <a href={`https://wa.me/${phone}`} target="_blank" rel="noreferrer" onClick={() => void markSent(action.message!, candidate, onAct)} className={cn(big, "bg-[#25D366] text-white")}>
-                <MessageCircle className="h-5 w-5" /> WhatsApp
-              </a>
-            ) : null}
+            {phone ? <PhoneCopy phone={candidate.phone} className={cn(big, "px-2 text-[13px]")} /> : null}
             <button type="button" onClick={() => void markSent(action.message!, candidate, onAct)} className={cn(big, "bg-slate-900 text-white dark:bg-white dark:text-slate-900", !phone && "col-span-2")}>
               <Check className="h-5 w-5" /> C&apos;est fait
             </button>
@@ -366,37 +420,6 @@ export function StatusPicker({ candidate, onAct }: { candidate: Candidate; onAct
 }
 
 /* ---------- Tous les messages (au cas où) ---------- */
-
-export function AllMessages({ candidate, onAct }: { candidate: Candidate; onAct: Act }) {
-  const phone = digits(candidate.phone);
-  const keys: MessageKey[] = candidate.meeting && candidate.meeting.status === "booked" ? ["welcome", "confirm", "meet"] : ["first", "relaunch", "reschedule"];
-  return (
-    <details className="mb-4 rounded-xl ring-1 ring-slate-900/10 dark:ring-white/10">
-      <summary className="cursor-pointer list-none px-3 py-2.5 text-[14px] font-bold">Les autres messages</summary>
-      <div className="space-y-3 px-3 pb-3">
-        {keys.map((key) => {
-          const text = messageText(key, candidate);
-          return (
-            <div key={key}>
-              <p className="mb-1 text-[12.5px] font-bold text-slate-600 dark:text-slate-300">{MESSAGE_TITLE[key]}</p>
-              <p className="mb-1.5 whitespace-pre-line rounded-lg bg-slate-50 p-2.5 text-[12.5px] leading-relaxed dark:bg-slate-800/60">{text}</p>
-              <div className="flex gap-2">
-                {phone && (
-                  <a href={whatsappUrl(phone, text)} target="_blank" rel="noreferrer" onClick={() => void markSent(key, candidate, onAct)} className="inline-flex items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-2 text-[12.5px] font-bold text-white">
-                    <MessageCircle className="h-4 w-4" /> WhatsApp
-                  </a>
-                )}
-                <button type="button" onClick={() => copyText(text, "Message")} className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-3 py-2 text-[12.5px] font-bold dark:bg-slate-800">
-                  <Copy className="h-4 w-4" /> Copier
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </details>
-  );
-}
 
 /** Le bouton « Copier le lien Meet ». */
 export function CopyMeetLink({ meeting }: { meeting: Meeting | null }) {
