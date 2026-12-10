@@ -17,7 +17,7 @@ import {
   type CloserStore,
 } from "@/lib/closer/store";
 import { loadAuthUsers } from "@/lib/auth/session";
-import { scheduleIboReminders } from "@/lib/closer/ibostate-link";
+import { cleanupIboBooking, scheduleIboReminders } from "@/lib/closer/ibostate-link";
 import { importQualifiedLeads, type QualifiedLeadInput } from "@/lib/closer/ingest";
 import { hashPassword } from "@/lib/auth/password";
 import { IBOSTATE_HOST, LEAD_STATUS_LABEL, leadReason, leadTz, placeTz, type LeadCallStatus, type LeadReason } from "@/lib/closer/leads";
@@ -217,6 +217,8 @@ export async function POST(request: Request) {
     const passwordHash = password.length >= 4 ? await hashPassword(password) : "";
     // Call posé ou déplacé : ses rappels Telegram sont demandés à IBOState après l'enregistrement.
     let remindId: string | null = null;
+    // Call supprimé : son message Telegram et son événement d'agenda sont effacés après l'enregistrement.
+    let cleanup: CloserCall | null = null;
     let groupFor: { name: string; phone: string; place: string; closer: string } | null = null;
     const store = await updateClosers((store) => {
       const fail = (message: string): never => {
@@ -360,6 +362,7 @@ export async function POST(request: Request) {
           if (!me || call.closerId !== me.id) fail("Ce call n'est pas dans ton agenda");
         }
         store.calls.splice(index, 1);
+        cleanup = call;
         // Plus aucun RDV pour ce lead : il redevient à appeler.
         const lead = call.leadId ? store.leads.find((item) => item.id === call.leadId) : leadFor(store.leads, call.phone, call.email);
         if (lead && lead.callStatus === "booked" && !store.calls.some((item) => item.status !== "cancelled" && (item.leadId === lead.id || leadFor([lead], item.phone, item.email)))) {
@@ -500,6 +503,7 @@ export async function POST(request: Request) {
     });
     const remind = remindId ? store.calls.find((item) => item.id === remindId) : null;
     if (remind) await scheduleIboReminders(remind);
+    if (cleanup) await cleanupIboBooking(cleanup);
     if (groupFor) await notifyGroupRequest(groupFor);
     return NextResponse.json(payloadFor(request, store, isAdmin ? "admin" : "closer", session.email));
   } catch (error) {

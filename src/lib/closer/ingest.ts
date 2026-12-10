@@ -207,3 +207,22 @@ export async function importQualifiedLeads(items: QualifiedLeadInput[], restart:
     return { added, updated, restarted, qualified, outsideList: store.leads.filter((lead) => lead.eligibility === "qualified" && !kept.has(lead.id)).map((lead) => lead.name || lead.email) };
   });
 }
+
+/** IBOState renvoie, après l'envoi, les messages Telegram et l'événement d'agenda du call (pour les effacer avec lui). */
+export async function ingestBookingRefs(payload: Raw) {
+  const start = new Date(str(payload.start_iso, 40));
+  const digits = phoneDigits(str(payload.phone));
+  if (Number.isNaN(start.getTime()) || digits.length < 7) throw new Error("Références incomplètes");
+  const tg = (Array.isArray(payload.tg) ? payload.tg : [])
+    .map((item) => obj(item))
+    .map((item) => ({ chat: str(item.chat, 40), id: Number(item.id) }))
+    .filter((item) => item.chat && Number.isInteger(item.id) && item.id > 0)
+    .slice(0, 10);
+  const gcal = str(payload.gcal, 200);
+  return updateClosers((store) => {
+    const call = store.calls.find((item) => item.startAt === start.toISOString() && phoneDigits(item.phone) === digits);
+    if (!call) return false;
+    call.ibo = { tg, ...(gcal ? { gcal } : {}) };
+    return true;
+  });
+}

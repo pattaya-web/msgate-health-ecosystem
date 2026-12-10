@@ -87,6 +87,8 @@ export type CloserCall = {
   durationMin: number;
   prospectTz: string;
   joinUrl: string;
+  /** Ce qu'IBOState a posté pour ce call (message du groupe Telegram « Call Booked », événement d'agenda) : effacé avec le call. */
+  ibo?: { tg: Array<{ chat: string; id: number }>; gcal?: string };
   name: string;
   phone: string;
   email: string;

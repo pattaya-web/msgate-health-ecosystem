@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
-import { ingestBooking, ingestLead } from "@/lib/closer/ingest";
+import { ingestBooking, ingestBookingRefs, ingestLead } from "@/lib/closer/ingest";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +27,9 @@ export async function POST(request: Request) {
     if (body.type === "booking") {
       const call = await ingestBooking(body.payload);
       return NextResponse.json({ ok: true, call: call.id, assigned: Boolean(call.closerId) });
+    }
+    if (body.type === "booking-refs") {
+      return NextResponse.json({ ok: true, saved: await ingestBookingRefs(body.payload) });
     }
     if (body.type === "lead") {
       const lead = await ingestLead(body.payload);

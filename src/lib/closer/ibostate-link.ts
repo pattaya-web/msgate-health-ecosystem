@@ -47,3 +47,23 @@ export async function scheduleIboReminders(call: CloserCall): Promise<string> {
     return "erreur";
   }
 }
+
+/** Call supprimé ou annulé dans le CRM : IBOState efface son message du groupe « Call Booked » et l'événement d'agenda. */
+export async function cleanupIboBooking(call: Pick<CloserCall, "ibo">): Promise<string> {
+  const key = process.env.CLOSER_INGEST_KEY?.trim() ?? "";
+  if (key.length < 24) return "pas de clé";
+  if (!call.ibo || (!call.ibo.tg.length && !call.ibo.gcal)) return "rien à effacer";
+  try {
+    const response = await fetch(`${IBOSTATE_URL}/api/booking-cleanup/`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-closer-key": key },
+      body: JSON.stringify(call.ibo),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) console.error("[closer] nettoyage IBOState", response.status, (await response.text().catch(() => "")).slice(0, 200));
+    return response.ok ? "ok" : `http ${response.status}`;
+  } catch (error) {
+    console.error("[closer] nettoyage IBOState", error);
+    return "erreur";
+  }
+}
