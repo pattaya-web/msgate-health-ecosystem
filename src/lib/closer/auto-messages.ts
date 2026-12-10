@@ -19,7 +19,7 @@
  */
 
 import nodemailer from "nodemailer";
-import { callLink, readClosers, updateClosers, type CloserCall, type CloserStore } from "@/lib/closer/store";
+import { callLink, leadFor, readClosers, updateClosers, type CloserCall, type CloserStore } from "@/lib/closer/store";
 
 export type AutoKind = "confirm" | "r180" | "r60" | "start" | "after" | "missed";
 
@@ -420,7 +420,10 @@ export async function runAutoMessages(now = Date.now()) {
         return true;
       });
       if (!marked) continue;
-      const result = await deliver(store, settings, kind, { email: call.email, phone: call.phone }, { ...call, link: linkOf(store, call) });
+      // Pas de mail sur le call (réservé avec nom + téléphone) : celui de sa fiche lead.
+      const lead = (call.leadId && store.leads.find((item) => item.id === call.leadId)) || leadFor(store.leads, call.phone, call.email);
+      const target = { email: call.email || lead?.email || "", phone: call.phone || lead?.phone || "" };
+      const result = await deliver(store, settings, kind, target, { ...call, link: linkOf(store, call) });
       await logSend({ at: new Date().toISOString(), callId: call.id, name: call.name, kind, ...result });
       count += 1;
     }

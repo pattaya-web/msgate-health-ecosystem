@@ -61,7 +61,8 @@ export async function ingestBooking(payload: Raw) {
       joinUrl: /^https:\/\//.test(meet) ? meet : "",
       name: str(payload.name, 120),
       phone: str(payload.phone, 40),
-      email: str(payload.email, 160),
+      // La page de réservation n'a que nom + téléphone : le mail vient de son formulaire (fiche lead).
+      email: str(payload.email, 160) || lead?.email || existing?.email || "",
       notes: str(payload.notes, 600),
       answers,
       leadId: lead?.id ?? existing?.leadId ?? null,
