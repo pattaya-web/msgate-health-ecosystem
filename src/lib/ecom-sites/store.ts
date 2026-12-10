@@ -4,6 +4,8 @@ import { persistJson, readMirror } from "@/lib/storage";
 import { defaultEcomSite, type EcomSite } from "@/lib/ecom-sites/types";
 import { STORAGE_ROOT } from "@/lib/storage-root";
 import { keepImagesIn } from "@/lib/ecom-sites/media-store";
+import { listMessages } from "@/lib/ecom-sites/messages";
+import { listOrders } from "@/lib/ecom-sites/orders";
 
 const CACHE_DIR = path.join(STORAGE_ROOT, ".msgate-cache");
 const CACHE_FILE = path.join(CACHE_DIR, "ecom-sites.json");
@@ -247,6 +249,27 @@ export async function updateEcomSite(id: string, rawPatch: Partial<EcomSite>) {
   const site = store.sites.find((item) => item.id === id);
   if (!site) return null;
   Object.assign(site, patch, { updatedAt: new Date().toISOString(), id: site.id, slug: site.slug });
+  await persist();
+  return site;
+}
+
+/**
+ * Change l'adresse /s/<slug> d'une boutique (ex. récupérer « cat-nest » après
+ * la suppression d'un doublon). Refusé si l'adresse est prise, ou si la
+ * boutique a déjà des commandes ou des messages, rangés sous l'ancien slug.
+ */
+export async function renameEcomSiteSlug(id: string, wanted: string) {
+  const slug = slugify(wanted);
+  if (!slug) throw new Error("Adresse vide");
+  const store = await load();
+  const site = store.sites.find((item) => item.id === id);
+  if (!site) return null;
+  if (site.slug === slug) return site;
+  if (store.sites.some((item) => item.slug === slug)) throw new Error(`L'adresse /s/${slug} est déjà prise`);
+  const [orders, messages] = await Promise.all([listOrders(site.slug), listMessages(site.slug, true)]);
+  if (orders.length || messages.length) throw new Error("Cette boutique a déjà des commandes ou des messages : adresse gardée");
+  site.slug = slug;
+  site.updatedAt = new Date().toISOString();
   await persist();
   return site;
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { checklistScore, evaluateSite } from "@/lib/ecom-sites/checklist";
-import { deleteEcomSite, getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
+import { deleteEcomSite, getEcomSite, renameEcomSiteSlug, updateEcomSite } from "@/lib/ecom-sites/store";
 import type { EcomSite } from "@/lib/ecom-sites/types";
 import { sessionFromRequest } from "@/lib/auth/request";
 
@@ -117,6 +117,20 @@ export async function PATCH(request: Request, { params }: Ctx) {
       { error: error instanceof Error ? error.message : "Mise à jour impossible" },
       { status: 500 }
     );
+  }
+}
+
+/** Changer l'adresse /s/<slug> : { action: "rename-slug", slug }. */
+export async function POST(request: Request, { params }: Ctx) {
+  const { id } = await params;
+  const body = (await request.json().catch(() => null)) as { action?: string; slug?: string } | null;
+  if (body?.action !== "rename-slug") return NextResponse.json({ error: "Action inconnue" }, { status: 400 });
+  try {
+    const site = await renameEcomSiteSlug(id, String(body.slug ?? ""));
+    if (!site) return NextResponse.json({ error: "Site introuvable" }, { status: 404 });
+    return NextResponse.json({ ok: true, slug: site.slug });
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Changement impossible" }, { status: 400 });
   }
 }
 
