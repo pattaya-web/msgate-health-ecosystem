@@ -73,6 +73,8 @@ export type CloserLead = {
   checklist?: Record<string, boolean>;
   /** Quand le closer a demandé à Mady de créer le groupe WhatsApp. */
   groupRequestedAt?: string | null;
+  /** Message auto déjà envoyé au lead (nobook : qualifié sans call réservé 10 min après). */
+  autoSent?: { nobook?: string };
 };
 
 export type CallStatus = "booked" | "done" | "no-show" | "cancelled";

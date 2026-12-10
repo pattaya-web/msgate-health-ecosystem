@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * rappels, un test vers soi-même et le journal des envois.
  */
 
-type Kind = "confirm" | "r120" | "start";
+type Kind = "nobook" | "confirm" | "r120" | "start";
 type View = {
   settings: { email: boolean; sms: boolean; telegramMention: string; since: string };
   mailbox: string;
@@ -23,6 +23,7 @@ type View = {
 };
 
 const KIND_LABEL: Record<string, string> = {
+  nobook: "Qualifié sans call (lien pour réserver)",
   confirm: "Confirmation (Zoom + agenda)",
   r120: "Rappel 2 h (Zoom + agenda)",
   start: "C'est l'heure (Zoom)",
@@ -33,8 +34,9 @@ const card = "rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.06] dark:bg-slat
 const field = "h-9 w-full rounded-lg bg-slate-50 px-3 text-[13px] outline-none ring-1 ring-slate-900/10 focus:bg-white dark:bg-slate-800 dark:ring-white/10";
 
 const TIMELINE: Array<[string, string, string]> = [
+  ["Qualifié sans call", "Prospect : mail + SMS « choisis ton créneau » avec le lien de réservation", "10 min après sa candidature s'il n'a pas réservé, une seule fois (Kelly l'appelle aussi)"],
   ["Call posé", "Prospect : mail + SMS de confirmation, lien Zoom et « Ajouter à l'agenda »", "réservé sur ibostate.com, posé à la main depuis la fiche du lead, ou déplacé"],
-  ["2 h avant", "Prospect : mail + SMS de rappel, lien Zoom et agenda · Kelly : rappel Telegram", "3 mails au prospect en tout, pas un de plus"],
+  ["2 h avant", "Prospect : mail + SMS de rappel, lien Zoom et agenda · Kelly : rappel Telegram", "3 mails par call, pas un de plus"],
   ["30 min avant", "Kelly : « tu as un call dans 30 minutes avec X »", ""],
   ["À l'heure", "Prospect : « je vous attends sur le Zoom » · Kelly : « rejoins le Zoom »", ""],
 ];
@@ -190,7 +192,7 @@ export function AutoMessagesCard({ tz }: { tz: string }) {
       </div>
 
       <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-        <p className="mb-2 text-[12.5px] font-semibold">Tester sur toi (les 3 messages, avec un faux call dans 3 h)</p>
+        <p className="mb-2 text-[12.5px] font-semibold">Tester sur toi (les 4 messages, avec un faux call dans 3 h)</p>
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <input value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="ton mail" type="email" className={field} />
           <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="ton numéro (+1… ou +33…)" className={field} />

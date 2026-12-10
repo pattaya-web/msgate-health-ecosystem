@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { sessionFromRequest } from "@/lib/auth/request";
-import { AUTO_LABEL, autoSettings, dueKind, runAutoMessages, sendAutoTest, smsReady, type AutoKind } from "@/lib/closer/auto-messages";
+import { AUTO_LABEL, NOBOOK_LABEL, autoSettings, dueKind, nobookAt, runAutoMessages, sendAutoTest, smsReady, type AutoKind, type LeadKind } from "@/lib/closer/auto-messages";
 import { readClosers, updateClosers } from "@/lib/closer/store";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,13 @@ async function view() {
   const now = Date.now();
   // Ce qui partira bientôt : les 24 prochaines heures, minute par minute (le pas de
   // 5 min ratait « c'est l'heure », dont la fenêtre ne dure qu'une minute avant le call).
-  const upcoming: Array<{ at: string; name: string; kind: AutoKind; label: string }> = [];
+  const upcoming: Array<{ at: string; name: string; kind: AutoKind | LeadKind; label: string }> = [];
+  // Leads qualifiés qui n'ont pas encore réservé : le lien pour réserver, 10 min après leur candidature.
+  for (const lead of store.leads) {
+    const at = nobookAt(lead, store, settings);
+    if (at === null || now >= Date.parse(lead.receivedAt) + 3 * 3_600_000) continue;
+    upcoming.push({ at: new Date(Math.max(at, now)).toISOString(), name: lead.name || lead.email, kind: "nobook", label: NOBOOK_LABEL });
+  }
   for (const call of store.calls) {
     const start = Date.parse(call.startAt);
     if (call.status !== "booked" || Number.isNaN(start) || start < now || start > now + 24 * 3_600_000) continue;
@@ -62,7 +68,7 @@ type Body = {
   twilioFrom?: string;
   testEmail?: string;
   testPhone?: string;
-  kind?: AutoKind | "all";
+  kind?: AutoKind | LeadKind | "all";
 };
 
 export async function POST(request: Request) {

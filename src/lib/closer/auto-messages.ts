@@ -12,6 +12,11 @@
  * Trois messages au total, pas un de plus (demande de Mady, 10/12/2026) : plus de
  * rappel 3 h, plus de rappel 1 h, plus de mail après le call (ni Show up ni No show).
  *
+ * Et pour un lead qualifié qui n'a pas réservé de call 10 min après sa
+ * candidature : un mail (+ SMS) « choisis ton créneau » avec le lien de
+ * réservation, une seule fois par lead (lead.autoSent.nobook), en plus de
+ * l'appel de Kelly (demande de Mady, 10/12/2026).
+ *
  * Kelly, elle, reçoit ses rappels Telegram 2 h, 30 min avant et à l'heure (IBOState).
  *
  * Chaque message n'est envoyé qu'une fois par call (call.autoSent) ; un call
@@ -19,15 +24,18 @@
  */
 
 import nodemailer from "nodemailer";
-import { callLink, leadFor, readClosers, updateClosers, type CloserCall, type CloserStore } from "@/lib/closer/store";
+import { callLink, leadFor, readClosers, updateClosers, type CloserCall, type CloserLead, type CloserStore } from "@/lib/closer/store";
 
 export type AutoKind = "confirm" | "r120" | "start";
+/** Message envoyé à un lead (pas à un call). */
+export type LeadKind = "nobook";
 
 export const AUTO_LABEL: Record<AutoKind, string> = {
   confirm: "Confirmation de réservation (lien Zoom + agenda)",
   r120: "Rappel 2 h avant (lien Zoom + agenda)",
   start: "C'est l'heure : rejoindre le Zoom",
 };
+export const NOBOOK_LABEL = "Qualifié sans call : lien pour réserver";
 
 export type AutoSettings = {
   email: boolean;
@@ -39,9 +47,10 @@ export type AutoSettings = {
   since: string;
 };
 
-export type AutoLogEntry = { at: string; callId: string; name: string; kind: AutoKind | "test"; email: string; sms: string };
+export type AutoLogEntry = { at: string; callId: string; name: string; kind: AutoKind | LeadKind | "test"; email: string; sms: string };
 
 const KELLY_WHATSAPP = "+1 (580) 208-1986";
+const BOOKING_URL = "https://www.ibostate.com/call/";
 const SIGNATURE = ["Kelly", "Admissions Manager, IBO Partnership Program"];
 
 export function autoSettings(store: CloserStore): AutoSettings {
@@ -330,6 +339,56 @@ export function dueKind(call: CloserCall, settings: AutoSettings, now: number): 
   return null;
 }
 
+/* ---------- Lead qualifié qui n'a pas réservé ---------- */
+
+/** 10 min après la candidature ; plus rien après 3 h (pas de mail à un vieux lead). */
+const NOBOOK_AFTER = 10 * MIN;
+const NOBOOK_UNTIL = 3 * 60 * MIN;
+/** Statuts où le lead n'a plus besoin du lien : call pris, ou lead écarté. */
+const NOBOOK_SKIP = new Set(["booked", "not-eligible", "not-interested", "qualified-ready", "group-requested"]);
+
+/** Quand le mail « choisis ton créneau » part pour ce lead (null : jamais). */
+export function nobookAt(lead: CloserLead, store: Pick<CloserStore, "calls">, settings: AutoSettings): number | null {
+  if (lead.eligibility !== "qualified" || lead.autoSent?.nobook) return null;
+  if (!lead.email && !lead.phone) return null;
+  if (lead.callStatus && NOBOOK_SKIP.has(lead.callStatus)) return null;
+  const received = Date.parse(lead.receivedAt);
+  const since = Date.parse(settings.since || "") || 0;
+  if (Number.isNaN(received) || received < since) return null;
+  const booked = store.calls.some((call) => call.status !== "cancelled" && (call.leadId === lead.id || leadFor([lead], call.phone, call.email)));
+  if (booked) return null;
+  return received + NOBOOK_AFTER;
+}
+
+function nobookDue(lead: CloserLead, store: Pick<CloserStore, "calls">, settings: AutoSettings, now: number) {
+  const at = nobookAt(lead, store, settings);
+  return at !== null && now >= at && now < Date.parse(lead.receivedAt) + NOBOOK_UNTIL;
+}
+
+export function nobookMessage(name: string): { subject: string; email: string; sms: string } {
+  const first = firstName(name);
+  return {
+    subject: "Your IBO application – pick a time for your call",
+    email: [
+      `Hi ${first},`,
+      "Thank you for applying to the IBO Partnership Program! Your application looks like a great fit, and the next step is a short call with me (10 to 15 minutes, free) where I explain how the program works.",
+      `👉 Pick the time that works best for you here:\n${BOOKING_URL}`,
+      "We only accept 5 new partners each month, so I recommend booking your spot soon.",
+      `I'll also try to give you a quick call. Any questions? Just reply to this email or text me on WhatsApp at ${KELLY_WHATSAPP}.`,
+      "Talk soon!",
+      SIGNATURE.join("\n"),
+    ].join("\n\n"),
+    sms: `Hi ${first}, it's Kelly from the IBO Partnership Program. Thanks for applying! Pick a time for your quick call here: ${BOOKING_URL} (only 5 spots per month). Reply STOP to opt out.`,
+  };
+}
+
+async function deliverNobook(store: CloserStore, settings: AutoSettings, target: { email: string; phone: string; name: string }) {
+  const message = nobookMessage(target.name);
+  const email = !settings.email ? "coupé" : target.email ? await sendEmail(store, target.email, message.subject, message.email) : "pas d'adresse";
+  const sms = !settings.sms ? "coupé" : target.phone ? await sendSms(settings, target.phone, message.sms) : "pas de numéro";
+  return { email, sms };
+}
+
 /* ---------- Envoi ---------- */
 
 function linkOf(store: CloserStore, call: CloserCall) {
@@ -381,6 +440,21 @@ export async function runAutoMessages(now = Date.now()) {
       await logSend({ at: new Date().toISOString(), callId: call.id, name: call.name, kind, ...result });
       count += 1;
     }
+    // Leads qualifiés sans call réservé 10 min après leur candidature : le lien pour réserver.
+    const fresh = await readClosers();
+    const waiting = fresh.leads.filter((lead) => nobookDue(lead, fresh, settings, now)).slice(0, 20);
+    for (const lead of waiting) {
+      const marked = await updateClosers((next) => {
+        const live = next.leads.find((item) => item.id === lead.id);
+        if (!live || !nobookDue(live, next, settings, now)) return false;
+        live.autoSent = { ...(live.autoSent ?? {}), nobook: new Date().toISOString() };
+        return true;
+      });
+      if (!marked) continue;
+      const result = await deliverNobook(fresh, settings, { email: lead.email, phone: lead.phone, name: lead.name });
+      await logSend({ at: new Date().toISOString(), callId: `lead:${lead.id}`, name: lead.name || lead.email, kind: "nobook", ...result });
+      count += 1;
+    }
     return count;
   } catch (error) {
     console.error("[closer-auto] passage en échec", error);
@@ -397,7 +471,7 @@ async function logSend(entry: AutoLogEntry) {
 }
 
 /** Test de Mady : tous les messages (ou un seul) vers son adresse et son numéro, avec un faux call dans 3 h. */
-export async function sendAutoTest(target: { email: string; phone: string; kind?: AutoKind | "all"; name?: string }) {
+export async function sendAutoTest(target: { email: string; phone: string; kind?: AutoKind | LeadKind | "all"; name?: string }) {
   const store = await readClosers();
   const settings = { ...autoSettings(store), email: Boolean(target.email), sms: Boolean(target.phone) };
   const closer = store.closers.find((item) => item.active && item.meetUrl);
@@ -408,10 +482,10 @@ export async function sendAutoTest(target: { email: string; phone: string; kind?
     durationMin: 15,
     link: closer?.meetUrl || "",
   };
-  const kinds: AutoKind[] = !target.kind || target.kind === "all" ? ["confirm", "r120", "start"] : [target.kind];
-  const results: Array<{ kind: AutoKind; email: string; sms: string }> = [];
+  const kinds: Array<AutoKind | LeadKind> = !target.kind || target.kind === "all" ? ["nobook", "confirm", "r120", "start"] : [target.kind];
+  const results: Array<{ kind: AutoKind | LeadKind; email: string; sms: string }> = [];
   for (const kind of kinds) {
-    const result = await deliver(store, settings, kind, target, call);
+    const result = kind === "nobook" ? await deliverNobook(store, settings, { ...target, name: call.name }) : await deliver(store, settings, kind, target, call);
     results.push({ kind, ...result });
   }
   await logSend({
