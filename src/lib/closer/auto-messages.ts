@@ -267,7 +267,7 @@ export function messageFor(kind: AutoKind, call: MessageCall): { subject: string
           "Thank you for booking your introductory call for the IBO Partnership Program! Here are the details:",
           [`📅 ${when}`, link ? `📍 ${video}: ${link}` : "📍 Video call (the link will be sent before the call)", `⏱ About ${call.durationMin || 15} minutes`].join("\n"),
           `👉 Please add it to your calendar so you don't miss it:\n${googleCalendarUrl(call)}\n(or open the invitation attached to this email)`,
-          "I'll explain how the program works and review your eligibility with you. As a thank-you for your time, you'll receive a $20 attendance bonus after completing the call.",
+          "I'll explain how the program works and review your eligibility with you. Please make sure to be there on time: we only accept 5 new partners each month, so this spot is reserved just for you.",
           `I'll send you a reminder before the call. If you need to change the time, just reply to this email or text me on WhatsApp at ${KELLY_WHATSAPP}.`,
           "See you soon!",
           SIGNATURE.join("\n"),
@@ -281,7 +281,7 @@ export function messageFor(kind: AutoKind, call: MessageCall): { subject: string
           `Hi ${first},`,
           `Just a friendly reminder that our call is today at ${time}, in about 3 hours.`,
           link ? `Here's your ${video} link:\n${link}` : "",
-          "Please join from a quiet place with a good connection. Your $20 attendance bonus is waiting for you after the call!",
+          "Please join on time, from a quiet place with a good connection. We only take 5 new partners per month, so your spot is held just for you.",
           `Can't make it? Text me on WhatsApp at ${KELLY_WHATSAPP} and we'll find another time.`,
           SIGNATURE.join("\n"),
         ]
@@ -336,10 +336,10 @@ export function messageFor(kind: AutoKind, call: MessageCall): { subject: string
           `Hi ${first},`,
           "It looks like we missed each other for our call today. No worries at all!",
           `You can pick a new time that works better for you here:\n${BOOKING_URL}`,
-          "Your $20 attendance bonus is still waiting for you.",
+          "Spots are limited (we only accept 5 new partners each month), so pick a time soon.",
           SIGNATURE.join("\n"),
         ].join("\n\n"),
-        sms: `Hi ${first}, it's Kelly. We missed each other for our call today, no worries! Pick a new time here: ${BOOKING_URL} Your $20 bonus is still waiting. ${stop}`,
+        sms: `Hi ${first}, it's Kelly. We missed each other for our call today, no worries! Pick a new time here: ${BOOKING_URL} Spots are limited (5 per month). ${stop}`,
       };
   }
 }
