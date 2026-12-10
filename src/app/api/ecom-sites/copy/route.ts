@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { kieClaude } from "@/lib/studio/kie";
-import { PRICE_POINTS, type EcomProduct } from "@/lib/ecom-sites/types";
+import { GENERATED_LADDER, type EcomProduct } from "@/lib/ecom-sites/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -98,7 +98,7 @@ export async function POST(request: Request) {
     }
 
     const count = Math.min(Math.max(body.productCount || 6, 1), 12);
-    const ladder = body.pricePoints?.length ? body.pricePoints : [...PRICE_POINTS];
+    const ladder = body.pricePoints?.length ? body.pricePoints : [...GENERATED_LADDER];
     // Étale les prix sur la grille au lieu de répéter le même palier.
     const prices = Array.from({ length: count }, (_, i) => ladder[i % ladder.length]);
 

@@ -13,7 +13,7 @@
 
 import type { EcomThemeId } from "@/lib/ecom-sites/types";
 
-export type LookId = "classic" | "editorial" | "soft" | "bold" | "minimal" | "luxe";
+export type LookId = "classic" | "editorial" | "soft" | "bold" | "minimal" | "luxe" | "modern" | "playful" | "organic" | "studio";
 
 export type Look = {
   id: LookId;
@@ -141,6 +141,75 @@ export const LOOKS: Look[] = [
     border: "1px solid var(--line)",
     photo: "Warm beige linen backdrop with soft directional light, the product centred and fully in frame.",
     mood: "Refined and premium: warm neutral tones, soft directional light, calm composition.",
+  },
+  // Quatre styles de plus (10/12/2026) : dix au total, tirés au hasard à chaque boutique.
+  {
+    id: "modern",
+    label: "Tech",
+    hint: "Géométrique, net",
+    theme: "marine",
+    head: "var(--f-grotesk)",
+    body: "var(--f-inter)",
+    headWeight: 700,
+    upper: false,
+    track: "-0.03em",
+    btn: "10px",
+    card: "14px",
+    media: "10px",
+    border: "1px solid var(--line)",
+    photo: "Light cool-grey gradient studio backdrop, crisp even light with a soft reflection under the product, centred and fully in frame.",
+    mood: "Modern and sharp: cool neutral tones, crisp clean light, precise composition.",
+  },
+  {
+    id: "playful",
+    label: "Fun",
+    hint: "Rond, joyeux, coloré",
+    theme: "glow",
+    head: "var(--f-fredoka)",
+    body: "var(--f-nunito)",
+    headWeight: 600,
+    upper: false,
+    track: "0em",
+    btn: "999px",
+    card: "22px",
+    media: "22px",
+    border: "2px solid var(--line)",
+    photo: "Bright cheerful pastel backdrop in a light tint of the brand colour, soft even light, the product centred and fully in frame.",
+    mood: "Joyful and playful: bright cheerful colours, sunny light, lively everyday moments.",
+  },
+  {
+    id: "organic",
+    label: "Nature",
+    hint: "Serif doux, tons naturels",
+    theme: "forest",
+    head: "var(--f-fraunces)",
+    body: "var(--f-outfit)",
+    headWeight: 600,
+    upper: false,
+    track: "-0.01em",
+    btn: "999px",
+    card: "16px",
+    media: "16px",
+    border: "none",
+    photo: "Natural light wood surface with a soft green plant shadow on a warm off-white wall, the product centred and fully in frame.",
+    mood: "Natural and calm: earthy tones, wood and plants, soft window daylight.",
+  },
+  {
+    id: "studio",
+    label: "Studio",
+    hint: "Sans-serif carré, contrasté",
+    theme: "mono",
+    head: "var(--f-poppins)",
+    body: "var(--f-poppins)",
+    headWeight: 700,
+    upper: false,
+    track: "-0.02em",
+    btn: "6px",
+    card: "8px",
+    media: "6px",
+    border: "1px solid var(--line)",
+    photo: "Clean mid-grey seamless studio backdrop, soft key light from the left with a gentle shadow, the product centred and fully in frame.",
+    mood: "Studio product photography: neutral greys, controlled soft light, sharp detail.",
   },
 ];
 

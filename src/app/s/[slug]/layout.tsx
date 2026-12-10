@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { Anton, Bodoni_Moda, DM_Sans, Inter, Jost, Nunito, Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
+import { Anton, Bodoni_Moda, DM_Sans, Fraunces, Fredoka, Inter, Jost, Nunito, Outfit, Playfair_Display, Plus_Jakarta_Sans, Poppins, Space_Grotesk } from "next/font/google";
 import { getEcomSiteBySlug } from "@/lib/ecom-sites/store";
 import { SESSION_COOKIE, getAuthSecret, verifySession } from "@/lib/auth/session";
 import { previewCookieName, verifyPreviewToken } from "@/lib/ecom-sites/preview-link";
@@ -14,7 +14,12 @@ const anton = Anton({ subsets: ["latin"], display: "swap", weight: "400", variab
 const dmsans = DM_Sans({ subsets: ["latin"], display: "swap", variable: "--f-dmsans", preload: false });
 const bodoni = Bodoni_Moda({ subsets: ["latin"], display: "swap", variable: "--f-bodoni", preload: false });
 const jost = Jost({ subsets: ["latin"], display: "swap", variable: "--f-jost", preload: false });
-const fonts = [jakarta.className, jakarta.variable, playfair.variable, inter.variable, nunito.variable, anton.variable, dmsans.variable, bodoni.variable, jost.variable].join(" ");
+const grotesk = Space_Grotesk({ subsets: ["latin"], display: "swap", variable: "--f-grotesk", preload: false });
+const fredoka = Fredoka({ subsets: ["latin"], display: "swap", weight: ["400", "600"], variable: "--f-fredoka", preload: false });
+const fraunces = Fraunces({ subsets: ["latin"], display: "swap", variable: "--f-fraunces", preload: false });
+const outfit = Outfit({ subsets: ["latin"], display: "swap", variable: "--f-outfit", preload: false });
+const poppins = Poppins({ subsets: ["latin"], display: "swap", weight: ["400", "600", "700"], variable: "--f-poppins", preload: false });
+const fonts = [jakarta.className, jakarta.variable, playfair.variable, inter.variable, nunito.variable, anton.variable, dmsans.variable, bodoni.variable, jost.variable, grotesk.variable, fredoka.variable, fraunces.variable, outfit.variable, poppins.variable].join(" ");
 
 type Props = { children: React.ReactNode; params: Promise<{ slug: string }> };
 

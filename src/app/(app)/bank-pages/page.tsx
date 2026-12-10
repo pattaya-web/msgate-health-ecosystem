@@ -7,11 +7,13 @@ import { BankPageView } from "@/components/bank-pages/bank-page-view";
 import { GoLiveGuide } from "@/components/bank-pages/go-live-guide";
 import { ImagesPanel, TemplatePicker } from "@/components/bank-pages/admin-panels";
 import { EcomSitesTab } from "@/components/ecom-sites/ecom-sites-tab";
+import { ReferenceStores } from "@/components/ecom-sites/reference-stores";
 import { BANK_IMAGE_SLOTS, BANK_TEMPLATES, BANK_THEMES, bankPageText, defaultBankPage, templateOf, withTextEdit, type BankPage, type BankPageDraft, type BankTemplateId, type BankThemeId } from "@/lib/bank-pages/types";
 import { cn } from "@/lib/utils";
 
 const TABS = [
   { id: "ecom", label: "Boutiques (générateur)" },
+  { id: "refs", label: "Reference Stores" },
   { id: "bank", label: "Pages agence" },
 ] as const;
 
@@ -19,6 +21,8 @@ type TabId = (typeof TABS)[number]["id"];
 
 export default function BankPagesAdminPage() {
   const [tab, setTab] = useState<TabId>("ecom");
+  // Un site de Reference Stores envoyé au générateur.
+  const [startUrl, setStartUrl] = useState<{ url: string; nonce: number } | null>(null);
 
   return (
     <div className="space-y-4">
@@ -50,7 +54,24 @@ export default function BankPagesAdminPage() {
         ))}
       </div>
 
-      {tab === "bank" ? <BankPagesTab /> : <EcomSitesTab />}
+      {/* Le générateur reste monté quand on passe sur Reference Stores : ses images en cours continuent. */}
+      {tab === "bank" ? (
+        <BankPagesTab />
+      ) : (
+        <>
+          <div className={tab === "ecom" ? "" : "hidden"}>
+            <EcomSitesTab startUrl={startUrl} />
+          </div>
+          {tab === "refs" && (
+            <ReferenceStores
+              onBuild={(url) => {
+                setTab("ecom");
+                setStartUrl({ url, nonce: Date.now() });
+              }}
+            />
+          )}
+        </>
+      )}
     </div>
   );
 }

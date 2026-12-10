@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ExternalLink, ImagePlus, Loader2, Rocket, Search, Shuffle, Upload, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { PricePoints } from "@/components/ecom-sites/reference-stores";
+import { ArrowLeft, ArrowRight, Check, ExternalLink, ImagePlus, Loader2, RefreshCw, Rocket, Search, Shuffle, Upload, X } from "lucide-react";
+import type { CheckItem } from "@/lib/ecom-sites/checklist";
 import { toast } from "sonner";
-import { MAX_PRICE, SUBSCRIPTION_WORDS, money, type EcomSite } from "@/lib/ecom-sites/types";
+import { SUBSCRIPTION_WORDS, money, snapPrice, type EcomSite } from "@/lib/ecom-sites/types";
 import { LOOKS, PALETTES, lookOf, type LookId } from "@/lib/ecom-sites/looks";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +33,8 @@ type Props = {
   onListChange: () => Promise<void>;
   /** Un résultat d'image arrive : l'éditeur le pose sur son brouillon si c'est cette boutique. */
   onSiteUpdate: (siteId: string, patch: (site: EcomSite) => Partial<EcomSite>) => void;
+  /** Un site choisi dans Reference Stores : posé à l'étape 1 et lu tout de suite. */
+  startUrl?: { url: string; nonce: number } | null;
 };
 
 type Llc = {
@@ -179,6 +183,10 @@ const LOOK_PREVIEW: Record<LookId, { family: string; weight: number; upper?: boo
   bold: { family: "Impact, 'Arial Narrow', 'Arial Black', sans-serif", weight: 400, upper: true },
   minimal: { family: "'Helvetica Neue', Arial, sans-serif", weight: 500 },
   luxe: { family: "'Didot', 'Bodoni MT', Georgia, serif", weight: 500 },
+  modern: { family: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif", weight: 700 },
+  playful: { family: "'Comic Sans MS', 'Trebuchet MS', sans-serif", weight: 700 },
+  organic: { family: "Georgia, 'Times New Roman', serif", weight: 600 },
+  studio: { family: "'Century Gothic', 'Segoe UI', Arial, sans-serif", weight: 700 },
 };
 
 /** Les styles déjà utilisés par modèle (sur ce navigateur) : une 2e boutique du même modèle prend un autre style. */
@@ -220,7 +228,7 @@ const STEPS = ["Le site à copier", "Ta marque", "Ta société", "C'est parti"] 
 const big =
   "h-12 w-full rounded-xl bg-white px-4 text-[15px] text-slate-900 ring-1 ring-slate-900/15 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-white/15";
 
-export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
+export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }: Props) {
   const [step, setStep] = useState(0);
   const [url, setUrl] = useState("");
   const [model, setModel] = useState<ModelRead | null>(null);
@@ -260,8 +268,8 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
   }
 
   /** Étape 1 : on lit le site modèle tout de suite, pour montrer ce qu'on va reprendre. */
-  async function readModel() {
-    const target = url.trim();
+  async function readModel(from = url) {
+    const target = from.trim();
     if (!target) return toast.error("Colle le lien du site à copier");
     setReading(true);
     setReadError("");
@@ -279,6 +287,20 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
       setReading(false);
     }
   }
+
+  // Un site lancé depuis Reference Stores : retour à l'étape 1, lien posé et lu.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!startUrl) return;
+    const timer = setTimeout(() => {
+      setStep(0);
+      setUrl(startUrl.url);
+      root.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      void readModel(startUrl.url);
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement quand un nouveau site est choisi
+  }, [startUrl?.nonce]);
 
   /** Les statuts et documents de la LLC : raison sociale, État, adresse. Jamais de valeur devinée. */
   async function readLlc(files: FileList | File[] | null) {
@@ -487,8 +509,8 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
   }
 
   const llcFilled = Object.values(llc).filter((value) => value.trim()).length;
-  const prices = model?.products.map((product) => product.price).filter((price) => price > 0) ?? [];
-  const priceText = prices.length ? `de ${money(Math.min(...prices))} à ${money(Math.min(Math.max(...prices), MAX_PRICE))}` : "";
+  const prices = model?.products.map((product) => snapPrice(product.price)) ?? [];
+  const priceText = prices.length ? `de ${money(Math.min(...prices))} à ${money(Math.max(...prices))}` : "";
   const alreadyMade = model ? usedLooks(modelKey(modelFor)).length : 0;
   const canNext = [Boolean(model && modelFor === url.trim()), Boolean(brand.trim()), Boolean(email.trim() && phone.trim()), true][step];
   const chosenLook = lookOf(look);
@@ -496,7 +518,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
   const brandText = brand.trim() || "Ta marque";
 
   return (
-    <div className="space-y-3">
+    <div ref={root} className="space-y-3">
       <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.08] dark:bg-slate-900/70 dark:ring-white/10">
         {/* Les étapes, en haut, cliquables pour revenir en arrière. */}
         <div className="grid grid-cols-4 border-b border-slate-100 dark:border-white/10">
@@ -535,7 +557,8 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
             <div className="space-y-4">
               <div>
                 <h3 className="text-[20px] font-bold">Colle le lien du site à copier</h3>
-                <p className="text-[13.5px] text-slate-500">On reprend ses produits et ses prix. Le design et les photos seront nouveaux.</p>
+                <p className="text-[13.5px] text-slate-500">On reprend ses produits, ramenés sur nos price points. Le design et les photos seront nouveaux.</p>
+                <PricePoints className="mt-1.5" />
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
@@ -563,7 +586,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
               {model && modelFor === url.trim() && (
                 <div className="space-y-3 rounded-xl bg-green-50 p-3 ring-1 ring-green-200 dark:bg-green-500/10 dark:ring-green-500/30">
                   <p className="text-[15px] font-bold text-green-900 dark:text-green-200">
-                    {`✓ ${model.products.length} produits trouvés${priceText ? ` · prix ${priceText}` : ""} (on garde les mêmes prix)`}
+                    {`✓ ${model.products.length} produits trouvés${priceText ? ` · prix ${priceText}` : ""} (prix ramenés sur nos price points)`}
                   </p>
                   {alreadyMade > 0 && (
                     <p className="text-[13px] text-green-900 dark:text-green-200">
@@ -580,7 +603,10 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
                           <div className="aspect-square w-full bg-slate-100 dark:bg-slate-800" />
                         )}
                         <p className="truncate px-1.5 pt-1 text-[10.5px] text-slate-600 dark:text-slate-300">{product.name}</p>
-                        <p className="px-1.5 pb-1 text-[11px] font-bold">{money(Math.min(product.price, MAX_PRICE))}</p>
+                        <p className="px-1.5 pb-1 text-[11px] font-bold">
+                          {money(snapPrice(product.price))}
+                          {product.price > 0 && Math.abs(snapPrice(product.price) - product.price) > 0.001 && <span className="ml-1 font-normal text-slate-400 line-through">{money(product.price)}</span>}
+                        </p>
                       </div>
                     ))}
                   </div>
@@ -618,7 +644,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
                     <Shuffle className="h-4 w-4" /> Surprends-moi
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                   {LOOKS.map((item) => {
                     const font = LOOK_PREVIEW[item.id];
                     const on = item.id === look;
@@ -877,6 +903,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
               <span className="text-slate-500">{run.step}</span>
               {run.packs ? <span className="text-[12px] text-slate-400">{`photos ${run.packs.done}/${run.packs.total}`}</span> : null}
               {run.media ? <span className="text-[12px] text-slate-400">{`ambiance ${run.media.done}/${run.media.total}`}</span> : null}
+              {run.finished && <UnderwriterChecklist siteId={run.siteId} />}
               <div className="ml-auto flex gap-2">
                 <button type="button" onClick={() => void onOpen(run.siteId)} className="rounded-lg bg-sky-600 px-3 py-1.5 text-[13px] font-semibold text-white">
                   Modifier dans l&apos;aperçu
@@ -891,5 +918,53 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate }: Props) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * La checklist de l'underwriter, en une ligne sous la boutique prête : le
+ * compte des points, et ce qui reste à faire en clair (ce qui bloque la
+ * publication d'abord). Le détail complet reste dans l'éditeur.
+ */
+function UnderwriterChecklist({ siteId }: { siteId: string }) {
+  const [items, setItems] = useState<CheckItem[] | null>(null);
+  const [nonce, setNonce] = useState(0);
+
+  useEffect(() => {
+    let live = true;
+    void fetch(`/api/ecom-sites/${siteId}`, { cache: "no-store" })
+      .then((res) => res.json())
+      .then((body: { checklist?: CheckItem[] }) => live && setItems(body.checklist ?? []))
+      .catch(() => live && setItems([]));
+    return () => {
+      live = false;
+    };
+  }, [siteId, nonce]);
+
+  if (!items) return <Loader2 className="h-4 w-4 animate-spin text-slate-400" />;
+  const open = [...items.filter((item) => item.status === "fail"), ...items.filter((item) => item.status === "warn")];
+  const ok = items.length - open.length;
+  return (
+    <details className="w-full text-[12.5px]">
+      <summary className="cursor-pointer select-none text-slate-600 dark:text-slate-300">
+        <b>Checklist underwriter</b>
+        {` · ${ok}/${items.length} ✓`}
+        {open.length ? <span className="text-amber-700 dark:text-amber-300">{` · ${open.length} à voir`}</span> : <span className="text-green-700"> · tout est bon</span>}
+        <button type="button" onClick={(event) => { event.preventDefault(); setItems(null); setNonce((value) => value + 1); }} className="ml-2 inline-flex align-middle text-slate-400 hover:text-slate-700" title="Revérifier">
+          <RefreshCw className="h-3.5 w-3.5" />
+        </button>
+      </summary>
+      <ul className="mt-1.5 space-y-0.5">
+        {open.map((item) => (
+          <li key={item.id} className="flex gap-1.5">
+            <span className={item.status === "fail" ? "text-rose-600" : "text-amber-600"}>{item.status === "fail" ? "✗" : "!"}</span>
+            <span>
+              <b>{item.label}</b>
+              {item.detail ? <span className="text-slate-500">{` — ${item.detail}`}</span> : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

@@ -31,10 +31,29 @@ export function sitePalette(themeId: EcomThemeId, colors?: BrandColors | null) {
   return { ...theme, accent: primary, wash: secondary, deep: primary };
 }
 
-/** Paliers utilisés sur les sites existants — le haut de gamme plafonne à 79.99. */
-export const PRICE_POINTS = [19.99, 24.99, 29.99, 34.99, 39.99, 44.99, 49.99, 59.99, 69.99, 79.99] as const;
+/** Les price points (grille de Mady et Alexander, 10/12/2026) — aucun produit au-dessus de 79.99. */
+export const PRICE_POINTS = [2.99, 4.99, 7.99, 9.99, 14.99, 19.99, 24.99, 29.99, 34.99, 39.99, 49.99, 59.99, 69.99, 79.99] as const;
 
 export const MAX_PRICE = 79.99;
+
+/** Grille de départ d'un catalogue inventé (sans site modèle) : les paliers du milieu de gamme. */
+export const GENERATED_LADDER = PRICE_POINTS.filter((point) => point >= 19.99);
+
+/**
+ * Un prix copié sur un site modèle, ramené sur la grille : le palier juste
+ * en dessous (32.95 → 29.99, 50 → 49.99), jamais au-dessus de 79.99, et 2.99
+ * au minimum. Sans prix lisible : 29.99.
+ */
+export function snapPrice(price: number) {
+  if (!(price > 0)) return 29.99;
+  const below = PRICE_POINTS.filter((point) => point <= price + 0.001);
+  return below.length ? below[below.length - 1] : PRICE_POINTS[0];
+}
+
+/** Le prix est-il un des price points ? */
+export function onPricePoint(price: number) {
+  return PRICE_POINTS.some((point) => Math.abs(point - price) < 0.001);
+}
 
 export type EcomCategory = {
   id: string;

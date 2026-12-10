@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { readReferenceSite, type ReferenceProduct } from "@/lib/ecom-sites/reference";
 import { noteReferenceRead } from "@/lib/ecom-sites/reference-store";
 import { createEcomSite, getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
-import { MAX_PRICE, ONE_TIME_PROMO, SUBSCRIPTION_WORDS, type EcomProduct, type EcomThemeId, type PageBlock } from "@/lib/ecom-sites/types";
+import { ONE_TIME_PROMO, snapPrice, SUBSCRIPTION_WORDS, type EcomProduct, type EcomThemeId, type PageBlock } from "@/lib/ecom-sites/types";
 import { kieClaude } from "@/lib/studio/kie";
 import { openaiJsonText } from "@/lib/openai-chat";
 
@@ -450,9 +450,8 @@ export async function POST(request: Request) {
           badge: "",
           sourceHandle: source.handle,
         };
-      // Le prix vient toujours du modèle, jamais du modèle de langage.
-      const sourcePrice = source?.price || 0;
-      const price = Math.min(sourcePrice > 0 ? sourcePrice : 29.99, MAX_PRICE);
+      // Le prix vient toujours du modèle, jamais du modèle de langage, ramené sur nos price points (32.95 → 29.99).
+      const price = snapPrice(source?.price || 0);
 
       /*
        * Fidélité au modèle.

@@ -7,7 +7,7 @@
  * raison sociale au dossier de la LLC.
  */
 
-import { fullAddress, MAX_PRICE, type EcomSite } from "@/lib/ecom-sites/types";
+import { fullAddress, MAX_PRICE, onPricePoint, type EcomSite } from "@/lib/ecom-sites/types";
 import {
   brokenLinks,
   handleForName,
@@ -171,10 +171,13 @@ export function evaluateSite(site: EcomSite): CheckItem[] {
   );
 
   const overpriced = products.filter((product) => product.price > MAX_PRICE);
+  const offGrid = products.filter((product) => product.price <= MAX_PRICE && !onPricePoint(product.price));
   items.push(
     overpriced.length
-      ? check("prices", "Catalogue", `Prix dans les paliers (≤ ${MAX_PRICE})`, "warn", `${overpriced.length} produit(s) au-dessus : ${overpriced.map((p) => p.name).join(", ")}`)
-      : check("prices", "Catalogue", `Prix dans les paliers (≤ ${MAX_PRICE})`, "ok", products.length ? "Tous les prix sont dans la grille" : "Aucun produit")
+      ? check("prices", "Catalogue", `Prix sur les price points (≤ ${MAX_PRICE})`, "warn", `${overpriced.length} produit(s) au-dessus : ${overpriced.map((p) => p.name).join(", ")}`)
+      : offGrid.length
+        ? check("prices", "Catalogue", `Prix sur les price points (≤ ${MAX_PRICE})`, "warn", `${offGrid.length} prix hors grille : ${offGrid.map((p) => `${p.name} (${p.price})`).join(", ")}`)
+        : check("prices", "Catalogue", `Prix sur les price points (≤ ${MAX_PRICE})`, "ok", products.length ? "Tous les prix sont sur la grille" : "Aucun produit")
   );
 
   const noImage = products.filter((product) => !product.imageUrl);

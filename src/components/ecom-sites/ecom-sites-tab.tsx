@@ -9,6 +9,7 @@ import type { ReferenceProduct as RefProduct } from "@/lib/ecom-sites/reference"
 import type { ReferenceSite } from "@/lib/ecom-sites/reference-store";
 import {
   ECOM_THEMES,
+  GENERATED_LADDER,
   PRICE_POINTS,
   ecomTheme,
   type EcomFooter,
@@ -61,7 +62,7 @@ const STATUS_STYLE: Record<CheckStatus, string> = {
   fail: "text-rose-600 dark:text-rose-400",
 };
 
-export function EcomSitesTab() {
+export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; nonce: number } | null } = {}) {
   const [sites, setSites] = useState<EcomSite[]>([]);
   const [scores, setScores] = useState<Record<string, Score>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -970,7 +971,7 @@ export function EcomSitesTab() {
           brandName: draft.brandName,
           niche,
           productCount,
-          pricePoints: [...PRICE_POINTS],
+          pricePoints: [...GENERATED_LADDER],
         }),
       });
       const body = await res.json();
@@ -1487,7 +1488,7 @@ export function EcomSitesTab() {
   return (
     <div className="space-y-4">
       {/* L'essentiel d'abord : une boutique complète d'un seul bouton. */}
-      <ExpressBuilder onOpen={loadSite} onListChange={loadList} onSiteUpdate={updateFromExpress} />
+      <ExpressBuilder onOpen={loadSite} onListChange={loadList} onSiteUpdate={updateFromExpress} startUrl={startUrl} />
 
       <button
         type="button"
