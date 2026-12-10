@@ -108,6 +108,8 @@ export type CloserCall = {
   source: "ibostate" | "manual";
   /** Messages automatiques déjà envoyés au prospect (confirm, r120, start → date) : lib/closer/auto-messages.ts. */
   autoSent?: Partial<Record<"confirm" | "r120" | "start", string>>;
+  /** Heure à laquelle les messages auto sont repartis de zéro (call déplacé) : la confirmation de la nouvelle heure part de là. */
+  autoResetAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };

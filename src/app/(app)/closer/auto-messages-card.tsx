@@ -33,7 +33,7 @@ const card = "rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.06] dark:bg-slat
 const field = "h-9 w-full rounded-lg bg-slate-50 px-3 text-[13px] outline-none ring-1 ring-slate-900/10 focus:bg-white dark:bg-slate-800 dark:ring-white/10";
 
 const TIMELINE: Array<[string, string, string]> = [
-  ["Réservation", "Prospect : mail + SMS de confirmation, lien Zoom et « Ajouter à l'agenda »", "s'il a réservé tout seul sur ibostate.com"],
+  ["Call posé", "Prospect : mail + SMS de confirmation, lien Zoom et « Ajouter à l'agenda »", "réservé sur ibostate.com, posé à la main depuis la fiche du lead, ou déplacé"],
   ["2 h avant", "Prospect : mail + SMS de rappel, lien Zoom et agenda · Kelly : rappel Telegram", "3 mails au prospect en tout, pas un de plus"],
   ["30 min avant", "Kelly : « tu as un call dans 30 minutes avec X »", ""],
   ["À l'heure", "Prospect : « je vous attends sur le Zoom » · Kelly : « rejoins le Zoom »", ""],

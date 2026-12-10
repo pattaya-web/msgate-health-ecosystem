@@ -256,6 +256,7 @@ export async function POST(request: Request) {
             call.meetLinkSentAt = null;
             // Nouvelle heure : les messages automatiques repartent (confirmation de la nouvelle heure comprise).
             call.autoSent = {};
+            call.autoResetAt = new Date().toISOString();
             if (call.status !== "booked") call.status = "booked";
             remindId = call.id;
           }

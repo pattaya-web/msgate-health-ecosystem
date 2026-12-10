@@ -3,8 +3,9 @@
  *
  * Mail (boîte commune de Kelly, Private Email) + SMS (Twilio, quand il est
  * réglé), envoyés tout seuls par le serveur :
- *   - confirm : le prospect vient de réserver tout seul sur ibostate.com
- *               (lien Zoom + « Ajouter à Google Agenda » + invitation .ics) ;
+ *   - confirm : le call vient d'être posé — par le prospect sur ibostate.com ou
+ *               par la closeuse à la main depuis la fiche du lead — avec le lien
+ *               Zoom, « Ajouter à Google Agenda » et l'invitation .ics ;
  *   - r120    : 2 h avant le call (lien Zoom + agenda) ;
  *   - start   : à l'heure du call, « je vous attends sur le Zoom ».
  *
@@ -313,10 +314,11 @@ export function dueKind(call: CloserCall, settings: AutoSettings, now: number): 
   if (call.status !== "booked") return null;
   const sent = call.autoSent ?? {};
   const since = Date.parse(settings.since || "") || 0;
-  const created = Date.parse(call.createdAt) || 0;
+  // Quand le call a été posé : réservé sur le site, ajouté à la main dans le CRM, ou déplacé.
+  const posed = Math.max(Date.parse(call.createdAt) || 0, Date.parse(call.autoResetAt || "") || 0);
 
-  // 1. Réservé tout seul sur le site, il y a moins de 6 h : confirmation tout de suite.
-  if (!sent.confirm && call.source === "ibostate" && created >= since && now - created < 6 * 60 * MIN && start > now) return "confirm";
+  // 1. Posé il y a moins de 6 h et call à venir : confirmation tout de suite, quelle que soit la provenance.
+  if (!sent.confirm && posed >= since && now - posed < 6 * 60 * MIN && start > now) return "confirm";
   const sinceConfirm = sent.confirm ? now - Date.parse(sent.confirm) : Infinity;
 
   // 3. À l'heure du call, et seulement là (jusqu'à 10 min après) : « je vous attends sur le Zoom ».
