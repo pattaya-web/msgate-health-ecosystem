@@ -13,14 +13,15 @@ async function view() {
   const store = await readClosers();
   const settings = autoSettings(store);
   const now = Date.now();
-  // Ce qui partira bientôt : on regarde les 24 prochaines heures, par pas de 5 minutes.
+  // Ce qui partira bientôt : les 24 prochaines heures, minute par minute (le pas de
+  // 5 min ratait « c'est l'heure », dont la fenêtre ne dure qu'une minute avant le call).
   const upcoming: Array<{ at: string; name: string; kind: AutoKind; label: string }> = [];
   for (const call of store.calls) {
     const start = Date.parse(call.startAt);
     if (call.status !== "booked" || Number.isNaN(start) || start < now || start > now + 24 * 3_600_000) continue;
     const seen = new Set<string>();
     let sim = { ...call, autoSent: { ...(call.autoSent ?? {}) } };
-    for (let t = now; t < start; t += 5 * 60_000) {
+    for (let t = now; t < start + 10 * 60_000; t += 60_000) {
       const kind = dueKind(sim, settings, t);
       if (!kind || seen.has(kind)) continue;
       seen.add(kind);
