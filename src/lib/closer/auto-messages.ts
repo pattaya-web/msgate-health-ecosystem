@@ -23,7 +23,9 @@
  * déplacé repart à zéro, un call annulé ou supprimé ne reçoit plus rien.
  */
 
+import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
+import MailComposer from "nodemailer/lib/mail-composer";
 import { callLink, leadFor, readClosers, updateClosers, type CloserCall, type CloserLead, type CloserStore } from "@/lib/closer/store";
 
 export type AutoKind = "confirm" | "r120" | "start";
@@ -133,17 +135,46 @@ async function sendEmail(store: CloserStore, to: string, subject: string, text: 
       auth: { user: box.address, pass: box.password },
       connectionTimeout: 15_000,
     });
-    await transport.sendMail({
+    const mail = {
       from: { name: "Kelly | IBO Partnership Program", address: box.address },
       to: to.trim(),
       subject,
       text,
       html: htmlOf(text),
-      ...(invite ? { icalEvent: { filename: invite.filename, method: "PUBLISH", content: invite.content } } : {}),
-    });
+      date: new Date(),
+      ...(invite ? { icalEvent: { filename: invite.filename, method: "PUBLISH" as const, content: invite.content } } : {}),
+    };
+    await transport.sendMail(mail);
+    await copyToSent(box.address, box.password, mail);
     return "ok";
   } catch (error) {
     return `erreur : ${error instanceof Error ? error.message.slice(0, 120) : "SMTP"}`;
+  }
+}
+
+/**
+ * L'envoi SMTP ne laisse aucune trace dans la boîte : on dépose une copie dans
+ * « Envoyés » (IMAP) pour que Kelly voie les mails automatiques partis. Un échec
+ * ici n'empêche pas l'envoi, déjà fait.
+ */
+async function copyToSent(user: string, pass: string, mail: ConstructorParameters<typeof MailComposer>[0]) {
+  const client = new ImapFlow({
+    host: process.env.CLOSER_IMAP_HOST || "mail.privateemail.com",
+    port: Number(process.env.CLOSER_IMAP_PORT || 993),
+    secure: true,
+    auth: { user, pass },
+    logger: false,
+  });
+  try {
+    const raw = await new MailComposer(mail).compile().build();
+    await client.connect();
+    const boxes = await client.list();
+    const sent = boxes.find((item) => item.specialUse === "\\Sent")?.path ?? boxes.find((item) => /^(inbox[./])?sent(\s|$|[-_ ]?(items|mail))/i.test(item.path))?.path ?? "Sent";
+    await client.append(sent, raw, ["\\Seen"]);
+  } catch (error) {
+    console.error("[closer-auto] copie dans Envoyés impossible", error instanceof Error ? error.message : error);
+  } finally {
+    await client.logout().catch(() => undefined);
   }
 }
 
