@@ -4,15 +4,14 @@
  * Mail (boîte commune de Kelly, Private Email) + SMS (Twilio, quand il est
  * réglé), envoyés tout seuls par le serveur :
  *   - confirm : le prospect vient de réserver tout seul sur ibostate.com
- *               (avec « Ajouter à Google Agenda » et l'invitation .ics pour les autres agendas) ;
- *   - r180    : 3 h avant le call ;
- *   - r60     : 1 h avant, avec le lien Google Meet ;
- *   - start   : à l'heure du call, « c'est l'heure, rejoins ici » ;
- *   - after   : après le call, s'il est venu (« Show up ») ;
- *   - missed  : après le call, s'il n'est pas venu (« No show »), avec le lien pour reprendre un créneau.
+ *               (lien Zoom + « Ajouter à Google Agenda » + invitation .ics) ;
+ *   - r120    : 2 h avant le call (lien Zoom + agenda) ;
+ *   - start   : à l'heure du call, « je vous attends sur le Zoom ».
  *
- * Kelly, elle, reçoit ses rappels Telegram 2 h, 30 min avant et à l'heure (IBOState) :
- * les horaires ne tombent jamais en même temps que ceux du prospect.
+ * Trois messages au total, pas un de plus (demande de Mady, 10/12/2026) : plus de
+ * rappel 3 h, plus de rappel 1 h, plus de mail après le call (ni Show up ni No show).
+ *
+ * Kelly, elle, reçoit ses rappels Telegram 2 h, 30 min avant et à l'heure (IBOState).
  *
  * Chaque message n'est envoyé qu'une fois par call (call.autoSent) ; un call
  * déplacé repart à zéro, un call annulé ou supprimé ne reçoit plus rien.
@@ -21,15 +20,12 @@
 import nodemailer from "nodemailer";
 import { callLink, leadFor, readClosers, updateClosers, type CloserCall, type CloserStore } from "@/lib/closer/store";
 
-export type AutoKind = "confirm" | "r180" | "r60" | "start" | "after" | "missed";
+export type AutoKind = "confirm" | "r120" | "start";
 
 export const AUTO_LABEL: Record<AutoKind, string> = {
-  confirm: "Confirmation de réservation",
-  r180: "Rappel 3 h avant",
-  r60: "Rappel 1 h avant (lien Meet)",
-  start: "C'est l'heure : rejoindre le call",
-  after: "Merci après le call (Show up)",
-  missed: "Nouveau créneau (No show)",
+  confirm: "Confirmation de réservation (lien Zoom + agenda)",
+  r120: "Rappel 2 h avant (lien Zoom + agenda)",
+  start: "C'est l'heure : rejoindre le Zoom",
 };
 
 export type AutoSettings = {
@@ -45,7 +41,6 @@ export type AutoSettings = {
 export type AutoLogEntry = { at: string; callId: string; name: string; kind: AutoKind | "test"; email: string; sms: string };
 
 const KELLY_WHATSAPP = "+1 (580) 208-1986";
-const BOOKING_URL = "https://www.ibostate.com/call/";
 const SIGNATURE = ["Kelly", "Admissions Manager, IBO Partnership Program"];
 
 export function autoSettings(store: CloserStore): AutoSettings {
@@ -266,80 +261,43 @@ export function messageFor(kind: AutoKind, call: MessageCall): { subject: string
           `Hi ${first},`,
           "Thank you for booking your introductory call for the IBO Partnership Program! Here are the details:",
           [`📅 ${when}`, link ? `📍 ${video}: ${link}` : "📍 Video call (the link will be sent before the call)", `⏱ About ${call.durationMin || 15} minutes`].join("\n"),
-          `👉 Please add it to your calendar so you don't miss it:\n${googleCalendarUrl(call)}\n(or open the invitation attached to this email)`,
-          "I'll explain how the program works and review your eligibility with you. Please make sure to be there on time: we only accept 5 new partners each month, so this spot is reserved just for you.",
-          `I'll send you a reminder before the call. If you need to change the time, just reply to this email or text me on WhatsApp at ${KELLY_WHATSAPP}.`,
+          `👉 Add it to your calendar so you don't miss it:\n${googleCalendarUrl(call)}\n(or open the invitation attached to this email)`,
+          "I'll explain how the program works and review your eligibility with you. Please be there on time: we only accept 5 new partners each month, so this spot is reserved just for you.",
+          `I'll send you one reminder 2 hours before. If you need to change the time, just reply to this email or text me on WhatsApp at ${KELLY_WHATSAPP}.`,
           "See you soon!",
           SIGNATURE.join("\n"),
         ].join("\n\n"),
-        sms: `Hi ${first}, this is Kelly from the IBO Partnership Program. Your call is confirmed for ${when}.${link ? ` ${video}: ${link}` : ""} Please add it to your calendar! Need another time? WhatsApp me at ${KELLY_WHATSAPP}. ${stop}`,
+        sms: `Hi ${first}, this is Kelly from the IBO Partnership Program. Your call is confirmed for ${when}.${link ? ` ${video}: ${link}` : ""} Add it to your calendar! Need another time? WhatsApp me at ${KELLY_WHATSAPP}. ${stop}`,
       };
-    case "r180":
+    case "r120":
       return {
-        subject: `Reminder: our call today at ${time}`,
+        subject: `Our call is in 2 hours (${time})`,
         email: [
           `Hi ${first},`,
-          `Just a friendly reminder that our call is today at ${time}, in about 3 hours.`,
-          link ? `Here's your ${video} link:\n${link}` : "",
-          "Please join on time, from a quiet place with a good connection. We only take 5 new partners per month, so your spot is held just for you.",
+          `Quick reminder: our call is today at ${time}, in about 2 hours.`,
+          link ? `📍 Your ${video} link:\n${link}` : "",
+          `📅 Add it to your calendar:\n${googleCalendarUrl(call)}`,
+          "Please join on time, from a quiet place with a good connection.",
           `Can't make it? Text me on WhatsApp at ${KELLY_WHATSAPP} and we'll find another time.`,
           SIGNATURE.join("\n"),
         ]
           .filter(Boolean)
           .join("\n\n"),
-        sms: `Hi ${first}, Kelly here! Reminder: our call is today at ${time} (in 3 hours).${link ? ` ${video}: ${link}` : ""} Can't make it? WhatsApp me at ${KELLY_WHATSAPP}. ${stop}`,
-      };
-    case "r60":
-      return {
-        subject: `Our call starts in 1 hour (${time})`,
-        email: [
-          `Hi ${first},`,
-          `Our call starts in 1 hour, at ${time}.`,
-          link ? `Join here when it's time:\n${link}` : "",
-          "See you very soon!",
-          SIGNATURE.join("\n"),
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-        sms: `Hi ${first}, our call starts in 1 hour (${time}).${link ? ` Join here: ${link}` : ""} See you soon! - Kelly. ${stop}`,
+        sms: `Hi ${first}, Kelly here! Our call is today at ${time}, in 2 hours.${link ? ` ${video}: ${link}` : ""} Can't make it? WhatsApp me at ${KELLY_WHATSAPP}. ${stop}`,
       };
     case "start":
       return {
-        subject: `It's time! Join our call now (${time})`,
+        subject: `It's time! I'm waiting for you on ${video} (${time})`,
         email: [
           `Hi ${first},`,
-          "It's time for our call! I'm waiting for you.",
-          link ? `Join now:\n${link}` : "",
+          `It's time for our call — I'm waiting for you on ${video}.`,
+          link ? `📍 Join now:\n${link}` : "",
           `Having trouble joining? Text me on WhatsApp at ${KELLY_WHATSAPP}.`,
           SIGNATURE.join("\n"),
         ]
           .filter(Boolean)
           .join("\n\n"),
-        sms: `Hi ${first}, it's time for our call!${link ? ` Join now: ${link}` : ""} - Kelly. ${stop}`,
-      };
-    case "after":
-      return {
-        subject: "Thank you for the call today",
-        email: [
-          `Hi ${first},`,
-          "Thank you for taking the time to speak with me today, it was great meeting you!",
-          `I'll be in touch shortly with the next steps. If you have any questions in the meantime, text me on WhatsApp at ${KELLY_WHATSAPP}.`,
-          "Talk soon!",
-          SIGNATURE.join("\n"),
-        ].join("\n\n"),
-        sms: `Hi ${first}, thank you for the call today, it was great meeting you! I'll be in touch shortly with the next steps. - Kelly. ${stop}`,
-      };
-    case "missed":
-      return {
-        subject: "We missed you today – pick a new time",
-        email: [
-          `Hi ${first},`,
-          "It looks like we missed each other for our call today. No worries at all!",
-          `You can pick a new time that works better for you here:\n${BOOKING_URL}`,
-          "Spots are limited (we only accept 5 new partners each month), so pick a time soon.",
-          SIGNATURE.join("\n"),
-        ].join("\n\n"),
-        sms: `Hi ${first}, it's Kelly. We missed each other for our call today, no worries! Pick a new time here: ${BOOKING_URL} Spots are limited (5 per month). ${stop}`,
+        sms: `Hi ${first}, it's time for our call — I'm waiting for you on ${video}.${link ? ` Join now: ${link}` : ""} - Kelly. ${stop}`,
       };
   }
 }
@@ -352,27 +310,21 @@ const MIN = 60_000;
 export function dueKind(call: CloserCall, settings: AutoSettings, now: number): AutoKind | null {
   const start = Date.parse(call.startAt);
   if (Number.isNaN(start)) return null;
+  if (call.status !== "booked") return null;
   const sent = call.autoSent ?? {};
   const since = Date.parse(settings.since || "") || 0;
   const created = Date.parse(call.createdAt) || 0;
-  const end = start + (call.durationMin || 15) * MIN;
 
-  if (call.status === "booked") {
-    // Réservé tout seul sur le site, il y a moins de 6 h : confirmation tout de suite.
-    if (!sent.confirm && call.source === "ibostate" && created >= since && now - created < 6 * 60 * MIN && start > now) return "confirm";
-    const sinceConfirm = sent.confirm ? now - Date.parse(sent.confirm) : Infinity;
-    const justConfirmed = sinceConfirm < 60 * MIN;
-    // À l'heure du call (jusqu'à 10 min après) : « c'est l'heure, rejoins ici ».
-    if (!sent.start && sinceConfirm >= 10 * MIN && now >= start - MIN && now < start + 10 * MIN) return "start";
-    // Réservé au dernier moment : le lien part 30 min après la confirmation, pas deux messages d'affilée.
-    if (!sent.r60 && sinceConfirm >= 30 * MIN && now >= start - 60 * MIN && now < start - 5 * MIN) return "r60";
-    if (!sent.r180 && !sent.r60 && !justConfirmed && now >= start - 180 * MIN && now < start - 75 * MIN) return "r180";
-    return null;
-  }
-  // Après le call : il faut que Kelly ait dit « Show up » ou « No show » (jusqu'à 48 h après).
-  if (start < since || now < end || now > start + 48 * 60 * MIN) return null;
-  if (call.status === "done" && !sent.after) return "after";
-  if (call.status === "no-show" && !sent.missed) return "missed";
+  // 1. Réservé tout seul sur le site, il y a moins de 6 h : confirmation tout de suite.
+  if (!sent.confirm && call.source === "ibostate" && created >= since && now - created < 6 * 60 * MIN && start > now) return "confirm";
+  const sinceConfirm = sent.confirm ? now - Date.parse(sent.confirm) : Infinity;
+
+  // 3. À l'heure du call, et seulement là (jusqu'à 10 min après) : « je vous attends sur le Zoom ».
+  if (!sent.start && now >= start - MIN && now < start + 10 * MIN) return "start";
+
+  // 2. 2 h avant, dans une fenêtre fermée : jamais collé à la confirmation, jamais en retard.
+  if (!sent.r120 && sinceConfirm >= 30 * MIN && now >= start - 120 * MIN && now < start - 10 * MIN) return "r120";
+
   return null;
 }
 
@@ -384,7 +336,7 @@ function linkOf(store: CloserStore, call: CloserCall) {
 
 async function deliver(store: CloserStore, settings: AutoSettings, kind: AutoKind, target: { email: string; phone: string }, call: MessageCall) {
   const message = messageFor(kind, call);
-  const invite = kind === "confirm" ? inviteFor(call, store.mail?.address ?? "") : undefined;
+  const invite = kind === "confirm" || kind === "r120" ? inviteFor(call, store.mail?.address ?? "") : undefined;
   const email = !settings.email ? "coupé" : target.email ? await sendEmail(store, target.email, message.subject, message.email, invite) : "pas d'adresse";
   const sms = !settings.sms ? "coupé" : target.phone ? await sendSms(settings, target.phone, message.sms) : "pas de numéro";
   return { email, sms };
@@ -454,7 +406,7 @@ export async function sendAutoTest(target: { email: string; phone: string; kind?
     durationMin: 15,
     link: closer?.meetUrl || "",
   };
-  const kinds: AutoKind[] = !target.kind || target.kind === "all" ? ["confirm", "r180", "r60", "start", "after", "missed"] : [target.kind];
+  const kinds: AutoKind[] = !target.kind || target.kind === "all" ? ["confirm", "r120", "start"] : [target.kind];
   const results: Array<{ kind: AutoKind; email: string; sms: string }> = [];
   for (const kind of kinds) {
     const result = await deliver(store, settings, kind, target, call);

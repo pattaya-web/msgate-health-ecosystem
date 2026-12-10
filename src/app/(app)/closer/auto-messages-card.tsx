@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * rappels, un test vers soi-même et le journal des envois.
  */
 
-type Kind = "confirm" | "r180" | "r60" | "after" | "missed";
+type Kind = "confirm" | "r120" | "start";
 type View = {
   settings: { email: boolean; sms: boolean; telegramMention: string; since: string };
   mailbox: string;
@@ -23,11 +23,9 @@ type View = {
 };
 
 const KIND_LABEL: Record<string, string> = {
-  confirm: "Confirmation",
-  r180: "Rappel 3 h",
-  r60: "Rappel 1 h",
-  after: "Merci (Show up)",
-  missed: "Nouveau créneau (No show)",
+  confirm: "Confirmation (Zoom + agenda)",
+  r120: "Rappel 2 h (Zoom + agenda)",
+  start: "C'est l'heure (Zoom)",
   test: "Test",
 };
 
@@ -35,13 +33,10 @@ const card = "rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.06] dark:bg-slat
 const field = "h-9 w-full rounded-lg bg-slate-50 px-3 text-[13px] outline-none ring-1 ring-slate-900/10 focus:bg-white dark:bg-slate-800 dark:ring-white/10";
 
 const TIMELINE: Array<[string, string, string]> = [
-  ["Réservation", "Prospect : mail + SMS de confirmation, avec « Ajouter à l'agenda »", "s'il a réservé tout seul sur ibostate.com"],
-  ["3 h avant", "Prospect : mail + SMS de rappel", ""],
-  ["2 h avant", "Kelly : rappel Telegram avec le nom du lead", "confirmé ou non"],
-  ["1 h avant", "Prospect : mail + SMS avec le lien Zoom", ""],
+  ["Réservation", "Prospect : mail + SMS de confirmation, lien Zoom et « Ajouter à l'agenda »", "s'il a réservé tout seul sur ibostate.com"],
+  ["2 h avant", "Prospect : mail + SMS de rappel, lien Zoom et agenda · Kelly : rappel Telegram", "3 mails au prospect en tout, pas un de plus"],
   ["30 min avant", "Kelly : « tu as un call dans 30 minutes avec X »", ""],
-  ["À l'heure", "Prospect : « c'est l'heure, rejoins ici » · Kelly : « rejoins le Zoom »", ""],
-  ["Après le call", "Prospect : merci (Show up) ou nouveau créneau (No show)", "dès que Kelly a marqué Show up / No show"],
+  ["À l'heure", "Prospect : « je vous attends sur le Zoom » · Kelly : « rejoins le Zoom »", ""],
 ];
 
 function short(iso: string, tz: string) {
