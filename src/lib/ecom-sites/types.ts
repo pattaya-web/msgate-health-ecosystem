@@ -299,6 +299,8 @@ export type EcomSite = {
    * sont générés, jamais repris du site modèle.
    */
   heroImageUrl?: string;
+  /** La même bannière en format vertical, générée pour le téléphone (10/12/2026). */
+  heroMobileImageUrl?: string;
   /**
    * Enchaînement des blocs de la page d'accueil, relevé sur le site copié.
    *

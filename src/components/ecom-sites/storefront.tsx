@@ -592,22 +592,33 @@ export function HomeView({ site }: { site: EcomSite }) {
           toute la largeur et le texte passe dessus — c'est exactement le cadrage
           demandé au moment de la générer, avec le vide réservé pour le titre. */}
       {site.heroImageUrl ? (
-        <section className="relative isolate overflow-hidden bg-[color:var(--wash)]">
+        <section className={cn("relative isolate overflow-hidden bg-[color:var(--wash)]", site.heroMobileImageUrl && "min-h-[82vh] md:min-h-0")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={fastImage(site.heroImageUrl)}
             alt=""
             data-image-key="hero"
-            className="hero-media absolute inset-0 -z-10 h-full w-full object-cover"
+            className={cn("hero-media absolute inset-0 -z-10 h-full w-full object-cover", site.heroMobileImageUrl && "hidden md:block")}
           />
+          {/* Sur téléphone : la bannière verticale générée pour lui, le produit en bas, le titre en haut. */}
+          {site.heroMobileImageUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={fastImage(site.heroMobileImageUrl)} alt="" data-image-key="hero-mobile" className="hero-media absolute inset-0 -z-10 h-full w-full object-cover md:hidden" />
+          ) : null}
           {/* Le voile garantit la lisibilité quelle que soit l'image sortie. */}
           <div
-            className="absolute inset-0 -z-10"
+            className={cn("absolute inset-0 -z-10", site.heroMobileImageUrl && "hidden md:block")}
             style={{
               background:
                 "linear-gradient(100deg, rgba(255,255,255,.96) 0%, rgba(255,255,255,.88) 38%, rgba(255,255,255,.35) 62%, rgba(255,255,255,0) 82%)",
             }}
           />
+          {site.heroMobileImageUrl ? (
+            <div
+              className="absolute inset-0 -z-10 md:hidden"
+              style={{ background: "linear-gradient(180deg, rgba(255,255,255,.94) 0%, rgba(255,255,255,.8) 38%, rgba(255,255,255,.15) 62%, rgba(255,255,255,0) 80%)" }}
+            />
+          ) : null}
           <div className="wrap py-20 md:py-32">
             <div className="max-w-[min(560px,100%)]">
               {site.tagline ? <p className="eyebrow">{site.tagline}</p> : null}

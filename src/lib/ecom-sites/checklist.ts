@@ -53,7 +53,18 @@ function check(
   return { id, group, label, status, detail };
 }
 
+/**
+ * Retirés de la checklist (Mady, 10/12/2026) : on ne garde que ce que regarde
+ * l'underwriter. Plus de « modalités réelles », de validation des fiches, de
+ * photos fidèles ni de promesses à justifier — et donc plus de blocage dessus.
+ */
+const NOT_UNDERWRITER = new Set(["operations", "facts-review", "facts-missing", "image-match", "claims", "claims-soft"]);
+
 export function evaluateSite(site: EcomSite): CheckItem[] {
+  return evaluateAll(site).filter((item) => !NOT_UNDERWRITER.has(item.id));
+}
+
+function evaluateAll(site: EcomSite): CheckItem[] {
   const items: CheckItem[] = [];
 
   /* ---------------- Identité légale ---------------- */

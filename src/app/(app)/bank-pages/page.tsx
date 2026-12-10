@@ -28,9 +28,7 @@ export default function BankPagesAdminPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50">Bank pages · générateur de boutiques</h1>
-        <p className="text-[12px] text-slate-500">
-          Colle un site modèle, donne un nom, dépose la LLC : la boutique US (achat unique) sort avec ses images de marque, modifiable dans l&apos;aperçu.
-        </p>
+        <p className="text-[12px] text-slate-500">Un site de référence → ta marque → ta LLC → la boutique sort toute seule.</p>
       </div>
 
       {/* Le parcours de mise en ligne, toujours sous la main : on ne le refait pas souvent, on l'oublie. */}

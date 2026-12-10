@@ -166,6 +166,15 @@ function slotsFor(site: EcomSite): Slot[] {
         "Wide homepage banner: the product in real everyday use, whoever uses it caught mid-moment, not posing. Generous empty space on one side for a headline."
       ),
     },
+    // La bannière du téléphone : la même idée en vertical, pas un recadrage de la large.
+    {
+      key: "hero-mobile",
+      product: heroProduct,
+      prompt: scene(
+        heroProduct,
+        "Tall vertical homepage banner for a phone screen: the product in real everyday use, whoever uses it caught mid-moment, not posing, placed in the lower half of the frame. Calm, uncluttered upper third (soft wall, sky or background) for a headline."
+      ),
+    },
   ];
 
   site.categories.slice(0, 4).forEach((category) => {
@@ -246,7 +255,7 @@ export async function POST(request: Request) {
         const taskId = await createKieTask(MODEL_WITH_PRODUCT, {
           prompt: `${WITH_PRODUCT} ${slot.prompt}`,
           input_urls: [absoluteUrl(slot.product.imageUrl)],
-          aspect_ratio: slot.key === "hero" ? "16:9" : "4:3",
+          aspect_ratio: slot.key === "hero" ? "16:9" : slot.key === "hero-mobile" ? "3:4" : "4:3",
           resolution: "1K",
         });
         jobs.push({ key: slot.key, taskId, error: null });

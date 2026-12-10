@@ -48,41 +48,185 @@ type Llc = {
 
 const EMPTY_LLC: Llc = { legalName: "", stateOfIncorporation: "", addressLine: "", city: "", region: "", postalCode: "" };
 
-/** Un logo écrit, quand on n'en a pas : net, à la couleur de la marque, prêt en une seconde. */
-const WORDMARKS = {
-  serif: { label: "Élégant", family: "Georgia, 'Times New Roman', serif", weight: 400, spacing: 0.22, upper: true, dot: false },
-  sans: { label: "Fort", family: "'Arial Black', 'Helvetica Neue', Arial, sans-serif", weight: 900, spacing: 0.04, upper: true, dot: false },
-  soft: { label: "Doux", family: "'Trebuchet MS', 'Segoe UI', sans-serif", weight: 700, spacing: 0, upper: false, dot: true },
-} as const;
-type WordmarkStyle = keyof typeof WORDMARKS;
+/**
+ * Un logo écrit, quand on n'en a pas : dix façons différentes (10/12/2026, les
+ * trois d'avant se répétaient d'une boutique à l'autre). Dessiné au canvas,
+ * à la couleur de la marque : l'aperçu du choix est exactement le fichier posé.
+ */
+const WORDMARK_STYLES = ["serif", "sans", "soft", "monogram", "badge", "underline", "twotone", "frame", "script", "tech"] as const;
+type WordmarkStyle = (typeof WORDMARK_STYLES)[number];
+const INK = "#1f2937";
+
+function drawWordmark(name: string, color: string, style: WordmarkStyle): string {
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas indisponible");
+  const S = 140;
+  const pad = 24;
+  const font = (weight: number | string, size: number, family: string, spacing = 0) => {
+    ctx.font = `${weight} ${size}px ${family}`;
+    (ctx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${Math.round(spacing * size)}px`;
+  };
+  const measure = (text: string) => Math.ceil(ctx.measureText(text).width);
+  /** Redimensionner efface le canvas et ses réglages : on peint après. */
+  const finish = (width: number, height: number, paint: () => void) => {
+    canvas.width = Math.max(1, Math.ceil(width));
+    canvas.height = Math.max(1, Math.ceil(height));
+    ctx.textBaseline = "middle";
+    paint();
+    return canvas.toDataURL("image/png");
+  };
+  const clean = name.trim() || "Brand";
+
+  switch (style) {
+    case "serif":
+    case "sans":
+    case "soft":
+    case "script": {
+      const spec = {
+        serif: { weight: 400, family: "Georgia, 'Times New Roman', serif", spacing: 0.22, text: clean.toUpperCase() },
+        sans: { weight: 900, family: "'Arial Black', 'Helvetica Neue', Arial, sans-serif", spacing: 0.04, text: clean.toUpperCase() },
+        soft: { weight: 700, family: "'Trebuchet MS', 'Segoe UI', sans-serif", spacing: 0, text: clean.toLowerCase() },
+        script: { weight: 400, family: "'Segoe Script', 'Brush Script MT', 'Lucida Handwriting', cursive", spacing: 0, text: clean },
+      }[style];
+      const set = () => font(spec.weight, S, spec.family, spec.spacing);
+      set();
+      const width = measure(spec.text);
+      const dot = style === "soft" ? Math.round(S * 0.16) : 0;
+      return finish(width + pad * 2 + dot * 3, S * 1.45, () => {
+        set();
+        ctx.fillStyle = color;
+        ctx.fillText(spec.text, pad, canvas.height / 2);
+        if (dot) {
+          ctx.beginPath();
+          ctx.arc(pad + width + dot * 1.6, canvas.height / 2 + S * 0.28, dot, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+    case "monogram": {
+      const D = S * 1.15;
+      const set = () => font(600, S * 0.78, "'Segoe UI', 'Helvetica Neue', Arial, sans-serif", 0.01);
+      set();
+      const width = measure(clean);
+      const gap = S * 0.3;
+      return finish(pad + D + gap + width + pad, D + pad * 2, () => {
+        const cy = canvas.height / 2;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(pad + D / 2, cy, D / 2, 0, Math.PI * 2);
+        ctx.fill();
+        font(700, S * 0.66, "Georgia, 'Times New Roman', serif");
+        ctx.fillStyle = "#ffffff";
+        ctx.textAlign = "center";
+        ctx.fillText(clean.charAt(0).toUpperCase(), pad + D / 2, cy + S * 0.03);
+        ctx.textAlign = "left";
+        set();
+        ctx.fillStyle = INK;
+        ctx.fillText(clean, pad + D + gap, cy);
+      });
+    }
+    case "badge": {
+      const text = clean.toUpperCase();
+      const set = () => font(800, S * 0.72, "'Segoe UI', 'Helvetica Neue', Arial, sans-serif", 0.12);
+      set();
+      const width = measure(text);
+      const px = S * 0.5;
+      const boxH = S * 1.35;
+      return finish(width + px * 2 + 8, boxH + 8, () => {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.roundRect(4, 4, canvas.width - 8, boxH, S * 0.28);
+        ctx.fill();
+        set();
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(text, 4 + px, 4 + boxH / 2);
+      });
+    }
+    case "underline": {
+      const set = () => font("italic 400", S, "Georgia, 'Times New Roman', serif", 0);
+      set();
+      const width = measure(clean);
+      return finish(width + pad * 2, S * 1.7, () => {
+        set();
+        ctx.fillStyle = INK;
+        ctx.fillText(clean, pad, S * 0.7);
+        ctx.fillStyle = color;
+        ctx.fillRect(pad + 4, S * 1.3, Math.max(width * 0.32, S * 0.9), S * 0.1);
+      });
+    }
+    case "twotone": {
+      const words = clean.split(/\s+/);
+      const first = words.length > 1 ? words[0] : clean.slice(0, Math.ceil(clean.length / 2));
+      const rest = words.length > 1 ? ` ${words.slice(1).join(" ")}` : clean.slice(first.length);
+      const set = () => font(800, S, "'Segoe UI', 'Helvetica Neue', Arial, sans-serif", -0.02);
+      set();
+      const w1 = measure(first);
+      const w2 = measure(rest);
+      return finish(w1 + w2 + pad * 2, S * 1.45, () => {
+        set();
+        ctx.fillStyle = color;
+        ctx.fillText(first, pad, canvas.height / 2);
+        ctx.fillStyle = INK;
+        ctx.fillText(rest, pad + w1, canvas.height / 2);
+      });
+    }
+    case "frame": {
+      const text = clean.toUpperCase();
+      const set = () => font(600, S * 0.66, "'Century Gothic', 'Segoe UI', Arial, sans-serif", 0.3);
+      set();
+      const width = measure(text);
+      const line = S * 0.05;
+      const px = S * 0.45;
+      const boxH = S * 1.3;
+      return finish(width + px * 2 + line * 2, boxH + line * 2, () => {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = line;
+        ctx.strokeRect(line / 2, line / 2, canvas.width - line, canvas.height - line);
+        set();
+        ctx.fillStyle = color;
+        ctx.fillText(text, line + px, canvas.height / 2);
+      });
+    }
+    case "tech": {
+      const text = clean.toLowerCase().replace(/\s+/g, "");
+      const set = () => font(700, S * 0.9, "Consolas, 'Courier New', monospace", -0.02);
+      set();
+      const mark = "/";
+      const wm = measure(mark);
+      const width = measure(text);
+      return finish(wm + width + pad * 2 + S * 0.1, S * 1.4, () => {
+        set();
+        ctx.fillStyle = color;
+        ctx.fillText(mark, pad, canvas.height / 2);
+        ctx.fillStyle = INK;
+        ctx.fillText(text, pad + wm + S * 0.1, canvas.height / 2);
+      });
+    }
+  }
+}
 
 async function renderWordmark(name: string, color: string, style: WordmarkStyle): Promise<string> {
-  const spec = WORDMARKS[style];
-  const text = spec.upper ? name.toUpperCase() : name.toLowerCase();
-  const size = 140;
-  const pad = 24;
-  const canvas = document.createElement("canvas");
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas indisponible");
-  const setup = () => {
-    context.font = `${spec.weight} ${size}px ${spec.family}`;
-    (context as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${Math.round(spec.spacing * size)}px`;
-  };
-  setup();
-  const textWidth = Math.ceil(context.measureText(text).width);
-  const dot = spec.dot ? Math.round(size * 0.16) : 0;
-  canvas.width = textWidth + pad * 2 + (dot ? dot * 3 : 0);
-  canvas.height = Math.round(size * 1.35);
-  setup();
-  context.fillStyle = color;
-  context.textBaseline = "middle";
-  context.fillText(text, pad, canvas.height / 2);
-  if (dot) {
-    context.beginPath();
-    context.arc(pad + textWidth + dot * 1.6, canvas.height / 2 + size * 0.28, dot, 0, Math.PI * 2);
-    context.fill();
+  return drawWordmark(name, color, style);
+}
+
+/** Les logos écrits utilisés récemment (toutes boutiques) : le prochain en prend un autre. */
+const USED_MARKS_KEY = "msgate-store-wordmarks";
+function freshWordmark(): WordmarkStyle {
+  let recent: WordmarkStyle[] = [];
+  try {
+    recent = JSON.parse(localStorage.getItem(USED_MARKS_KEY) || "[]") as WordmarkStyle[];
+  } catch {
+    /* rien */
   }
-  return canvas.toDataURL("image/png");
+  const free = WORDMARK_STYLES.filter((style) => !recent.includes(style));
+  const chosen = (free.length ? free : [...WORDMARK_STYLES])[Math.floor(Math.random() * (free.length || WORDMARK_STYLES.length))];
+  try {
+    localStorage.setItem(USED_MARKS_KEY, JSON.stringify([...recent, chosen].slice(-6)));
+  } catch {
+    /* rien */
+  }
+  return chosen;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -217,7 +361,7 @@ function freshDesign(model: string) {
   const free = LOOKS.filter((look) => !used.has(look.id));
   const look = pick(free.length ? free : LOOKS).id;
   const palette = pick(PALETTES);
-  const wordmark = pick(Object.keys(WORDMARKS) as WordmarkStyle[]);
+  const wordmark = freshWordmark();
   return { look, palette, wordmark };
 }
 
@@ -242,6 +386,23 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
   const [secondary, setSecondary] = useState("#f3f4f6");
   const [logo, setLogo] = useState("");
   const [style, setStyle] = useState<WordmarkStyle>("serif");
+  // Les dix logos écrits, dessinés au nom tapé : l'aperçu est le fichier qui sera posé.
+  const [markPreviews, setMarkPreviews] = useState<Partial<Record<WordmarkStyle, string>>>({});
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const text = brand.trim() || "Ta marque";
+      const next: Partial<Record<WordmarkStyle, string>> = {};
+      for (const key of WORDMARK_STYLES) {
+        try {
+          next[key] = drawWordmark(text, primary, key);
+        } catch {
+          /* aperçu texte */
+        }
+      }
+      setMarkPreviews(next);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [brand, primary]);
   const [llc, setLlc] = useState<Llc>(EMPTY_LLC);
   const [llcNote, setLlcNote] = useState("");
   const [llcBusy, setLlcBusy] = useState(false);
@@ -419,17 +580,19 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
           // Chaque visuel à sa place : bannière, scène n°, image de catégorie.
           const place = (site: EcomSite): Partial<EcomSite> => {
             let heroImageUrl = site.heroImageUrl;
+            let heroMobileImageUrl = site.heroMobileImageUrl;
             const lifestyleUrls = [...(site.lifestyleUrls ?? [])];
             let categories = site.categories;
             for (const item of ready) {
               if (item.key === "hero") heroImageUrl = item.url;
+              else if (item.key === "hero-mobile") heroMobileImageUrl = item.url;
               else if (item.key.startsWith("lifestyle:")) lifestyleUrls[Number(item.key.slice(10)) || 0] = item.url;
               else if (item.key.startsWith("category:")) {
                 const id = item.key.slice(9);
                 categories = categories.map((category) => (category.id === id ? { ...category, imageUrl: item.url } : category));
               }
             }
-            return { heroImageUrl, lifestyleUrls: lifestyleUrls.filter(Boolean), categories };
+            return { heroImageUrl, heroMobileImageUrl, lifestyleUrls: lifestyleUrls.filter(Boolean), categories };
           };
           const stored = await readSite(siteId);
           if (stored) await patchSite(siteId, place(stored));
@@ -706,8 +869,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
               <div>
                 <span className="mb-2 block text-[14px] font-semibold">Le logo</span>
                 <div className="flex flex-wrap items-center gap-2">
-                  {(Object.keys(WORDMARKS) as WordmarkStyle[]).map((key) => {
-                    const item = WORDMARKS[key];
+                  {WORDMARK_STYLES.map((key) => {
                     return (
                       <button
                         key={key}
@@ -718,9 +880,12 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
                         }}
                         className={cn("flex h-12 max-w-[200px] items-center overflow-hidden rounded-xl bg-white px-3 ring-1", !logo && style === key ? "ring-[3px] ring-sky-500" : "ring-slate-900/10 dark:ring-white/10")}
                       >
-                        <span className="truncate text-[17px] leading-none" style={{ fontFamily: item.family, fontWeight: item.weight, letterSpacing: `${item.spacing}em`, color: primary }}>
-                          {(item.upper ? brandText.toUpperCase() : brandText.toLowerCase()) + (item.dot ? "." : "")}
-                        </span>
+                        {markPreviews[key] ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={markPreviews[key]} alt="" className="h-8 w-auto max-w-[170px] object-contain" />
+                        ) : (
+                          <span className="truncate text-[15px]" style={{ color: primary }}>{brandText}</span>
+                        )}
                       </button>
                     );
                   })}

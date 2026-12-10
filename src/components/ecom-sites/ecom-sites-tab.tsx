@@ -23,7 +23,7 @@ import { LivePreview } from "@/components/ecom-sites/live-preview";
 import { MessagesInbox } from "@/components/ecom-sites/messages-inbox";
 import { ExpressBuilder, llcDoc } from "@/components/ecom-sites/express-builder";
 import { LOOKS, lookOf } from "@/lib/ecom-sites/looks";
-import { ClaimsPanel, OperationsPanel, ProductFactsPanel, PublishPanel, ReviewBadge } from "@/components/ecom-sites/review-panels";
+import { ProductFactsPanel, PublishPanel } from "@/components/ecom-sites/review-panels";
 import { assuranceItems, BLOCK_LABELS, newSectionId, sectionsOf } from "@/lib/ecom-sites/sections";
 import { blankPage, navItems } from "@/lib/ecom-sites/pages";
 import { applyTextEdit } from "@/lib/ecom-sites/text-edits";
@@ -607,6 +607,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
       let next = { ...current };
       for (const item of items) {
         if (item.key === "hero") next.heroImageUrl = item.url;
+        else if (item.key === "hero-mobile") next.heroMobileImageUrl = item.url;
         else if (item.key.startsWith("lifestyle:")) {
           /*
            * Une ambiance remplace celle de sa place, elle ne s'y ajoute pas.
@@ -1247,6 +1248,8 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
     if (!draft) return null;
     if (key === "hero")
       return { label: "Bannière d'accueil", current: src, apply: (url) => patchDraft({ heroImageUrl: url }) };
+    if (key === "hero-mobile")
+      return { label: "Bannière d'accueil (téléphone)", current: src, apply: (url) => patchDraft({ heroMobileImageUrl: url }) };
     if (key === "about")
       return { label: "Photo de l'à-propos", current: src, apply: (url) => patchDraft({ aboutImageUrl: url }) };
     if (key.startsWith("category:")) {
@@ -1810,6 +1813,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
       >
       {/* ---------------- Colonne gauche : liste + création ---------------- */}
       <div className="space-y-3">
+        {detailed ? (
         <div className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
           <p className={label}>Nouveau site</p>
           <input
@@ -1836,6 +1840,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
             Créer
           </button>
         </div>
+        ) : null}
 
         <div className="space-y-1.5">
           {loading ? (
@@ -1881,7 +1886,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
       {/* ---------------- Colonne droite : éditeur ---------------- */}
       {!draft ? (
         <div className="grid place-items-center rounded-2xl bg-white p-10 text-[12px] text-slate-400 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
-          Sélectionne un site, ou crée-en un.
+          Clique sur une boutique pour la modifier.
         </div>
       ) : (
         <div className="space-y-3">
@@ -1934,6 +1939,76 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
           </div>
 
           {/* Identité */}
+          {/* La checklist de l'underwriter d'abord : c'est ce qu'on vient chercher. */}
+          <Section
+            title="Checklist underwriter"
+            right={
+              score ? (
+                <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", score.ready ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700")}>
+                  {score.ok}/{score.total} · {score.fails} bloquant(s) · {score.warns} avertissement(s)
+                </span>
+              ) : null
+            }
+          >
+            {/* Ce qui manque d'abord, et en clair : on ouvre cette liste pour
+                savoir quoi remplir, pas pour relire ce qui est déjà bon. */}
+            {checklist.some((item) => item.status !== "ok") ? (
+              <div className="mb-2 rounded-xl bg-amber-50 p-2.5 dark:bg-amber-500/10">
+                <p className="mb-1.5 text-[12px] font-semibold text-amber-800 dark:text-amber-300">
+                  {checklist.filter((item) => item.status === "fail").length} bloquant(s) ·{" "}
+                  {checklist.filter((item) => item.status === "warn").length} à vérifier
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {checklist
+                    .filter((item) => item.status !== "ok")
+                    .map((item) => (
+                      <span
+                        key={item.id}
+                        title={item.detail}
+                        className={cn(
+                          "rounded-md px-1.5 py-0.5 text-[11px] font-medium",
+                          item.status === "fail"
+                            ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
+                            : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                        )}
+                      >
+                        {item.label}
+                      </span>
+                    ))}
+                </div>
+              </div>
+            ) : (
+              <p className="mb-2 rounded-xl bg-emerald-50 p-2.5 text-[12px] font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                Tous les champs sont remplis.
+              </p>
+            )}
+
+            <p className="mb-2 text-[11px] text-slate-400">
+              Enregistre pour rafraîchir. « OK » veut dire présent et cohérent, pas vérifié : l&apos;underwriter
+              appelle le numéro et écrit à l&apos;adresse.
+            </p>
+            <div className="space-y-1">
+              {[...checklist]
+                .sort((a, b) => {
+                  // Les manques remontent : c'est ce qu'on vient chercher.
+                  const rank = { fail: 0, warn: 1, ok: 2 } as const;
+                  return rank[a.status] - rank[b.status];
+                })
+                .map((item) => (
+                <div key={item.id} className="flex gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 dark:bg-slate-800/60">
+                  <span className={cn("mt-0.5 shrink-0", STATUS_STYLE[item.status])}>
+                    {item.status === "ok" ? <Check className="h-3.5 w-3.5" /> : item.status === "warn" ? <TriangleAlert className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-medium">{item.label}</p>
+                    <p className="text-[11px] text-slate-400">{item.detail}</p>
+                  </div>
+                  <span className="ml-auto shrink-0 text-[10px] uppercase tracking-wide text-slate-300">{item.group}</span>
+                </div>
+              ))}
+            </div>
+          </Section>
+
           <Section title="Identité">
             <div className="grid gap-2 sm:grid-cols-2">
               <Labelled text="Marque">
@@ -2099,7 +2174,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
           </Section>
 
           {/* Pages ajoutées : reprises d'une adresse, ou écrites ici */}
-          <Section title="Pages" right={<span className="text-[10px] text-slate-400">dans le menu, entre About et Shipping</span>}>
+          <Section fold title="Pages" right={<span className="text-[10px] text-slate-400">dans le menu, entre About et Shipping</span>}>
             <p className="mb-2 text-[11px] text-slate-500">
               Colle l&apos;adresse d&apos;une page d&apos;un autre site : son contenu arrive sans le header ni le footer, rendu avec les tiens, et tout se
               modifie dans l&apos;aperçu.
@@ -2481,7 +2556,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
 
           {/* Mise en page : l'ordre, le cadrage, l'espacement, et de quoi
               ajouter ce que le modele copie n'avait pas. */}
-          <Section title="Mise en page de l&apos;accueil">
+          <Section fold title="Mise en page de l&apos;accueil">
             <p className="mb-3 text-[11px] leading-relaxed text-slate-400">
               L&apos;ordre vient du site copie. Reordonne avec les fleches, masque ce que tu ne veux pas,
               change le cadrage et l&apos;espacement. Un bloc vide ne s&apos;affiche pas.
@@ -2759,7 +2834,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
               les politiques, trois liens de boutique, trois cartes de paiement.
               Ce qui se recoupe reste deduit — le bloc contact ne se retape pas,
               il se retire. Le reste s'ecrit. */}
-          <Section title="Pied de page">
+          <Section fold title="Pied de page">
             <div className="space-y-3">
               <Labelled text="Phrase d&apos;identite">
                 <textarea
@@ -3177,7 +3252,6 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
                             doublon
                           </span>
                         ) : null}
-                        <ReviewBadge product={product} />
                       </p>
                       <p className="truncate text-[11px] text-slate-400">{product.subtitle}</p>
                     </div>
@@ -3349,83 +3423,6 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
             />
           </Section>
 
-          <Section title="Fonctionnement réel">
-            <OperationsPanel site={draft} onPatch={patchDraft} />
-          </Section>
-
-          <Section title="Promesses à justifier">
-            <ClaimsPanel site={draft} onPatch={patchDraft} />
-          </Section>
-
-          {/* Checklist */}
-          <Section
-            title="Contrôle avant publication"
-            right={
-              score ? (
-                <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", score.ready ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700")}>
-                  {score.ok}/{score.total} · {score.fails} bloquant(s) · {score.warns} avertissement(s)
-                </span>
-              ) : null
-            }
-          >
-            {/* Ce qui manque d'abord, et en clair : on ouvre cette liste pour
-                savoir quoi remplir, pas pour relire ce qui est déjà bon. */}
-            {checklist.some((item) => item.status !== "ok") ? (
-              <div className="mb-2 rounded-xl bg-amber-50 p-2.5 dark:bg-amber-500/10">
-                <p className="mb-1.5 text-[12px] font-semibold text-amber-800 dark:text-amber-300">
-                  {checklist.filter((item) => item.status === "fail").length} bloquant(s) ·{" "}
-                  {checklist.filter((item) => item.status === "warn").length} à vérifier
-                </p>
-                <div className="flex flex-wrap gap-1">
-                  {checklist
-                    .filter((item) => item.status !== "ok")
-                    .map((item) => (
-                      <span
-                        key={item.id}
-                        title={item.detail}
-                        className={cn(
-                          "rounded-md px-1.5 py-0.5 text-[11px] font-medium",
-                          item.status === "fail"
-                            ? "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
-                        )}
-                      >
-                        {item.label}
-                      </span>
-                    ))}
-                </div>
-              </div>
-            ) : (
-              <p className="mb-2 rounded-xl bg-emerald-50 p-2.5 text-[12px] font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-                Tous les champs sont remplis.
-              </p>
-            )}
-
-            <p className="mb-2 text-[11px] text-slate-400">
-              Enregistre pour rafraîchir. « OK » veut dire présent et cohérent, pas vérifié : l&apos;underwriter
-              appelle le numéro et écrit à l&apos;adresse.
-            </p>
-            <div className="space-y-1">
-              {[...checklist]
-                .sort((a, b) => {
-                  // Les manques remontent : c'est ce qu'on vient chercher.
-                  const rank = { fail: 0, warn: 1, ok: 2 } as const;
-                  return rank[a.status] - rank[b.status];
-                })
-                .map((item) => (
-                <div key={item.id} className="flex gap-2 rounded-lg bg-slate-50 px-2.5 py-1.5 dark:bg-slate-800/60">
-                  <span className={cn("mt-0.5 shrink-0", STATUS_STYLE[item.status])}>
-                    {item.status === "ok" ? <Check className="h-3.5 w-3.5" /> : item.status === "warn" ? <TriangleAlert className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-medium">{item.label}</p>
-                    <p className="text-[11px] text-slate-400">{item.detail}</p>
-                  </div>
-                  <span className="ml-auto shrink-0 text-[10px] uppercase tracking-wide text-slate-300">{item.group}</span>
-                </div>
-              ))}
-            </div>
-          </Section>
         </div>
       )}
 
@@ -3540,7 +3537,21 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
   );
 }
 
-function Section({ title, right, children }: { title: string; right?: React.ReactNode; children: React.ReactNode }) {
+function Section({ title, right, children, fold = false }: { title: string; right?: React.ReactNode; children: React.ReactNode; fold?: boolean }) {
+  // Les réglages qu'on touche rarement restent repliés : un clic sur le titre les ouvre.
+  if (fold)
+    return (
+      <details className="group rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1 text-[12px] font-semibold text-slate-900 dark:text-slate-100">
+            <ChevronDown className="h-3.5 w-3.5 -rotate-90 transition-transform group-open:rotate-0" />
+            {title}
+          </span>
+          {right}
+        </summary>
+        <div className="mt-2.5">{children}</div>
+      </details>
+    );
   return (
     <div className="rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
       <div className="mb-2.5 flex items-center justify-between gap-2">
