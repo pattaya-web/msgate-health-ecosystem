@@ -35,11 +35,12 @@ const card = "rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.06] dark:bg-slat
 const field = "h-9 w-full rounded-lg bg-slate-50 px-3 text-[13px] outline-none ring-1 ring-slate-900/10 focus:bg-white dark:bg-slate-800 dark:ring-white/10";
 
 const TIMELINE: Array<[string, string, string]> = [
-  ["Réservation", "Prospect : mail + SMS de confirmation", "s'il a réservé tout seul sur ibostate.com"],
+  ["Réservation", "Prospect : mail + SMS de confirmation, avec « Ajouter à l'agenda »", "s'il a réservé tout seul sur ibostate.com"],
   ["3 h avant", "Prospect : mail + SMS de rappel", ""],
   ["2 h avant", "Kelly : rappel Telegram avec le nom du lead", "confirmé ou non"],
   ["1 h avant", "Prospect : mail + SMS avec le lien Meet", ""],
   ["30 min avant", "Kelly : « tu as un call dans 30 minutes avec X »", ""],
+  ["À l'heure", "Prospect : « c'est l'heure, rejoins ici » · Kelly : « rejoins le Meet »", ""],
   ["Après le call", "Prospect : merci (Show up) ou nouveau créneau (No show)", "dès que Kelly a marqué Show up / No show"],
 ];
 
@@ -194,7 +195,7 @@ export function AutoMessagesCard({ tz }: { tz: string }) {
       </div>
 
       <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-        <p className="mb-2 text-[12.5px] font-semibold">Tester sur toi (les 5 messages, avec un faux call dans 3 h)</p>
+        <p className="mb-2 text-[12.5px] font-semibold">Tester sur toi (les 6 messages, avec un faux call dans 3 h)</p>
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <input value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="ton mail" type="email" className={field} />
           <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="ton numéro (+1… ou +33…)" className={field} />

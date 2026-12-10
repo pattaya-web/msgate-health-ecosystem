@@ -105,7 +105,7 @@ export type CloserCall = {
   meetLinkSentAt?: string | null;
   source: "ibostate" | "manual";
   /** Messages automatiques déjà envoyés au prospect (confirm, r180, r60, after, missed → date) : lib/closer/auto-messages.ts. */
-  autoSent?: Partial<Record<"confirm" | "r180" | "r60" | "after" | "missed", string>>;
+  autoSent?: Partial<Record<"confirm" | "r180" | "r60" | "start" | "after" | "missed", string>>;
   createdAt: string;
   updatedAt: string;
 };
