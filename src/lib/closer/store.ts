@@ -239,3 +239,13 @@ export function leadFor(leads: CloserLead[], phone: string, email: string) {
     null
   );
 }
+
+/**
+ * Le lien de visio d'un call : la salle fixe de son closer (le Zoom perso de
+ * Kelly depuis le 10/12/2026) avant le lien reçu à la réservation, pour que
+ * les calls déjà pris passent aussi sur la nouvelle salle.
+ */
+export function callLink(store: Pick<CloserStore, "closers">, call: Pick<CloserCall, "closerId" | "joinUrl">) {
+  const closer = store.closers.find((item) => item.id === call.closerId);
+  return closer?.meetUrl || call.joinUrl || "";
+}

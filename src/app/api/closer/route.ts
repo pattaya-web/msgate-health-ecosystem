@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sessionFromRequest } from "@/lib/auth/request";
 import {
   cleanIdentifier,
+  callLink,
   closerForHost,
   leadFor,
   newAccessToken,
@@ -57,6 +58,7 @@ function viewOf(store: CloserStore, calls: CloserCall[]): CallView[] {
   const leads = new Map(store.leads.map((lead) => [lead.id, lead]));
   return calls.map((call) => ({
     ...call,
+    joinUrl: callLink(store, call),
     lead: (call.leadId && leads.get(call.leadId)) || leadFor(store.leads, call.phone, call.email),
     closerName: (call.closerId && names.get(call.closerId)) || "",
   }));
@@ -76,8 +78,8 @@ function meetOf(store: CloserStore, closer: Closer) {
 function meetingOf(store: CloserStore, lead: CloserLead): Meeting | null {
   const call = [...store.calls].reverse().find((item) => item.status !== "cancelled" && (item.leadId === lead.id || leadFor([lead], item.phone, item.email)));
   if (!call) return null;
-  const { id, startAt, durationMin, status, source, joinUrl, confirmedAt, attendanceAt, welcomeSentAt, meetLinkSentAt } = call;
-  return { id, startAt, durationMin, status, source, joinUrl, confirmedAt, attendanceAt, welcomeSentAt, meetLinkSentAt };
+  const { id, startAt, durationMin, status, source, confirmedAt, attendanceAt, welcomeSentAt, meetLinkSentAt } = call;
+  return { id, startAt, durationMin, status, source, joinUrl: callLink(store, call), confirmedAt, attendanceAt, welcomeSentAt, meetLinkSentAt };
 }
 
 /** Le lead d'un call (pour noter le dernier contact). */

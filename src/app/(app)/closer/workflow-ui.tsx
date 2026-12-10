@@ -151,7 +151,7 @@ export const MESSAGE_TITLE: Record<MessageKey, string> = {
   first: "Message au nouveau lead (sans RDV)",
   welcome: "Bienvenue (il a réservé tout seul)",
   confirm: "Confirmation avant le call",
-  meet: "Lien Google Meet (30 min avant)",
+  meet: "Lien Zoom (30 min avant)",
   reschedule: "Nouveau créneau (absent)",
   relaunch: "Relance (pas de réponse)",
 };
@@ -214,7 +214,7 @@ export function NextStepCard({ candidate, now, isAdmin, onAct, onBook }: { candi
 
         {action.key === "book" && onBook && (
           <button type="button" onClick={onBook} className={cn(big, "w-full bg-sky-600 text-white")}>
-            <CalendarClock className="h-5 w-5" /> Poser le Google Meet
+            <CalendarClock className="h-5 w-5" /> Poser le Zoom
           </button>
         )}
 
@@ -238,7 +238,7 @@ export function NextStepCard({ candidate, now, isAdmin, onAct, onBook }: { candi
 
         {(action.key === "join" || action.key === "ready") && meeting?.joinUrl && (
           <a href={meeting.joinUrl} target="_blank" rel="noreferrer" className={cn(big, "bg-green-600 text-white")}>
-            Rejoindre le Google Meet
+            Rejoindre le Zoom
           </a>
         )}
 
@@ -421,12 +421,12 @@ export function StatusPicker({ candidate, onAct }: { candidate: Candidate; onAct
 
 /* ---------- Tous les messages (au cas où) ---------- */
 
-/** Le bouton « Copier le lien Meet ». */
+/** Le bouton « Copier le lien Zoom ». */
 export function CopyMeetLink({ meeting }: { meeting: Meeting | null }) {
   if (!meeting?.joinUrl) return null;
   return (
-    <button type="button" onClick={() => copyText(meeting.joinUrl, "Lien Meet")} className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 py-3 text-[13px] font-bold dark:bg-slate-800">
-      <Link2 className="h-4 w-4" /> Copier le lien Meet
+    <button type="button" onClick={() => copyText(meeting.joinUrl, "Lien Zoom")} className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 py-3 text-[13px] font-bold dark:bg-slate-800">
+      <Link2 className="h-4 w-4" /> Copier le lien Zoom
     </button>
   );
 }

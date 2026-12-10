@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { ingestKeyOk, phoneKey } from "@/lib/closer/ibostate-link";
-import { readClosers } from "@/lib/closer/store";
+import { callLink, readClosers } from "@/lib/closer/store";
 
 export const dynamic = "force-dynamic";
 
@@ -31,5 +31,7 @@ export async function POST(request: Request) {
     mention: mention.length > 1 ? mention : "",
     confirmed: Boolean(call?.attendanceAt),
     leadReminded: Boolean(call?.autoSent?.r180 || call?.autoSent?.confirm),
+    // Le lien de visio à jour (la salle Zoom de Kelly), même si le rappel a été programmé avec l'ancien Meet.
+    link: call ? callLink(store, call) : "",
   });
 }

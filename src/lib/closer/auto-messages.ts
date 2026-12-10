@@ -19,7 +19,7 @@
  */
 
 import nodemailer from "nodemailer";
-import { readClosers, updateClosers, type CloserCall, type CloserStore } from "@/lib/closer/store";
+import { callLink, readClosers, updateClosers, type CloserCall, type CloserStore } from "@/lib/closer/store";
 
 export type AutoKind = "confirm" | "r180" | "r60" | "start" | "after" | "missed";
 
@@ -379,8 +379,7 @@ export function dueKind(call: CloserCall, settings: AutoSettings, now: number): 
 /* ---------- Envoi ---------- */
 
 function linkOf(store: CloserStore, call: CloserCall) {
-  const closer = store.closers.find((item) => item.id === call.closerId);
-  return call.joinUrl || closer?.meetUrl || "";
+  return callLink(store, call);
 }
 
 async function deliver(store: CloserStore, settings: AutoSettings, kind: AutoKind, target: { email: string; phone: string }, call: MessageCall) {
@@ -450,7 +449,7 @@ export async function sendAutoTest(target: { email: string; phone: string; kind?
     startAt: new Date(Date.now() + 3 * 60 * MIN).toISOString(),
     prospectTz: "America/New_York",
     durationMin: 15,
-    link: closer?.meetUrl || "https://meet.google.com/qas-nsyp-obx",
+    link: closer?.meetUrl || "",
   };
   const kinds: AutoKind[] = !target.kind || target.kind === "all" ? ["confirm", "r180", "r60", "start", "after", "missed"] : [target.kind];
   const results: Array<{ kind: AutoKind; email: string; sms: string }> = [];

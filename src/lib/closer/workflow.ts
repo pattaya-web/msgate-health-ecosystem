@@ -211,11 +211,11 @@ export function nextAction(situation: Situation, now: number): NextAction {
   if (meeting && meeting.status === "booked") {
     const start = Date.parse(meeting.startAt);
     if (ended(meeting, now)) return act("result", "Choose Call Result", "Le call est passé : choisis le résultat", TONE.violet, null);
-    if (now >= start - 10 * 60_000) return act("join", "Join the Call", "C'est l'heure : rejoins le Meet", TONE.ok, null);
-    if (now >= start - 30 * 60_000 && !meeting.meetLinkSentAt) return act("meet-link", "Send Meet Link", "Le call est dans 30 min : envoie-lui le lien Meet", TONE.hot, "meet");
+    if (now >= start - 10 * 60_000) return act("join", "Join the Call", "C'est l'heure : rejoins le Zoom", TONE.ok, null);
+    if (now >= start - 30 * 60_000 && !meeting.meetLinkSentAt) return act("meet-link", "Send Meet Link", "Le call est dans 30 min : envoie-lui le lien Zoom", TONE.hot, "meet");
     if (meeting.source === "ibostate" && !meeting.welcomeSentAt && !meeting.confirmedAt)
       return act("welcome", "Send Welcome Message", "Il a réservé tout seul : ne propose pas d'autre RDV, envoie la bienvenue", TONE.todo, "welcome");
-    if (meeting.attendanceAt) return act("ready", "Ready for the Call", "Présence confirmée : lien Meet 30 min avant", TONE.calm, null, false);
+    if (meeting.attendanceAt) return act("ready", "Ready for the Call", "Présence confirmée : lien Zoom 30 min avant", TONE.calm, null, false);
     if (meeting.confirmedAt) return act("attendance", "Mark Attendance", "Confirmation envoyée : note sa réponse", TONE.soon, null);
     if (start - now > DAY) return act("wait-confirm", "Meeting Booked", "Confirmation à envoyer la veille ou le jour du call", TONE.calm, null, false);
     return act("confirm", "Send Confirmation", "Le call approche : vérifie qu'il sera là", TONE.soon, "confirm");
@@ -223,7 +223,7 @@ export function nextAction(situation: Situation, now: number): NextAction {
 
   if (status === "no-show") return act("reschedule", "Reschedule", "Absent : propose-lui un nouveau créneau", TONE.hot, "reschedule");
   if (status === "call-done") return act("result", "Choose Call Result", "Le call est fait : choisis le résultat", TONE.violet, null);
-  if (status === "interested") return act("book", "Book the Meeting", "Intéressé : pose le Google Meet avec lui", TONE.todo, null);
+  if (status === "interested") return act("book", "Book the Meeting", "Intéressé : pose le Zoom avec lui", TONE.todo, null);
   if (status === "follow-up" || status === "no-answer" || status === "called") {
     if (followUpAt && Date.parse(followUpAt) > now) return act("follow-up-later", "Follow-up Planned", "Relance prévue plus tard", TONE.calm, null, false);
     if (!followUpAt && contactedRecently) return act("wait-reply", "Waiting for Reply", "Déjà contacté : attends 24 h avant de relancer", TONE.calm, null, false);
@@ -243,7 +243,7 @@ export function firstMessageText(name: string) {
     "",
     "You recently filled out a form on our website to become a U.S. Business Representative, with the opportunity to earn $1,000–$2,000 per month in passive income, depending on eligibility.",
     "",
-    "I'd love to schedule a quick 15-minute Google Meet to explain how the program works and review your eligibility.",
+    "I'd love to schedule a quick 15-minute Zoom to explain how the program works and review your eligibility.",
     "",
     "As a thank-you for your time, we're offering a $20 attendance bonus, paid after completing the call!",
     "",
@@ -273,20 +273,20 @@ export function confirmationText(name: string) {
   return [
     `Hey ${firstName(name)}! Kelly here 😊`,
     "",
-    "Just checking in to confirm we're still good for our upcoming Google Meet!",
+    "Just checking in to confirm we're still good for our upcoming Zoom!",
     "",
     "Everything is ready on my end. Are we still good to go?",
   ].join("\n");
 }
 
-/** 30 minutes avant : le lien Google Meet du rendez-vous. */
+/** 30 minutes avant : le lien Zoom du rendez-vous. */
 export function meetLinkText(name: string, link: string) {
   return [
     `Hey ${firstName(name)}! 😊`,
     "",
     "Our call is coming up in 30 minutes!",
     "",
-    "Here's your Google Meet link:",
+    "Here's your Zoom link:",
     link || "[MEETING LINK]",
     "",
     "Looking forward to speaking with you. See you soon!",
@@ -298,7 +298,7 @@ export function rescheduleText(name: string) {
   return [
     `Hi ${firstName(name)}! Kelly here 😊`,
     "",
-    "It looks like we missed each other for our Google Meet. No worries at all!",
+    "It looks like we missed each other for our Zoom. No worries at all!",
     "",
     "Would tomorrow at 11 AM or 4 PM (your local time) work better for you? Your $20 attendance bonus is still waiting for you.",
   ].join("\n");

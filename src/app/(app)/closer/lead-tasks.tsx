@@ -366,7 +366,7 @@ export function LeadSheet({ lead, now, tz, isAdmin, onClose, onAct }: { lead: Le
 
         <div id="lead-booking">
           <p className={cn(step, "flex items-center gap-1.5")}>
-            <CalendarPlus className="h-4 w-4" /> {lead.callAt ? "Son Google Meet" : "Poser le Google Meet (heure chez lui)"}
+            <CalendarPlus className="h-4 w-4" /> {lead.callAt ? "Son Zoom" : "Poser le Zoom (heure chez lui)"}
           </p>
           {lead.callAt ? (
             <div className="mb-5 space-y-2">

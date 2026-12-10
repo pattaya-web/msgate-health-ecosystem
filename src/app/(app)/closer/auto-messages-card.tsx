@@ -38,9 +38,9 @@ const TIMELINE: Array<[string, string, string]> = [
   ["Réservation", "Prospect : mail + SMS de confirmation, avec « Ajouter à l'agenda »", "s'il a réservé tout seul sur ibostate.com"],
   ["3 h avant", "Prospect : mail + SMS de rappel", ""],
   ["2 h avant", "Kelly : rappel Telegram avec le nom du lead", "confirmé ou non"],
-  ["1 h avant", "Prospect : mail + SMS avec le lien Meet", ""],
+  ["1 h avant", "Prospect : mail + SMS avec le lien Zoom", ""],
   ["30 min avant", "Kelly : « tu as un call dans 30 minutes avec X »", ""],
-  ["À l'heure", "Prospect : « c'est l'heure, rejoins ici » · Kelly : « rejoins le Meet »", ""],
+  ["À l'heure", "Prospect : « c'est l'heure, rejoins ici » · Kelly : « rejoins le Zoom »", ""],
   ["Après le call", "Prospect : merci (Show up) ou nouveau créneau (No show)", "dès que Kelly a marqué Show up / No show"],
 ];
 

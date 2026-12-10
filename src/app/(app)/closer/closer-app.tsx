@@ -1110,7 +1110,7 @@ function AdminPanel({ data, onAct }: { data: CloserPayload; onAct: (body: Record
                 <input
                   value={meets[closer.id] ?? closer.meetUrl ?? ""}
                   onChange={(e) => setMeets({ ...meets, [closer.id]: e.target.value })}
-                  placeholder="Son lien Meet (https://meet.google.com/…)"
+                  placeholder="Son lien Zoom (https://zoom.us/j/…)"
                   className={cn(field, "h-8 text-[12px]")}
                   autoCapitalize="none"
                   autoComplete="off"
@@ -1121,7 +1121,7 @@ function AdminPanel({ data, onAct }: { data: CloserPayload; onAct: (body: Record
                   onClick={() =>
                     void onAct(
                       { action: "save-closer", id: closer.id, name: closer.name, identifier: closer.identifier, timezone: closer.timezone, aliases: closer.aliases, meetUrl: meets[closer.id] },
-                      `Lien Meet de ${closer.name} enregistré`
+                      `Lien Zoom de ${closer.name} enregistré`
                     )
                   }
                   className="shrink-0 rounded-lg bg-slate-900 px-2.5 text-[11px] font-semibold text-white disabled:opacity-40 dark:bg-white dark:text-slate-900"
@@ -1176,7 +1176,7 @@ function AdminPanel({ data, onAct }: { data: CloserPayload; onAct: (body: Record
         <div className={card}>
           <h2 className="mb-1 text-[15px] font-bold">Ajouter un call à la main</h2>
           <p className="mb-3 text-[12px] text-slate-500">
-            Le call va à {data.closers.find((closer) => closer.active)?.name ?? "ton closer"}, avec le lien Meet habituel (le même pour tous).
+            Le call va à {data.closers.find((closer) => closer.active)?.name ?? "ton closer"}, avec le lien Zoom habituel (le même pour tous).
           </p>
           <div className="mb-3 grid gap-2 sm:grid-cols-2">
             <input value={call.name} onChange={(e) => setCall({ ...call, name: e.target.value })} placeholder="Nom complet" className={field} />
