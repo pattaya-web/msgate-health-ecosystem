@@ -190,7 +190,7 @@ export function AutoMessagesCard({ tz }: { tz: string }) {
       </div>
 
       <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
-        <p className="mb-2 text-[12.5px] font-semibold">Tester sur toi (les 6 messages, avec un faux call dans 3 h)</p>
+        <p className="mb-2 text-[12.5px] font-semibold">Tester sur toi (les 3 messages, avec un faux call dans 3 h)</p>
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
           <input value={testEmail} onChange={(e) => setTestEmail(e.target.value)} placeholder="ton mail" type="email" className={field} />
           <input value={testPhone} onChange={(e) => setTestPhone(e.target.value)} placeholder="ton numéro (+1… ou +33…)" className={field} />
