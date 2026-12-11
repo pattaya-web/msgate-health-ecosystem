@@ -3,7 +3,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, NotebookPen, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
+import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, ExternalLink, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, NotebookPen, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 import { BrandLogo } from "@/components/layout/brand-logo";
@@ -69,6 +69,7 @@ export const SECTIONS: NavSection[] = [
     items: [
       { href: "/shopify-scraper", label: "Shopify scraper", icon: ShoppingBag },
       { href: "/bank-pages", label: "Bank pages", icon: Landmark },
+      { href: "https://bankpage.io", label: "BankPage.io", icon: ExternalLink },
     ],
   },
   {
@@ -237,6 +238,7 @@ const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: "/bank-pages", label: "Bank pages · boutiques", icon: Landmark },
       { href: "/shopify-scraper", label: "Shopify scraper", icon: ShoppingBag },
+      { href: "https://bankpage.io", label: "BankPage.io", icon: ExternalLink },
     ],
   },
   {
@@ -639,6 +641,8 @@ export function Sidebar({
                         <Link
                           key={item.href}
                           href={item.href}
+                          // Un site extérieur (BankPage.io) s'ouvre dans un nouvel onglet, où la session y est déjà ouverte.
+                          {...(/^https?:\/\//.test(item.href) ? { target: "_blank", rel: "noopener noreferrer" } : {})}
                           onClick={onNavigate}
                           tabIndex={expanded ? 0 : -1}
                           data-active={active ? "true" : "false"}
