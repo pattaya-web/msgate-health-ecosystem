@@ -90,6 +90,7 @@ export async function ingestLead(payload: Raw) {
   const status = str(obj(payload.ibostates_eligibility).status, 30);
   const answers = [
     answer("Score de crédit", payload.credit_score ?? obj(payload.creditScore).choice),
+    answer("Âge", payload.age_range),
     answer("Statut pro", payload.employment_status),
     answer("Compte bancaire US", payload.has_bank_account),
     answer("Dettes fiscales / saisies", payload.has_tax_liens),
