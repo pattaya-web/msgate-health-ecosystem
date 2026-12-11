@@ -198,6 +198,9 @@ type RawAd = {
   adset_id: string;
   campaign_id: string;
   creative?: { id?: string; thumbnail_url?: string };
+  /** Le retour de la vérification Meta : { global: { politique: explication }, placement_specific: { placement: { … } } }. */
+  ad_review_feedback?: { global?: Record<string, string>; placement_specific?: Record<string, Record<string, string>> };
+  issues_info?: Array<{ error_summary?: string; error_message?: string }>;
   /** L'ad set de la pub, relu avec elle : sert de secours quand Meta refuse la liste des ad sets. */
   adset?: RawAdset;
 };
@@ -230,6 +233,24 @@ const LIVE_STATUSES = [
 const liveFilter = encodeURIComponent(
   JSON.stringify([{ field: "effective_status", operator: "IN", value: LIVE_STATUSES }])
 );
+
+/** Les motifs de rejet et les erreurs d'une pub, en phrases courtes (rien si Meta n'en donne pas). */
+function reviewOf(ad: RawAd): { review?: string[]; issues?: string[] } {
+  const review: string[] = [];
+  const add = (policy: string, text: string, where?: string) => {
+    const line = [where ? `${where} : ` : "", policy, text && text !== policy ? ` — ${text}` : ""].join("").trim();
+    if (line && !review.includes(line)) review.push(line.slice(0, 400));
+  };
+  for (const [policy, text] of Object.entries(ad.ad_review_feedback?.global ?? {})) add(policy, String(text ?? ""));
+  for (const [placement, rows] of Object.entries(ad.ad_review_feedback?.placement_specific ?? {})) {
+    for (const [policy, text] of Object.entries(rows ?? {})) add(policy, String(text ?? ""), placement);
+  }
+  const issues = (ad.issues_info ?? [])
+    .map((issue) => (issue.error_summary || issue.error_message || "").trim())
+    .filter(Boolean)
+    .map((text) => text.slice(0, 400));
+  return { ...(review.length ? { review } : {}), ...(issues.length ? { issues } : {}) };
+}
 
 const INSIGHT_FIELDS = "campaign_id,adset_id,ad_id,spend,impressions,clicks,actions,action_values";
 
@@ -487,7 +508,7 @@ export async function buildAdsTree(params: {
             },
             {
               key: `ads:${id}`,
-              relativeUrl: `${act}/ads?fields=id,name,status,effective_status,created_time,adset_id,campaign_id,creative{id,thumbnail_url},adset{id,name,status,effective_status,created_time,campaign_id,daily_budget,lifetime_budget}&limit=500&filtering=${liveFilter}`,
+              relativeUrl: `${act}/ads?fields=id,name,status,effective_status,created_time,adset_id,campaign_id,ad_review_feedback,issues_info,creative{id,thumbnail_url},adset{id,name,status,effective_status,created_time,campaign_id,daily_budget,lifetime_budget}&limit=500&filtering=${liveFilter}`,
             }
           );
         }
@@ -628,6 +649,7 @@ export async function buildAdsTree(params: {
         creativeId: ad.creative?.id ?? null,
         thumbnailUrl: ad.creative?.thumbnail_url ?? null,
         lifetimeSpend: lifetimeByAd.get(ad.id) ?? 0,
+        ...reviewOf(ad),
         metrics: derive(metricsByAd.get(ad.id) ?? emptyMetrics()),
       };
       const list = adsByAdset.get(ad.adset_id) ?? [];

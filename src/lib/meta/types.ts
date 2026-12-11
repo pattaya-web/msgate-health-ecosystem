@@ -30,6 +30,10 @@ export type AdNode = {
   thumbnailUrl: string | null;
   /** Lifetime spend on this ad, independent of the selected window. */
   lifetimeSpend: number;
+  /** Motifs de rejet donnés par Meta (ad_review_feedback) : « Politique — explication ». */
+  review?: string[];
+  /** Problèmes de diffusion signalés par Meta (issues_info) : la pub ne tourne pas. */
+  issues?: string[];
   metrics: Metrics;
 };
 

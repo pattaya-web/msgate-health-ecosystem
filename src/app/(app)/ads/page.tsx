@@ -7,6 +7,8 @@ import { usePublishHermesContext } from "@/components/ask-hermes/page-context";
 import { createPortal } from "react-dom";
 import {
   AlertTriangle,
+  Check,
+  Layers,
   Archive,
   ChevronRight,
   Copy,
@@ -292,6 +294,32 @@ function sortRows<T extends { metrics: Metrics; dailyBudget?: number | null }>(r
 
 /** Vraiment en diffusion : allumé, et ni sa campagne ni son ad set ne sont coupés. */
 const isLive = (row: { status: string; effectiveStatus?: string }) => row.status === "ACTIVE" && (!row.effectiveStatus || row.effectiveStatus === "ACTIVE");
+
+type DeliveryKind = "live" | "rejected" | "error" | "review" | "billing" | "parent-off" | "off";
+/**
+ * L'état réel de diffusion d'une créa, d'après Meta : en ligne (elle tourne),
+ * rejetée, en erreur, en vérification, bloquée par le paiement, coupée par son
+ * ad set / sa campagne, ou coupée elle-même. « ON » sur l'interrupteur ne veut
+ * pas dire qu'elle tourne : une créa rejetée reste ON chez Meta.
+ */
+function adDelivery(ad: Pick<AdNode, "status" | "effectiveStatus" | "issues">): { kind: DeliveryKind; label: string; className: string } {
+  const effective = ad.effectiveStatus || "";
+  if (effective === "DISAPPROVED") return { kind: "rejected", label: "Rejetée", className: "bg-rose-600 text-white" };
+  if (effective === "WITH_ISSUES") return { kind: "error", label: "Erreur", className: "bg-orange-600 text-white" };
+  if (ad.status !== "ACTIVE") return { kind: "off", label: "Off", className: "bg-slate-400/90 text-white" };
+  // Coupée par son ad set ou sa campagne : ce n'est pas une erreur de la créa (même si Meta y joint un message).
+  if (effective === "ADSET_PAUSED" || effective === "CAMPAIGN_PAUSED") return { kind: "parent-off", label: effective === "ADSET_PAUSED" ? "Ad set off" : "Campagne off", className: "bg-slate-400/90 text-white" };
+  if (effective === "PENDING_REVIEW" || effective === "IN_PROCESS" || effective === "PREAPPROVED") return { kind: "review", label: "En vérification", className: "bg-amber-500 text-white" };
+  if (effective === "PENDING_BILLING_INFO") return { kind: "billing", label: "Paiement bloqué", className: "bg-orange-600 text-white" };
+  if (ad.issues?.length) return { kind: "error", label: "Erreur", className: "bg-orange-600 text-white" };
+  if (!effective || effective === "ACTIVE") return { kind: "live", label: "En ligne", className: "bg-green-600 text-white" };
+  return { kind: "error", label: effective.toLowerCase().replace(/_/g, " "), className: "bg-orange-600 text-white" };
+}
+
+/** Les raisons de Meta pour une créa qui ne tourne pas (rejet, erreur), en une liste. */
+function deliveryReasons(ad: Pick<AdNode, "review" | "issues">) {
+  return [...(ad.review ?? []), ...(ad.issues ?? [])];
+}
 
 /**
  * Campagnes, ad sets ou créas : ce qui tourne d'abord, ce qui est coupé tout en
@@ -748,14 +776,17 @@ type Filters = {
   activeOnly: boolean;
   /** Local hide list — never sent to Meta. */
   hiddenAdIds?: Set<string>;
+  /** Comptes pub choisis dans les onglets (vide = tous). */
+  accountIds?: Set<string>;
 };
 
 const hit = (value: string, query: string) => value.toLowerCase().includes(query);
 
 function filterGroups(groups: BucketGroup[], filters: Filters): BucketGroup[] {
-  const { query, activeOnly, hiddenAdIds } = filters;
+  const { query, activeOnly, hiddenAdIds, accountIds } = filters;
   const hasHidden = Boolean(hiddenAdIds?.size);
-  if (!query && !activeOnly && !hasHidden) return groups;
+  const hasAccounts = Boolean(accountIds?.size);
+  if (!query && !activeOnly && !hasHidden && !hasAccounts) return groups;
 
   const keepStatus = (status: EntityStatus) => !activeOnly || status === "ACTIVE";
 
@@ -763,6 +794,7 @@ function filterGroups(groups: BucketGroup[], filters: Filters): BucketGroup[] {
     .map((group) => {
       const accounts = group.accounts
         .map((account) => {
+          if (hasAccounts && !accountIds?.has(account.accountId)) return null;
           if (activeOnly && isAccountKilled(account)) return null;
 
           const accountHit = Boolean(query) && hit(account.name, query);
@@ -828,6 +860,8 @@ function filterGroups(groups: BucketGroup[], filters: Filters): BucketGroup[] {
  * restent appliquées à l'écran. Changer d'onglet ou actualiser ne les efface plus.
  */
 const PENDING_KEY = "msgate-meta-pending";
+/** Les comptes pub choisis dans les onglets de l'Ads Manager (et le mode « Plusieurs »). */
+const ACCOUNTS_KEY = "msgate-ads-accounts";
 /** La dernière liste reçue, affichée aussitôt à l'ouverture pendant que la synchro tourne. */
 const LAST_TREE_KEY = "msgate-ads-last-tree";
 
@@ -1028,6 +1062,30 @@ export default function AdsPage() {
   const [query, setQuery] = useState("");
   const [activeOnly, setActiveOnly] = useState(true);
   const [hiddenAdIds, setHiddenAdIds] = useState<Set<string>>(() => new Set());
+  // Onglets des comptes pub : un clic = ce compte seul ; « Plusieurs » (ou Ctrl/Maj + clic) = on empile. Gardé sur cet appareil.
+  const [pickedAccounts, setPickedAccounts] = useState<string[]>([]);
+  const [multiAccounts, setMultiAccounts] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "null") as { ids?: unknown; multi?: unknown } | null;
+        if (Array.isArray(saved?.ids)) setPickedAccounts(saved.ids.filter((id): id is string => typeof id === "string"));
+        if (saved?.multi === true) setMultiAccounts(true);
+      } catch {
+        // stockage illisible : tous les comptes
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  const saveAccounts = (ids: string[], multi: boolean) => {
+    setPickedAccounts(ids);
+    setMultiAccounts(multi);
+    try {
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify({ ids, multi }));
+    } catch {
+      // stockage indisponible : le choix vaut pour cette visite
+    }
+  };
   // Tant qu'on n'a pas cliqué, l'onglet ouvert est le premier palier qui a des campagnes.
   const [chosenPhaseTab, setPhaseTab] = useState<PhaseTab | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
@@ -1513,8 +1571,8 @@ export default function AdsPage() {
     return [...byId.values()];
   }, [tree]);
 
-  /** Toutes les campagnes, non catégorisées comprises (la vue téléphone les montre dans « Toutes »). */
-  const allGroups = useMemo(
+  /** La vue avant le choix des comptes (Actifs, recherche, créas cachées) : les onglets montrent les comptes qui y ont des campagnes. */
+  const baseGroups = useMemo(
     () =>
       filterGroups(tree?.groups || [], {
         query: query.trim().toLowerCase(),
@@ -1523,7 +1581,60 @@ export default function AdsPage() {
       }),
     [tree, query, activeOnly, hiddenAdIds]
   );
+  /** Les onglets : chaque compte pub de la vue, le plus dépensier d'abord. Un compte choisi absent de la vue est ignoré (il revient avec elle). */
+  const accountTabs = useMemo(() => {
+    const byId = new Map<string, { id: string; name: string; spend: number; currency: string }>();
+    for (const group of baseGroups) {
+      for (const account of group.accounts) {
+        const current = byId.get(account.accountId);
+        if (current) current.spend += account.metrics.spend;
+        else byId.set(account.accountId, { id: account.accountId, name: account.name, spend: account.metrics.spend, currency: account.currency || "USD" });
+      }
+    }
+    return [...byId.values()].sort((a, b) => b.spend - a.spend || a.name.localeCompare(b.name));
+  }, [baseGroups]);
+  const accountIds = useMemo(() => {
+    const known = new Set(accountTabs.map((tab) => tab.id));
+    const ids = pickedAccounts.filter((id) => known.has(id));
+    return ids.length ? new Set(ids) : undefined;
+  }, [accountTabs, pickedAccounts]);
+  const pickAccount = (id: string, stack: boolean) => {
+    const current = accountIds ? [...accountIds] : [];
+    if (stack || multiAccounts) {
+      saveAccounts(current.includes(id) ? current.filter((item) => item !== id) : [...current, id], multiAccounts);
+    } else {
+      saveAccounts(current.length === 1 && current[0] === id ? [] : [id], false);
+    }
+  };
+  const shownFlowAccounts = useMemo(() => (accountIds ? flowAccounts.filter((account) => accountIds.has(account.accountId)) : flowAccounts), [flowAccounts, accountIds]);
+
+  /** Toutes les campagnes, non catégorisées comprises (la vue téléphone les montre dans « Toutes »), limitées aux comptes choisis. */
+  const allGroups = useMemo(() => (accountIds ? filterGroups(baseGroups, { query: "", activeOnly: false, accountIds }) : baseGroups), [baseGroups, accountIds]);
   const groups = useMemo(() => allGroups.filter((group) => showOther || group.bucket !== "other"), [allGroups, showOther]);
+
+  /** La diffusion réelle des créas de la vue : combien tournent vraiment, et la liste de celles qui sont bloquées (rejet, erreur, vérification). */
+  const deliveryBoard = useMemo(() => {
+    const counts: Record<DeliveryKind, number> = { live: 0, rejected: 0, error: 0, review: 0, billing: 0, "parent-off": 0, off: 0 };
+    const problems: Array<{ ad: AdNode; account: string; campaign: string; delivery: ReturnType<typeof adDelivery> }> = [];
+    const seen = new Set<string>();
+    for (const group of allGroups)
+      for (const account of group.accounts)
+        for (const campaign of account.campaigns)
+          for (const adset of campaign.adsets)
+            for (const ad of adset.ads) {
+              if (seen.has(ad.id)) continue;
+              seen.add(ad.id);
+              const delivery = adDelivery(ad);
+              counts[delivery.kind] += 1;
+              if (delivery.kind === "rejected" || delivery.kind === "error" || delivery.kind === "billing" || delivery.kind === "review") {
+                problems.push({ ad, account: account.name, campaign: campaign.name, delivery });
+              }
+            }
+    const rank: Record<string, number> = { rejected: 0, error: 1, billing: 2, review: 3 };
+    problems.sort((a, b) => rank[a.delivery.kind] - rank[b.delivery.kind] || a.ad.name.localeCompare(b.ad.name));
+    return { counts, problems };
+  }, [allGroups]);
+  const [showAllProblems, setShowAllProblems] = useState(false);
 
   /** « Normaliser » : les pubs affichées (filtres compris) dont le nom ne suit pas la convention, par ad set. */
   const openNormalize = useCallback(() => {
@@ -2001,7 +2112,7 @@ export default function AdsPage() {
         )}
 
         <AccountFlow
-          accounts={flowAccounts}
+          accounts={shownFlowAccounts}
           busy={busy}
           onKill={killAccount}
           onWrite={write}
@@ -2099,6 +2210,139 @@ export default function AdsPage() {
               />
             </div>
           </div>
+
+          {deliveryBoard.counts.live + deliveryBoard.problems.length > 0 ? (
+            <div
+              className={cn(
+                "rounded-xl px-2.5 py-2 text-[11px] ring-1",
+                deliveryBoard.counts.rejected + deliveryBoard.counts.error + deliveryBoard.counts.billing > 0
+                  ? "bg-rose-50 text-rose-900 ring-rose-500/20 dark:bg-rose-500/10 dark:text-rose-100"
+                  : "bg-slate-50 text-slate-700 ring-slate-900/[0.06] dark:bg-slate-800/60 dark:text-slate-200"
+              )}
+            >
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="font-semibold">Diffusion des créas</span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-full bg-green-600" />
+                  <b className="tabular-nums">{deliveryBoard.counts.live}</b>
+                  <span>en ligne</span>
+                </span>
+                {deliveryBoard.counts.rejected ? (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-rose-600" />
+                    <b className="tabular-nums">{deliveryBoard.counts.rejected}</b>
+                    <span>{deliveryBoard.counts.rejected > 1 ? "rejetées" : "rejetée"}</span>
+                  </span>
+                ) : null}
+                {deliveryBoard.counts.error + deliveryBoard.counts.billing ? (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-orange-600" />
+                    <b className="tabular-nums">{deliveryBoard.counts.error + deliveryBoard.counts.billing}</b>
+                    <span>en erreur</span>
+                  </span>
+                ) : null}
+                {deliveryBoard.counts.review ? (
+                  <span className="inline-flex items-center gap-1">
+                    <span className="h-2 w-2 rounded-full bg-amber-500" />
+                    <b className="tabular-nums">{deliveryBoard.counts.review}</b>
+                    <span>en vérification</span>
+                  </span>
+                ) : null}
+                {deliveryBoard.counts.off + deliveryBoard.counts["parent-off"] ? (
+                  <span className="inline-flex items-center gap-1 text-slate-500">
+                    <span className="h-2 w-2 rounded-full bg-slate-400" />
+                    <b className="tabular-nums">{deliveryBoard.counts.off + deliveryBoard.counts["parent-off"]}</b>
+                    <span>{deliveryBoard.counts.off + deliveryBoard.counts["parent-off"] > 1 ? "coupées" : "coupée"}</span>
+                  </span>
+                ) : null}
+              </div>
+              {deliveryBoard.problems.length ? (
+                <ul className="mt-1.5 space-y-1">
+                  {(showAllProblems ? deliveryBoard.problems : deliveryBoard.problems.slice(0, 6)).map(({ ad, account, campaign, delivery }) => {
+                    const reasons = deliveryReasons(ad);
+                    return (
+                      <li key={ad.id} className="flex min-w-0 items-start gap-1.5">
+                        <span className={cn("mt-px shrink-0 rounded-md px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide", delivery.className)}>{delivery.label}</span>
+                        <span className="min-w-0">
+                          <button type="button" onClick={() => setPanelAd(ad.id)} className="font-semibold underline-offset-2 hover:underline">
+                            {ad.name}
+                          </button>
+                          <span className="text-slate-500 dark:text-slate-400">
+                            {" "}
+                            · {account} · {campaign}
+                          </span>
+                          {reasons.length ? <span className="block text-[10px] opacity-80">{reasons[0]}</span> : null}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+              {deliveryBoard.problems.length > 6 ? (
+                <button type="button" onClick={() => setShowAllProblems((value) => !value)} className="mt-1 text-[10px] font-semibold underline underline-offset-2">
+                  {showAllProblems ? "Réduire" : `Voir les ${deliveryBoard.problems.length}`}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {accountTabs.length > 1 ? (
+            <div className="flex items-center gap-1.5">
+              <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
+                <button
+                  type="button"
+                  onClick={() => saveAccounts([], multiAccounts)}
+                  className={cn(
+                    "inline-flex h-8 shrink-0 items-center rounded-lg px-2.5 text-[11px] font-semibold transition-colors",
+                    !accountIds
+                      ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                      : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
+                  )}
+                >
+                  Tous les comptes
+                </button>
+                {accountTabs.map((tab) => {
+                  const on = Boolean(accountIds?.has(tab.id));
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={(event) => pickAccount(tab.id, event.ctrlKey || event.metaKey || event.shiftKey)}
+                      title={`Compte pub ${tab.id} · Ctrl + clic pour en ajouter un autre`}
+                      className={cn(
+                        "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold transition-colors",
+                        on
+                          ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                          : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      )}
+                    >
+                      {multiAccounts ? (
+                        <span className={cn("flex h-3.5 w-3.5 items-center justify-center rounded border", on ? "border-current" : "border-slate-400")}>
+                          {on ? <Check className="h-2.5 w-2.5" /> : null}
+                        </span>
+                      ) : null}
+                      <span className="max-w-[160px] truncate">{tab.name}</span>
+                      <span className={cn("tabular-nums font-medium", on ? "opacity-70" : "text-slate-400")}>{formatCurrency(tab.spend, tab.currency)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => saveAccounts(multiAccounts && accountIds && accountIds.size > 1 ? [[...accountIds][0]] : accountIds ? [...accountIds] : [], !multiAccounts)}
+                title="Choisir plusieurs comptes pub et voir leurs campagnes ensemble"
+                className={cn(
+                  "inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors",
+                  multiAccounts
+                    ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/20"
+                    : "bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700"
+                )}
+              >
+                <Layers className="h-3 w-3" />
+                Plusieurs{accountIds && accountIds.size > 1 ? ` · ${accountIds.size}` : ""}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -2621,14 +2865,18 @@ function AdRow({ ad, adsetName, ...shared }: RowShared & { ad: AdNode; adsetName
   const hs = shared.hsAdIds.get(ad.id);
   const paused = ad.status !== "ACTIVE";
   const m = ad.metrics;
+  const delivery = adDelivery(ad);
+  const blocked = delivery.kind === "rejected" || delivery.kind === "error" || delivery.kind === "billing";
+  const reasons = deliveryReasons(ad);
 
   return (
     <HoverRow
       data-ad-id={ad.id}
       className={cn(
         "flex-wrap items-start gap-y-1.5 pl-11 transition-shadow duration-300",
-        paused && "opacity-55 grayscale-[0.45]",
-        dead && !paused && "bg-rose-50/90 ring-1 ring-inset ring-rose-500/25 dark:bg-rose-500/15 dark:ring-rose-400/25",
+        paused && !blocked && "opacity-55 grayscale-[0.45]",
+        blocked && "bg-rose-50/70 ring-1 ring-inset ring-rose-500/30 dark:bg-rose-500/10 dark:ring-rose-400/25",
+        dead && !paused && !blocked && "bg-rose-50/90 ring-1 ring-inset ring-rose-500/25 dark:bg-rose-500/15 dark:ring-rose-400/25",
         dead && paused && "bg-slate-100/80 ring-1 ring-inset ring-slate-400/25 dark:bg-slate-800/50 dark:ring-slate-500/25",
         hs && !dead && !paused && "bg-emerald-50/70 ring-1 ring-inset ring-emerald-500/20 dark:bg-emerald-500/10 dark:ring-emerald-400/20"
       )}
@@ -2673,11 +2921,12 @@ function AdRow({ ad, adsetName, ...shared }: RowShared & { ad: AdNode; adsetName
               className={cn("min-w-0", paused && "text-slate-500 dark:text-slate-400")}
             />
           </InlineRename>
-          {paused ? (
-            <span className="shrink-0 rounded-md bg-slate-400/90 px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-white">
-              Off
-            </span>
-          ) : null}
+          <span
+            title={reasons.length ? reasons.join("\n") : `Statut Meta : ${ad.effectiveStatus || ad.status}`}
+            className={cn("shrink-0 rounded-md px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide", delivery.className)}
+          >
+            {delivery.label}
+          </span>
           {hs && !paused ? <HsBadge adId={ad.id} metrics={m} target={hs} /> : null}
           {dead ? (
             <span
@@ -2693,6 +2942,15 @@ function AdRow({ ad, adsetName, ...shared }: RowShared & { ad: AdNode; adsetName
           <CpaMaxBadge adId={ad.id} />
           <CreatedPill value={ad.createdTime} />
         </div>
+        {blocked || (reasons.length && delivery.kind !== "parent-off" && delivery.kind !== "off") ? (
+          <div className="space-y-0.5 text-[10px] leading-snug text-rose-700 dark:text-rose-300">
+            {reasons.length ? (
+              reasons.slice(0, 3).map((reason) => <p key={reason}>{reason}</p>)
+            ) : (
+              <p>{delivery.kind === "rejected" ? "Rejetée par Meta (motif non donné) : ouvre la pub dans Meta pour faire appel." : "Ne tourne pas : vois le détail dans Meta."}</p>
+            )}
+          </div>
+        ) : null}
         <CreativeActions
           ad={ad}
           busy={shared.busy[`dl-${ad.id}`]}
