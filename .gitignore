@@ -74,3 +74,5 @@ lesson*.html
 # Pipeline produits (données du serveur, jamais dans le dépôt)
 /data/product-pipeline.json
 /data/product-pipeline.json.*.tmp
+/data/team-journal.json
+/data/team-journal.json.*.tmp

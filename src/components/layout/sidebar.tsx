@@ -3,7 +3,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
+import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, NotebookPen, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 import { BrandLogo } from "@/components/layout/brand-logo";
@@ -86,6 +86,7 @@ export const SECTIONS: NavSection[] = [
       { href: "/process", label: "Process", icon: Workflow },
       { href: "/mrr-tips", label: "MRR Tips & Tricks", icon: BookOpen },
       { href: "/ecosystem", label: "Ecosystem", icon: Network },
+      { href: "/journal", label: "Journal d'équipe", icon: NotebookPen },
       { href: "/settings", label: "Settings", icon: Settings },
     ],
   },
@@ -149,6 +150,11 @@ const CLOSER_SECTIONS: NavSection[] = [
       { href: "/closer/ressources", label: "Ressources", icon: LifeBuoy },
     ],
   },
+  {
+    id: "closer-team",
+    label: "Équipe",
+    items: [{ href: "/journal", label: "Journal d'équipe", icon: NotebookPen }],
+  },
 ];
 
 /** La barre de l'assistante (Noah) : l'espace Moosha et ses tâches Instagram. */
@@ -171,6 +177,11 @@ const ASSISTANT_SECTIONS: NavSection[] = [
  * (Stats, Creatives, UGC, Bank pages…) restent ouvertes par leur adresse.
  */
 const ADMIN_SECTIONS: NavSection[] = [
+  {
+    id: "admin-team",
+    label: "Équipe",
+    items: [{ href: "/journal", label: "Journal d'équipe", icon: NotebookPen }],
+  },
   {
     id: "straight-sale",
     label: "Venom",

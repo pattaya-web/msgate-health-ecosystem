@@ -154,8 +154,8 @@ export function apiGuard(input: GuardInput): GuardDecision {
   const user = verifySession(input.cookieValue, input.secret);
   if (!user) return { kind: "deny", status: 401, message: "Connexion requise" };
 
-  // Un closer : son agenda, rien d'autre.
-  if (user.role === "closer" && input.pathname !== "/api/closer" && input.pathname !== "/api/closer/contrat") {
+  // Un closer : son agenda et le journal d'équipe, rien d'autre.
+  if (user.role === "closer" && input.pathname !== "/api/closer" && input.pathname !== "/api/closer/contrat" && input.pathname !== "/api/team-journal") {
     return { kind: "deny", status: 403, message: "Accès limité à ton agenda" };
   }
 

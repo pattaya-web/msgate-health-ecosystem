@@ -62,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Un associé n'a qu'une page : ailleurs, on le ramène dessus sans rien monter (les autres écrans lui répondraient 403).
   const confined =
     // Un closer : son agenda seulement.
-    (isCloser && !(pathname === CLOSER_HOME || pathname?.startsWith(`${CLOSER_HOME}/`))) ||
+    (isCloser && !(pathname === CLOSER_HOME || pathname?.startsWith(`${CLOSER_HOME}/`) || pathname === "/journal")) ||
     (isAssistant && !assistantAllowed) ||
     // Les pages retirées à ce compte (Process, Ecosystem pour Alexander) : retour à l'accueil.
     isHiddenFor(user?.email, pathname ?? "") ||

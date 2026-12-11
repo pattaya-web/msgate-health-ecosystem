@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BarChart3, BookOpenText, CalendarClock, LifeBuoy, Phone, Clapperboard, Film, Handshake, Kanban, ListChecks, Mail, Megaphone, Menu, Workflow } from "lucide-react";
+import { BarChart3, BookOpenText, CalendarClock, Phone, Clapperboard, Film, Handshake, Kanban, ListChecks, Mail, NotebookPen, Megaphone, Menu, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 
@@ -24,6 +24,7 @@ const adminItems = [
   { href: "/associate", label: "Ventes", icon: Handshake },
   { href: "/pipeline", label: "Pipeline", icon: Kanban },
   { href: "/ads", label: "Ads", icon: Megaphone },
+  { href: "/journal", label: "Journal", icon: NotebookPen },
 ];
 
 /** L’assistante (Noah) : ses tâches Instagram et les outils Moosha. */
@@ -39,7 +40,7 @@ const closerItems = [
   { href: "/closer/leads", label: "Leads", icon: Phone },
   { href: "/closer/mail", label: "Mail", icon: Mail },
   { href: "/closer/scripts", label: "Scripts", icon: BookOpenText },
-  { href: "/closer/ressources", label: "Ressources", icon: LifeBuoy },
+  { href: "/journal", label: "Journal", icon: NotebookPen },
 ];
 
 export function MobileNav({ onOpenMenu }: { onOpenMenu: () => void }) {
