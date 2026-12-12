@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { sessionFromRequest } from "@/lib/auth/request";
 import { readJournal } from "@/lib/team-journal/store";
+import { dayIn } from "@/lib/team-journal/types";
 import {
   botName,
   changeTeamTelegram,
@@ -10,6 +11,7 @@ import {
   pollUpdates,
   readTeamTelegram,
   sendFinal,
+  sendRecap,
   sendReminder,
   TIMEZONES,
   validHour,
@@ -92,6 +94,9 @@ export async function POST(request: Request) {
       case "send-morning":
       case "send-evening":
         await sendReminder(body.action === "send-morning" ? "morning" : "evening");
+        break;
+      case "send-recap":
+        await sendRecap(dayIn(new Date()));
         break;
       case "send-final":
         await sendFinal(memberId);

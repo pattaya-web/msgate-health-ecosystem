@@ -2,13 +2,15 @@ import { mkdir, readFile, rename, writeFile } from "fs/promises";
 import path from "path";
 import { STORAGE_ROOT } from "@/lib/storage-root";
 import { readJournal } from "@/lib/team-journal/store";
-import { dayIn, TEAM_TZ, type JournalMember, type JournalState } from "@/lib/team-journal/types";
+import { dayIn, shiftDay, TEAM_TZ, type JournalMember, type JournalState } from "@/lib/team-journal/types";
 
 /**
  * Le bot Telegram du groupe de l'équipe. Il ne lit pas la conversation (mode
  * « privacy » de Telegram laissé actif) : il poste des rappels courts.
  *  - le matin (heure de Dubaï) : la to-do de chacun ;
  *  - le soir (heure de Dubaï) : qui n'a pas rempli son journal, ce qu'il reste ;
+ *  - à 23 h 59 (Dubaï) : le bilan du jour — ce que chacun a fait, puis les
+ *    prochaines actions ;
  *  - à 23 h chez chacun (Dubaï pour Mady et Kelly, Allemagne pour Alexander) :
  *    un rappel à son nom, avec ce qu'il a écrit et ce qu'il lui reste.
  * Chacun est tagué : @pseudo, ou par son compte Telegram quand il n'a pas de
@@ -266,7 +268,11 @@ const T = {
     finalLeft: (n: number) => (n === 1 ? "Il te reste 1 tâche." : `Il te reste ${n} tâches.`),
     finalNoLeft: "Plus rien dans ta to-do.",
     update: "Mettre à jour mon journal",
-    hello: "Bot de l'équipe branché : la to-do le matin, un point le soir, et un rappel à 23 h pour chacun.",
+    hello: "Bot de l'équipe branché : la to-do le matin, un point le soir, un rappel à 23 h pour chacun et le bilan à 23 h 59.",
+    recap: (day: string) => `<b>Bilan du ${day}</b>`,
+    nothingDone: "rien noté",
+    next: "<b>Prochaines actions</b>",
+    noNext: "Aucune tâche en attente.",
   },
   en: {
     morning: (day: string) => `<b>To-do for ${day}</b>`,
@@ -282,7 +288,11 @@ const T = {
     finalLeft: (n: number) => (n === 1 ? "1 task left." : `${n} tasks left.`),
     finalNoLeft: "Nothing left on your to-do.",
     update: "Update my journal",
-    hello: "Team bot connected: to-do in the morning, an evening check, and a reminder at 11 pm for everyone.",
+    hello: "Team bot connected: to-do in the morning, an evening check, an 11 pm reminder for everyone and the daily recap at 11:59 pm.",
+    recap: (day: string) => `<b>Recap for ${day}</b>`,
+    nothingDone: "nothing written",
+    next: "<b>Next actions</b>",
+    noNext: "No pending tasks.",
   },
 };
 
@@ -346,6 +356,53 @@ export function buildFinal(journal: JournalState, tgState: TeamTelegramState, me
   return lines.join("\n");
 }
 
+/**
+ * Le bilan du jour : ce que chacun a fait (ses puces et les tâches cochées ce
+ * jour-là), puis les prochaines actions de chacun. Court.
+ */
+export function buildRecap(journal: JournalState, tgState: TeamTelegramState, day: string) {
+  const lang = tgState.lang;
+  const t = T[lang];
+  const done = journal.members.map((member) => {
+    const items = [...noteLines(journal.days[day]?.notes[member.id] ?? "")];
+    for (const todo of journal.todos) {
+      if (todo.memberId !== member.id || !todo.done || todo.doneDay !== day) continue;
+      if (!items.some((item) => item.toLowerCase() === todo.text.trim().toLowerCase())) items.push(todo.text.trim());
+    }
+    return items.length ? [mention(tgState, member), ...list(items, lang)].join("\n") : `${mention(tgState, member)} : ${t.nothingDone}`;
+  });
+  const next = journal.members
+    .map((member) => ({ member, open: openTodos(journal, member.id) }))
+    .filter((entry) => entry.open.length)
+    .map(({ member, open }) => `${esc(member.name)} : ${open.slice(0, 3).map((todo) => esc(todo.text)).join(" ; ")}${open.length > 3 ? ` (+${open.length - 3})` : ""}`);
+  return [t.recap(esc(dayTitle(day, lang))), ...done, [t.next, ...(next.length ? next : [t.noNext])].join("\n")].join("\n\n");
+}
+
+/** Envoie le bilan d'un jour (heure de Dubaï) dans le groupe. */
+export async function sendRecap(day: string, now = new Date()) {
+  const [journal, state] = await Promise.all([readJournal(), readTeamTelegram()]);
+  await sendToGroup(buildRecap(journal, state, day));
+  await changeTeamTelegram((next) => {
+    next.sent[`${day}:recap`] = now.toISOString();
+    next.lastError = null;
+  });
+}
+
+/**
+ * Le jour dont le bilan est dû : à 23 h 59 (Dubaï) celui du jour ; un serveur
+ * redémarré pile à ce moment le rattrape jusqu'à 3 h du matin.
+ */
+function recapDue(now: Date) {
+  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: TEAM_TZ, hour: "2-digit", minute: "2-digit", hour12: false })
+    .format(now)
+    .split(":")
+    .map(Number);
+  const today = dayIn(now);
+  if (h % 24 === 23 && m >= 59) return today;
+  if (h % 24 < 3) return shiftDay(today, -1);
+  return null;
+}
+
 /** Envoie un rappel du groupe tout de suite (bouton de test de l'admin, ou l'horloge). */
 export async function sendReminder(slot: Slot, now = new Date()) {
   const [journal, state] = await Promise.all([readJournal(), readTeamTelegram()]);
@@ -404,6 +461,11 @@ export async function runTeamReminders(now = new Date()) {
         await sendReminder(slot, now).catch(fail);
         state = await readTeamTelegram();
       }
+    }
+    const recapDay = recapDue(now);
+    if (recapDay && !state.sent[`${recapDay}:recap`]) {
+      await sendRecap(recapDay, now).catch(fail);
+      state = await readTeamTelegram();
     }
     for (const member of journal.members) {
       const settings = personFor(state, member.id);

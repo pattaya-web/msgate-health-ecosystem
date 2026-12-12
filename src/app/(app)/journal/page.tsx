@@ -475,7 +475,7 @@ type BotStatus = {
 
 const BOT_FR = {
   title: "Bot Telegram de l'équipe",
-  intro: "Il ne lit pas la conversation. Il poste la to-do le matin, un point le soir (heure de Dubaï), et un rappel à 23 h pour chacun, dans son fuseau, en le taguant.",
+  intro: "Il ne lit pas la conversation. Il poste la to-do le matin, un point le soir, le bilan du jour à 23 h 59 (heure de Dubaï), et un rappel à 23 h pour chacun, dans son fuseau, en le taguant.",
   noToken: "Pas encore branché : le jeton du bot (TEAM_TELEGRAM_BOT_TOKEN) manque sur le serveur.",
   bot: "Bot",
   group: "Groupe",
@@ -484,6 +484,7 @@ const BOT_FR = {
   testMorning: "Tester le matin",
   testEvening: "Tester le soir",
   testFinal: "Tester son rappel",
+  testRecap: "Tester le bilan",
   language: "Langue du groupe",
   morning: "Matin",
   evening: "Soir",
@@ -500,7 +501,7 @@ const BOT_FR = {
 
 const BOT_EN: typeof BOT_FR = {
   title: "Team Telegram bot",
-  intro: "It doesn't read the chat. It posts the to-do in the morning, an evening check (Dubai time), and an 11 pm reminder for each person, in their time zone, with a tag.",
+  intro: "It doesn't read the chat. It posts the to-do in the morning, an evening check, the daily recap at 11:59 pm (Dubai time), and an 11 pm reminder for each person, in their time zone, with a tag.",
   noToken: "Not connected yet: the bot token (TEAM_TELEGRAM_BOT_TOKEN) is missing on the server.",
   bot: "Bot",
   group: "Group",
@@ -509,6 +510,7 @@ const BOT_EN: typeof BOT_FR = {
   testMorning: "Test morning",
   testEvening: "Test evening",
   testFinal: "Test their reminder",
+  testRecap: "Test the recap",
   language: "Group language",
   morning: "Morning",
   evening: "Evening",
@@ -630,6 +632,9 @@ function TelegramPanel({ lang }: { lang: "fr" | "en" }) {
           </button>
           <button type="button" className={button} disabled={busy !== null || !status.hasChat} onClick={() => void act({ action: "send-evening" }, t.sent)}>
             {spin("send-evening:") || <Send className="h-4 w-4" />} {t.testEvening}
+          </button>
+          <button type="button" className={button} disabled={busy !== null || !status.hasChat} onClick={() => void act({ action: "send-recap" }, t.sent)}>
+            {spin("send-recap:") || <Send className="h-4 w-4" />} {t.testRecap}
           </button>
         </div>
       )}
