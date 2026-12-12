@@ -304,7 +304,10 @@ type DeliveryKind = "live" | "rejected" | "error" | "review" | "billing" | "pare
  */
 function adDelivery(ad: Pick<AdNode, "status" | "effectiveStatus" | "issues">): { kind: DeliveryKind; label: string; className: string } {
   const effective = ad.effectiveStatus || "";
-  if (effective === "DISAPPROVED") return { kind: "rejected", label: "Rejetée", className: "bg-rose-600 text-white" };
+  // Une créa rejetée puis mise en pause passe en WITH_ISSUES (« Ad Review Rejected ») : elle reste « Rejetée ».
+  if (effective === "DISAPPROVED" || (ad.issues ?? []).some((issue) => /review rejected|disapproved/i.test(issue))) {
+    return { kind: "rejected", label: "Rejetée", className: "bg-rose-600 text-white" };
+  }
   if (effective === "WITH_ISSUES") return { kind: "error", label: "Erreur", className: "bg-orange-600 text-white" };
   if (ad.status !== "ACTIVE") return { kind: "off", label: "Off", className: "bg-slate-400/90 text-white" };
   // Coupée par son ad set ou sa campagne : ce n'est pas une erreur de la créa (même si Meta y joint un message).

@@ -68,7 +68,29 @@ type SourceAdset = {
   dsa_payor?: string;
 };
 
-type SourceAd = { id: string; name: string; adset_id: string; effective_status?: string; creative?: { id?: string } };
+type SourceAd = {
+  id: string;
+  name: string;
+  adset_id: string;
+  effective_status?: string;
+  creative?: { id?: string };
+  issues_info?: Array<{ error_summary?: string; error_message?: string }>;
+  ad_review_feedback?: Record<string, unknown>;
+};
+
+/**
+ * Une pub rejetée mise en pause ne dit plus DISAPPROVED : Meta la passe en
+ * WITH_ISSUES avec « Can Not Enable Ad with Ad Review Rejected ». On lit donc
+ * aussi ses problèmes et le retour de la vérification.
+ */
+function skipReason(ad: SourceAd) {
+  const direct = SKIP_STATUSES[ad.effective_status || ""];
+  if (direct) return direct;
+  const issues = (ad.issues_info || []).map((issue) => `${issue.error_summary ?? ""} ${issue.error_message ?? ""}`).join(" ");
+  if (/review rejected|disapproved|rejected/i.test(issues)) return SKIP_STATUSES.DISAPPROVED;
+  if (ad.ad_review_feedback && Object.keys(ad.ad_review_feedback).length) return SKIP_STATUSES.DISAPPROVED;
+  return null;
+}
 
 type SourceCreative = GraphError & {
   name?: string;
@@ -116,14 +138,14 @@ async function readSource(campaignId: string) {
   if (campaign.error || !campaign.id) throw new Error(`Campagne introuvable — ${metaMessage(campaign.error)}`);
   const adsets = await graphGet<Paged<SourceAdset>>(`${campaignId}/adsets?fields=${ADSET_FIELDS}&limit=100`, token);
   if (adsets.error) throw new Error(`Ad sets illisibles — ${metaMessage(adsets.error)}`);
-  const ads = await graphGet<Paged<SourceAd>>(`${campaignId}/ads?fields=id,name,adset_id,effective_status,creative{id}&limit=300`, token);
+  const ads = await graphGet<Paged<SourceAd>>(`${campaignId}/ads?fields=id,name,adset_id,effective_status,creative{id},issues_info,ad_review_feedback&limit=300`, token);
   if (ads.error) throw new Error(`Pubs illisibles — ${metaMessage(ads.error)}`);
   const liveAdsets = (adsets.data || []).filter((set) => !["ARCHIVED", "DELETED"].includes(set.effective_status || ""));
   const names = new Map(liveAdsets.map((set) => [set.id, set.name]));
   const kept: SourceAd[] = [];
   const skipped: CopyPlan["skipped"] = [];
   for (const ad of ads.data || []) {
-    const reason = SKIP_STATUSES[ad.effective_status || ""];
+    const reason = skipReason(ad);
     if (reason || !names.has(ad.adset_id)) skipped.push({ id: ad.id, name: ad.name, reason: reason || "ad set archivé" });
     else kept.push(ad);
   }
