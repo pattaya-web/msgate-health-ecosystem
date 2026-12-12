@@ -13,7 +13,7 @@ import {
   trimTodos,
 } from "@/lib/team-journal/store";
 import { personFor, readTeamTelegram } from "@/lib/team-journal/telegram";
-import { dayIn, isDay, shiftDay, type JournalState } from "@/lib/team-journal/types";
+import { dayIn, isDay, shiftDay, type JournalState, type JournalTodo } from "@/lib/team-journal/types";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +46,20 @@ function meFor(state: JournalState, session: Session) {
 async function todayFor(state: JournalState, session: Session) {
   const me = meFor(state, session);
   return dayIn(new Date(), me ? personFor(await readTeamTelegram(), me).tz : undefined);
+}
+
+function firstWord(value: string | null | undefined) {
+  return (value ?? "").trim().split(/[\s@._-]+/)[0]?.toLowerCase() ?? "";
+}
+
+/** Celui qui a ajouté la tâche (chez lui ou chez un autre) : par sa fiche d'équipe, sinon par son prénom. */
+function isCreator(state: JournalState, session: Session, todo: JournalTodo) {
+  const me = meFor(state, session);
+  if (me && todo.createdById) return todo.createdById === me;
+  const by = firstWord(todo.createdBy);
+  if (!by) return false;
+  const myName = state.members.find((member) => member.id === me)?.name;
+  return by === firstWord(appUserFor(session).full_name) || (Boolean(myName) && by === firstWord(myName));
 }
 
 /** L'admin écrit partout ; les autres seulement dans leur ligne, leur note et leurs to-do. */
@@ -137,7 +151,8 @@ export async function POST(request: Request) {
       // Chacun peut ajouter une tâche à n'importe qui (« ajoutée par ») : c'est ainsi qu'on se passe le travail.
       if (!state.members.some((member) => member.id === memberId)) return deny("Personne introuvable", 404);
       await changeJournal((next) => {
-        next.todos.push(newTodo(memberId, text, who));
+        const me = meFor(next, session);
+        next.todos.push(newTodo(memberId, text, next.members.find((member) => member.id === me)?.name ?? who, me));
         trimTodos(next);
       });
       break;
@@ -147,7 +162,8 @@ export async function POST(request: Request) {
     case "todo-delete": {
       const todo = state.todos.find((item) => item.id === body.id);
       if (!todo) return deny("Tâche introuvable (supprimée ?)", 404);
-      if (!canEdit(state, session, todo.memberId)) return deny("Ce n'est pas ta liste");
+      // Sa propre liste, ou une tâche qu'on a soi-même ajoutée chez quelqu'un d'autre.
+      if (!canEdit(state, session, todo.memberId) && !isCreator(state, session, todo)) return deny("Ce n'est pas ta liste");
       const text = cleanText(body.text, 500).trim();
       if (body.action === "todo-edit" && !text) return deny("La tâche ne peut pas être vide", 400);
       await changeJournal((next) => {

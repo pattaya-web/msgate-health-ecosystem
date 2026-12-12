@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronLeft, ChevronRight, Loader2, Plus, Send, Trash2, UserRound, Users, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Send, Trash2, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUiLang } from "@/components/i18n/dom-translator";
 import { shiftDay, type JournalDay, type JournalMember, type JournalTodo } from "@/lib/team-journal/types";
@@ -221,6 +221,10 @@ export default function JournalPage() {
 
   const entry: JournalDay = data.days[day] ?? { values: {}, notes: {} };
   const canEdit = (memberId: string) => data.isAdmin || data.me === memberId;
+  // Une tâche qu'on a ajoutée chez quelqu'un d'autre reste à soi : on peut la modifier, la cocher, la supprimer.
+  const myName = data.members.find((member) => member.id === data.me)?.name ?? "";
+  const firstWord = (value: string | null | undefined) => (value ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  const createdByMe = (todo: JournalTodo) => (todo.createdById ? todo.createdById === data.me : Boolean(myName) && firstWord(todo.createdBy) === firstWord(myName));
   const historyMembers = historyOf === "all" ? data.members : data.members.filter((member) => member.id === historyOf);
   // Les 30 derniers jours où quelqu'un a écrit ou coché une tâche, du plus récent au plus ancien.
   const historyDays = Array.from({ length: 31 }, (_, index) => shiftDay(day, -index))
@@ -348,7 +352,7 @@ export default function JournalPage() {
                   <ul className="space-y-0.5">
                     {open.length === 0 && <li className="text-[13px] text-slate-400">{t.noTodo}</li>}
                     {open.map((todo) => (
-                      <TodoRow key={todo.id} todo={todo} editable={editable} addedBy={t.addedBy} memberName={member.name} onToggle={() => void send({ action: "todo-toggle", id: todo.id })} onDelete={() => void send({ action: "todo-delete", id: todo.id })} />
+                      <TodoRow key={todo.id} todo={todo} editable={editable || createdByMe(todo)} addedBy={t.addedBy} memberName={member.name} onToggle={() => void send({ action: "todo-toggle", id: todo.id })} onDelete={() => void send({ action: "todo-delete", id: todo.id })} onEdit={(text) => void send({ action: "todo-edit", id: todo.id, text })} />
                     ))}
                   </ul>
                   <div className="mt-1.5 flex gap-1.5">
@@ -373,7 +377,7 @@ export default function JournalPage() {
                       </div>
                       <ul className="space-y-0.5">
                         {done.map((todo) => (
-                          <TodoRow key={todo.id} todo={todo} editable={editable} addedBy={t.addedBy} memberName={member.name} onToggle={() => void send({ action: "todo-toggle", id: todo.id })} onDelete={() => void send({ action: "todo-delete", id: todo.id })} />
+                          <TodoRow key={todo.id} todo={todo} editable={editable || createdByMe(todo)} addedBy={t.addedBy} memberName={member.name} onToggle={() => void send({ action: "todo-toggle", id: todo.id })} onDelete={() => void send({ action: "todo-delete", id: todo.id })} onEdit={(text) => void send({ action: "todo-edit", id: todo.id, text })} />
                         ))}
                       </ul>
                     </div>
@@ -423,9 +427,17 @@ export default function JournalPage() {
   );
 }
 
-function TodoRow({ todo, editable, addedBy, memberName, onToggle, onDelete }: { todo: JournalTodo; editable: boolean; addedBy: string; memberName: string; onToggle: () => void; onDelete: () => void }) {
+function TodoRow({ todo, editable, addedBy, memberName, onToggle, onDelete, onEdit }: { todo: JournalTodo; editable: boolean; addedBy: string; memberName: string; onToggle: () => void; onDelete: () => void; onEdit: (text: string) => void }) {
   // « ajoutée par » seulement quand quelqu'un d'autre l'a mise dans la liste.
   const byOther = todo.createdBy && todo.createdBy.split(" ")[0].toLowerCase() !== memberName.split(" ")[0].toLowerCase();
+  const [draft, setDraft] = useState<string | null>(null);
+
+  function save() {
+    const text = (draft ?? "").trim();
+    setDraft(null);
+    if (text && text !== todo.text) onEdit(text);
+  }
+
   return (
     <li className="group flex items-start gap-2 rounded-lg px-1 py-1.5 hover:bg-slate-50 sm:py-0.5 dark:hover:bg-slate-800/50">
       <button
@@ -437,18 +449,44 @@ function TodoRow({ todo, editable, addedBy, memberName, onToggle, onDelete }: { 
       >
         {todo.done && <Check className="h-3 w-3" />}
       </button>
-      <span className={cn("min-w-0 flex-1 break-words text-[14px] leading-snug sm:text-[13px]", todo.done && "text-slate-400 line-through")}>
-        {todo.text}
-        {byOther && (
-          <span className="ml-1.5 text-[11px] text-slate-400">
-            · {addedBy} {todo.createdBy}
-          </span>
-        )}
-      </span>
-      {editable && (
-        <button type="button" onClick={onDelete} className="-m-2 p-2 opacity-50 transition-opacity hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100" aria-label="delete">
-          <X className="h-4 w-4 text-slate-400 sm:h-3.5 sm:w-3.5" />
-        </button>
+      {draft !== null ? (
+        <input
+          autoFocus
+          className="min-w-0 flex-1 rounded-md bg-white px-1.5 py-0.5 text-base outline-none ring-1 ring-slate-900/30 sm:text-[13px] dark:bg-slate-800 dark:ring-white/20"
+          value={draft}
+          enterKeyHint="done"
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+            if (event.key === "Escape") setDraft(null);
+          }}
+        />
+      ) : (
+        <span
+          className={cn("min-w-0 flex-1 break-words text-[14px] leading-snug sm:text-[13px]", todo.done && "text-slate-400 line-through", editable && !todo.done && "cursor-text")}
+          onClick={() => editable && !todo.done && setDraft(todo.text)}
+          title={editable && !todo.done ? "Modifier" : undefined}
+        >
+          {todo.text}
+          {byOther && (
+            <span className="ml-1.5 text-[11px] text-slate-400">
+              · {addedBy} {todo.createdBy}
+            </span>
+          )}
+        </span>
+      )}
+      {editable && draft === null && (
+        <>
+          {!todo.done && (
+            <button type="button" onClick={() => setDraft(todo.text)} className="-m-2 p-2 opacity-50 transition-opacity hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100" aria-label="edit">
+              <Pencil className="h-4 w-4 text-slate-400 sm:h-3.5 sm:w-3.5" />
+            </button>
+          )}
+          <button type="button" onClick={onDelete} className="-m-2 p-2 opacity-50 transition-opacity hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100" aria-label="delete">
+            <X className="h-4 w-4 text-slate-400 sm:h-3.5 sm:w-3.5" />
+          </button>
+        </>
       )}
     </li>
   );

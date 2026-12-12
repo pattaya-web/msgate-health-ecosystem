@@ -134,8 +134,8 @@ export function sanitizeMembers(input: unknown): JournalMember[] | null {
   return out;
 }
 
-export function newTodo(memberId: string, text: string, who: string): JournalTodo {
-  return { id: randomUUID(), memberId, text, done: false, doneAt: null, doneDay: null, createdAt: new Date().toISOString(), createdBy: who };
+export function newTodo(memberId: string, text: string, who: string, whoId: string | null = null): JournalTodo {
+  return { id: randomUUID(), memberId, text, done: false, doneAt: null, doneDay: null, createdAt: new Date().toISOString(), createdBy: who, createdById: whoId };
 }
 
 export function trimTodos(state: JournalState) {

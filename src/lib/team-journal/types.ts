@@ -26,6 +26,8 @@ export type JournalTodo = {
   doneDay: string | null;
   createdAt: string;
   createdBy: string;
+  /** La personne de l'équipe qui l'a ajoutée : elle peut la modifier, la cocher ou la supprimer, même chez un autre. */
+  createdById?: string | null;
 };
 
 export type JournalState = {
