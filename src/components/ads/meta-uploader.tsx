@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { UploadProgress, type ProgressItem, type UploadProgressState } from "@/components/ads/upload-progress";
+import { CampaignCopier } from "@/components/ads/campaign-copier";
 import { AdPreviewPanel, type PreviewCopy, type PreviewItem } from "@/components/ads/ad-preview-panel";
 import {
   AD_NAME_TOKENS,
@@ -695,6 +696,8 @@ export function MetaUploader() {
           Watch Tutorial
         </a>
       </div>
+
+      <CampaignCopier accounts={accounts} />
 
       <label className="block text-[12px] font-medium text-slate-600">
         Account Selection
