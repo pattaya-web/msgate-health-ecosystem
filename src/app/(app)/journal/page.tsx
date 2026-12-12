@@ -2,15 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ArrowDown, ArrowUp, Check, ChevronLeft, ChevronRight, Columns3, Loader2, Plus, Trash2, UserRound, Users, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Plus, Trash2, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUiLang } from "@/components/i18n/dom-translator";
-import { shiftDay, type CellValue, type ColumnType, type JournalAuto, type JournalColumn, type JournalDay, type JournalMember, type JournalTodo } from "@/lib/team-journal/types";
+import { shiftDay, type JournalDay, type JournalMember, type JournalTodo } from "@/lib/team-journal/types";
 
 /**
- * Journal d'équipe : chaque jour, les chiffres de chacun (colonnes choisies par
- * l'admin), ce que chacun a fait, et les to-do de tout le monde, visibles par
- * tous. Ce que le CRM compte seul (leads, calls) s'affiche au-dessus. La page
+ * Journal d'équipe : une case par personne (ce qu'elle a fait ce jour-là et sa
+ * to-do), gardée jour par jour, avec l'historique des jours écrits. La page
  * relit le serveur toutes les 8 s : Mady, Alexander et Kelly voient la même
  * chose. En anglais pour Alexander (et pour qui choisit EN), en français sinon.
  */
@@ -21,11 +20,9 @@ type Data = {
   version: number;
   day: string;
   today: string;
-  columns: JournalColumn[];
   members: JournalMember[];
   days: Record<string, JournalDay>;
   todos: JournalTodo[];
-  auto: JournalAuto;
   me: string | null;
   login: string;
   isAdmin: boolean;
@@ -34,15 +31,8 @@ type Data = {
 
 const FR = {
   title: "Journal d'équipe",
-  subtitle: "Ce que chacun a fait dans la journée : les chiffres, les notes et les to-do de toute l'équipe.",
+  subtitle: "Ce que chacun a fait dans la journée et sa to-do. Tout est gardé jour par jour.",
   today: "Aujourd'hui",
-  auto: "Compté par le CRM",
-  autoHint: "jour à l'heure de Dubaï",
-  autoLabels: { leads: "Leads reçus", qualified: "Qualifiés", booked: "Calls réservés", called: "Leads appelés", callsDone: "Calls faits", noShow: "No-show" },
-  table: "Le tableau du jour",
-  person: "Personne",
-  total: "Total",
-  columns: "Colonnes",
   team: "Équipe",
   you: "toi",
   did: "Ce que j'ai fait",
@@ -55,22 +45,17 @@ const FR = {
   addedBy: "ajoutée par",
   noTodo: "Aucune tâche.",
   history: "Historique",
+  noHistory: "Rien d'écrit sur les 30 derniers jours.",
+  doneShort: "tâche(s) faite(s)",
   everyone: "Toute l'équipe",
-  date: "Jour",
-  notes: "Notes",
-  saveCols: "Enregistrer les colonnes",
   saveTeam: "Enregistrer l'équipe",
-  addCol: "Ajouter une colonne",
   addMember: "Ajouter une personne",
-  labelFr: "Nom (français)",
-  labelEn: "Nom (anglais)",
-  types: { number: "Nombre", text: "Texte", check: "Case à cocher" } as Record<ColumnType, string>,
   name: "Prénom",
   login: "Identifiant de connexion",
   itsMe: "C'est moi",
   cancel: "Annuler",
   saved: "Enregistré",
-  colsHint: "Les colonnes retirées gardent leurs anciennes valeurs : remets la même colonne et elles reviennent.",
+  saving: "Enregistrement…",
   teamHint: "Chacun remplit sa ligne en étant connecté avec son identifiant. L'admin peut tout remplir.",
   readOnly: "Lecture seule",
   error: "Action impossible",
@@ -78,15 +63,8 @@ const FR = {
 
 const EN: typeof FR = {
   title: "Team journal",
-  subtitle: "What everyone did today: numbers, notes and to-dos for the whole team.",
+  subtitle: "What everyone did today and their to-do. Everything is kept day by day.",
   today: "Today",
-  auto: "Counted by the CRM",
-  autoHint: "day in Dubai time",
-  autoLabels: { leads: "Leads received", qualified: "Qualified", booked: "Calls booked", called: "Leads called", callsDone: "Calls done", noShow: "No-shows" },
-  table: "Today's board",
-  person: "Person",
-  total: "Total",
-  columns: "Columns",
   team: "Team",
   you: "you",
   did: "What I worked on",
@@ -99,31 +77,26 @@ const EN: typeof FR = {
   addedBy: "added by",
   noTodo: "No tasks.",
   history: "History",
+  noHistory: "Nothing written in the last 30 days.",
+  doneShort: "task(s) done",
   everyone: "Whole team",
-  date: "Day",
-  notes: "Notes",
-  saveCols: "Save columns",
   saveTeam: "Save team",
-  addCol: "Add a column",
   addMember: "Add a person",
-  labelFr: "Name (French)",
-  labelEn: "Name (English)",
-  types: { number: "Number", text: "Text", check: "Checkbox" },
   name: "First name",
   login: "Login ID",
   itsMe: "That's me",
   cancel: "Cancel",
   saved: "Saved",
-  colsHint: "Removed columns keep their past values: add the same column back and they return.",
+  saving: "Saving…",
   teamHint: "Everyone fills in their own row while logged in with their ID. The admin can fill in everything.",
   readOnly: "Read only",
   error: "Action failed",
 };
 
 const card = "rounded-2xl bg-white p-4 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70 dark:ring-white/[0.06]";
-const field = "h-9 w-full rounded-lg bg-slate-50 px-3 text-[13px] outline-none ring-1 ring-slate-900/10 focus:bg-white focus:ring-slate-900/30 dark:bg-slate-800 dark:ring-white/10";
-const button = "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium ring-1 ring-slate-900/10 hover:bg-slate-50 disabled:opacity-50 dark:ring-white/10 dark:hover:bg-slate-800";
-const primary = "inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[13px] font-medium text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-white dark:text-slate-900";
+const field = "h-11 w-full rounded-lg bg-slate-50 px-3 text-base outline-none sm:h-9 sm:text-[13px] ring-1 ring-slate-900/10 focus:bg-white focus:ring-slate-900/30 dark:bg-slate-800 dark:ring-white/10";
+const button = "inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[14px] sm:h-9 sm:min-w-9 sm:text-[13px] font-medium ring-1 ring-slate-900/10 hover:bg-slate-50 disabled:opacity-50 dark:ring-white/10 dark:hover:bg-slate-800";
+const primary = "inline-flex h-11 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-[14px] sm:h-9 sm:text-[13px] font-medium text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-white dark:text-slate-900";
 
 function dayLabel(day: string, lang: "fr" | "en", long = true) {
   return new Date(`${day}T12:00:00Z`).toLocaleDateString(lang === "en" ? "en-US" : "fr-FR", {
@@ -134,28 +107,6 @@ function dayLabel(day: string, lang: "fr" | "en", long = true) {
   });
 }
 
-function show(value: CellValue | undefined) {
-  if (value === null || value === undefined || value === false) return "";
-  return String(value);
-}
-
-/** Total d'une colonne pour une liste de lignes : somme des nombres, nombre de cases cochées, nombre de textes remplis. */
-function total(column: JournalColumn, rows: Array<Record<string, CellValue> | undefined>) {
-  let sum = 0;
-  let filled = 0;
-  for (const row of rows) {
-    const value = row?.[column.id];
-    if (column.type === "number" && typeof value === "number") {
-      sum += value;
-      filled += 1;
-    } else if (column.type === "check" && value === true) sum += 1;
-    else if (column.type === "text" && typeof value === "string" && value.trim()) filled += 1;
-  }
-  if (column.type === "text") return filled ? String(filled) : "";
-  if (column.type === "number" && !filled) return "";
-  return String(Math.round(sum * 100) / 100);
-}
-
 export default function JournalPage() {
   const lang = useUiLang();
   const t = lang === "en" ? EN : FR;
@@ -163,12 +114,13 @@ export default function JournalPage() {
   const [data, setData] = useState<Data | null>(null);
   // Ce qui est en train d'être tapé : la relecture du serveur ne l'écrase pas.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [editCols, setEditCols] = useState<JournalColumn[] | null>(null);
   const [editTeam, setEditTeam] = useState<JournalMember[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [historyOf, setHistoryOf] = useState("all");
   const [newTodo, setNewTodo] = useState<Record<string, string>>({});
   const noteTimers = useRef<Record<string, number>>({});
+  // Par personne : « saving » pendant l'envoi de sa note, « saved » une fois le serveur à jour.
+  const [noteState, setNoteState] = useState<Record<string, "saving" | "saved">>({});
 
   const load = useCallback(async (target: string) => {
     const res = await fetch(`/api/team-journal${target ? `?day=${target}` : ""}`, { cache: "no-store" });
@@ -219,19 +171,17 @@ export default function JournalPage() {
     });
   }
 
-  async function commitCell(memberId: string, column: JournalColumn) {
-    const key = `v:${memberId}:${column.id}`;
-    const value = drafts[key];
-    if (value === undefined) return;
-    await send({ action: "set-value", memberId, columnId: column.id, value });
-    setDraft(key, null);
-  }
-
   function typeNote(memberId: string, text: string) {
     const key = `n:${memberId}`;
     setDraft(key, text);
     window.clearTimeout(noteTimers.current[key]);
-    noteTimers.current[key] = window.setTimeout(() => void send({ action: "set-note", memberId, text }), 1200);
+    setNoteState((current) => ({ ...current, [memberId]: "saving" }));
+    noteTimers.current[key] = window.setTimeout(() => void saveNote(memberId, text), 1000);
+  }
+
+  async function saveNote(memberId: string, text: string) {
+    const ok = await send({ action: "set-note", memberId, text });
+    setNoteState((current) => ({ ...current, [memberId]: ok ? "saved" : "saving" }));
   }
 
   async function commitNote(memberId: string) {
@@ -239,7 +189,7 @@ export default function JournalPage() {
     const text = drafts[key];
     if (text === undefined) return;
     window.clearTimeout(noteTimers.current[key]);
-    await send({ action: "set-note", memberId, text });
+    await saveNote(memberId, text);
     setDraft(key, null);
   }
 
@@ -247,16 +197,6 @@ export default function JournalPage() {
     const text = (newTodo[memberId] ?? "").trim();
     if (!text) return;
     if (await send({ action: "todo-add", memberId, text })) setNewTodo((current) => ({ ...current, [memberId]: "" }));
-  }
-
-  async function saveColumns() {
-    if (!editCols) return;
-    setBusy(true);
-    if (await send({ action: "columns", columns: editCols })) {
-      setEditCols(null);
-      toast.success(t.saved);
-    }
-    setBusy(false);
   }
 
   async function saveTeam() {
@@ -279,22 +219,33 @@ export default function JournalPage() {
 
   const entry: JournalDay = data.days[day] ?? { values: {}, notes: {} };
   const canEdit = (memberId: string) => data.isAdmin || data.me === memberId;
-  const colLabel = (column: JournalColumn) => (lang === "en" && column.labelEn ? column.labelEn : column.label);
-  const historyDays = Array.from({ length: 14 }, (_, index) => shiftDay(day, -index));
   const historyMembers = historyOf === "all" ? data.members : data.members.filter((member) => member.id === historyOf);
+  // Les 30 derniers jours où quelqu'un a écrit ou coché une tâche, du plus récent au plus ancien.
+  const historyDays = Array.from({ length: 31 }, (_, index) => shiftDay(day, -index))
+    .map((key) => ({
+      key,
+      items: historyMembers
+        .map((member) => ({
+          member,
+          note: (data.days[key]?.notes[member.id] ?? "").trim(),
+          done: data.todos.filter((todo) => todo.memberId === member.id && todo.done && todo.doneDay === key).length,
+        }))
+        .filter((item) => item.note || item.done),
+    }))
+    .filter((entry) => entry.items.length > 0);
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 pb-10">
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight">{t.title}</h1>
           <p className="text-[13px] text-slate-500">{t.subtitle}</p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full items-center gap-1.5 sm:w-auto">
           <button type="button" className={button} onClick={() => setDay(shiftDay(day, -1))} aria-label="-1">
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <input type="date" value={day} max={data.today} onChange={(event) => event.target.value && setDay(event.target.value)} className={cn(field, "w-40")} />
+          <input type="date" value={day} max={data.today} onChange={(event) => event.target.value && setDay(event.target.value)} className={cn(field, "min-w-0 flex-1 sm:w-40 sm:flex-none")} />
           <button type="button" className={button} onClick={() => setDay(shiftDay(day, 1))} disabled={day >= data.today} aria-label="+1">
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -303,88 +254,22 @@ export default function JournalPage() {
               {t.today}
             </button>
           )}
+          {data.isAdmin && (
+            <button type="button" className={button} onClick={() => setEditTeam(editTeam ? null : structuredClone(data.members))} aria-label={t.team}>
+              <Users className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
 
       <div className="text-[15px] font-medium capitalize">{dayLabel(day, lang)}</div>
 
-      {/* Ce que le CRM compte tout seul */}
-      <div className={card}>
-        <div className="mb-2 flex items-baseline gap-2">
-          <span className="text-[13px] font-semibold">{t.auto}</span>
-          <span className="text-[11px] text-slate-400">{t.autoHint}</span>
-        </div>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-          {(Object.keys(t.autoLabels) as Array<keyof JournalAuto>).map((key) => (
-            <div key={key} className="rounded-xl bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-              <div className="text-xl font-semibold tabular-nums">{data.auto[key]}</div>
-              <div className="text-[11px] text-slate-500">{t.autoLabels[key]}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Le tableau du jour : une ligne par personne */}
-      <div className={card}>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[13px] font-semibold">{t.table}</span>
-          {data.isAdmin && (
-            <div className="flex gap-1.5">
-              <button type="button" className={button} onClick={() => setEditCols(editCols ? null : structuredClone(data.columns))}>
-                <Columns3 className="h-4 w-4" /> {t.columns}
-              </button>
-              <button type="button" className={button} onClick={() => setEditTeam(editTeam ? null : structuredClone(data.members))}>
-                <Users className="h-4 w-4" /> {t.team}
-              </button>
-            </div>
-          )}
-        </div>
-
-        {editCols && (
-          <div className="mb-4 space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
-            {editCols.map((column, index) => (
-              <div key={column.id || index} className="flex flex-wrap items-center gap-2">
-                <input className={cn(field, "w-44 flex-1")} placeholder={t.labelFr} value={column.label} onChange={(event) => setEditCols(editCols.map((col, i) => (i === index ? { ...col, label: event.target.value } : col)))} />
-                <input className={cn(field, "w-44 flex-1")} placeholder={t.labelEn} value={column.labelEn} onChange={(event) => setEditCols(editCols.map((col, i) => (i === index ? { ...col, labelEn: event.target.value } : col)))} />
-                <select className={cn(field, "w-36")} value={column.type} onChange={(event) => setEditCols(editCols.map((col, i) => (i === index ? { ...col, type: event.target.value as ColumnType } : col)))}>
-                  {(Object.keys(t.types) as ColumnType[]).map((type) => (
-                    <option key={type} value={type}>
-                      {t.types[type]}
-                    </option>
-                  ))}
-                </select>
-                <button type="button" className={button} disabled={index === 0} onClick={() => setEditCols(editCols.map((col, i) => (i === index - 1 ? editCols[index] : i === index ? editCols[index - 1] : col)))} aria-label="up">
-                  <ArrowUp className="h-4 w-4" />
-                </button>
-                <button type="button" className={button} disabled={index === editCols.length - 1} onClick={() => setEditCols(editCols.map((col, i) => (i === index + 1 ? editCols[index] : i === index ? editCols[index + 1] : col)))} aria-label="down">
-                  <ArrowDown className="h-4 w-4" />
-                </button>
-                <button type="button" className={button} onClick={() => setEditCols(editCols.filter((_, i) => i !== index))} aria-label="delete">
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
-            <p className="text-[11px] text-slate-500">{t.colsHint}</p>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} onClick={() => setEditCols([...editCols, { id: "", label: "", labelEn: "", type: "number" }])}>
-                <Plus className="h-4 w-4" /> {t.addCol}
-              </button>
-              <button type="button" className={primary} disabled={busy} onClick={() => void saveColumns()}>
-                <Check className="h-4 w-4" /> {t.saveCols}
-              </button>
-              <button type="button" className={button} onClick={() => setEditCols(null)}>
-                {t.cancel}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {editTeam && (
-          <div className="mb-4 space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
+      {editTeam && (
+          <div className="space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
             {editTeam.map((member, index) => (
-              <div key={member.id || index} className="flex flex-wrap items-center gap-2">
-                <input className={cn(field, "w-40")} placeholder={t.name} value={member.name} onChange={(event) => setEditTeam(editTeam.map((m, i) => (i === index ? { ...m, name: event.target.value } : m)))} />
-                <input className={cn(field, "w-56 flex-1")} placeholder={t.login} value={member.login} onChange={(event) => setEditTeam(editTeam.map((m, i) => (i === index ? { ...m, login: event.target.value } : m)))} />
+              <div key={member.id || index} className="flex flex-wrap items-center gap-2 border-b border-slate-900/[0.06] pb-2 last:border-0 sm:border-0 sm:pb-0 dark:border-white/[0.06]">
+                <input className={cn(field, "w-full sm:w-40")} placeholder={t.name} value={member.name} onChange={(event) => setEditTeam(editTeam.map((m, i) => (i === index ? { ...m, name: event.target.value } : m)))} />
+                <input className={cn(field, "w-full sm:w-56 sm:flex-1")} placeholder={t.login} value={member.login} onChange={(event) => setEditTeam(editTeam.map((m, i) => (i === index ? { ...m, login: event.target.value } : m)))} />
                 <button type="button" className={button} onClick={() => setEditTeam(editTeam.map((m, i) => (i === index ? { ...m, login: data.login } : m.login === data.login ? { ...m, login: "" } : m)))}>
                   <UserRound className="h-4 w-4" /> {t.itsMe}
                 </button>
@@ -408,80 +293,9 @@ export default function JournalPage() {
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] border-separate border-spacing-0 text-[13px]">
-            <thead>
-              <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
-                <th className="py-2 pr-3 font-medium">{t.person}</th>
-                {data.columns.map((column) => (
-                  <th key={column.id} className="px-1.5 py-2 font-medium">
-                    {colLabel(column)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.members.map((member) => {
-                const editable = canEdit(member.id);
-                const row = entry.values[member.id] ?? {};
-                return (
-                  <tr key={member.id} className={cn(data.me === member.id && "bg-amber-50/60 dark:bg-amber-500/5")}>
-                    <td className="whitespace-nowrap border-t border-slate-900/[0.06] py-1.5 pr-3 font-medium dark:border-white/[0.06]">
-                      {member.name}
-                      {data.me === member.id && <span className="ml-1.5 text-[11px] font-normal text-slate-400">({t.you})</span>}
-                    </td>
-                    {data.columns.map((column) => {
-                      const key = `v:${member.id}:${column.id}`;
-                      const value = row[column.id];
-                      return (
-                        <td key={column.id} className="border-t border-slate-900/[0.06] px-1.5 py-1.5 dark:border-white/[0.06]">
-                          {column.type === "check" ? (
-                            <input
-                              type="checkbox"
-                              className="h-4 w-4 accent-slate-900"
-                              checked={value === true}
-                              disabled={!editable}
-                              onChange={(event) => void send({ action: "set-value", memberId: member.id, columnId: column.id, value: event.target.checked })}
-                            />
-                          ) : editable ? (
-                            <input
-                              className={cn(field, column.type === "number" ? "w-20 text-right tabular-nums" : "min-w-40")}
-                              inputMode={column.type === "number" ? "decimal" : undefined}
-                              value={drafts[key] ?? show(value)}
-                              onChange={(event) => setDraft(key, event.target.value)}
-                              onBlur={() => void commitCell(member.id, column)}
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") (event.target as HTMLInputElement).blur();
-                              }}
-                            />
-                          ) : (
-                            <span className={cn("inline-block px-1", column.type === "number" && "tabular-nums")}>{show(value) || "—"}</span>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-              <tr className="font-semibold">
-                <td className="border-t-2 border-slate-900/10 py-2 pr-3 dark:border-white/10">{t.total}</td>
-                {data.columns.map((column) => (
-                  <td key={column.id} className={cn("border-t-2 border-slate-900/10 px-2.5 py-2 dark:border-white/10", column.type === "number" && "text-right tabular-nums")}>
-                    {total(
-                      column,
-                      data.members.map((member) => entry.values[member.id])
-                    ) || "—"}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
       {/* Une carte par personne : ce qu'elle a fait, et sa to-do */}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {data.members.map((member) => {
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-3">
+        {[...data.members].sort((a, b) => Number(b.id === data.me) - Number(a.id === data.me)).map((member) => {
           const editable = canEdit(member.id);
           const noteKey = `n:${member.id}`;
           const note = drafts[noteKey] ?? entry.notes[member.id] ?? "";
@@ -494,21 +308,31 @@ export default function JournalPage() {
                   {member.name}
                   {data.me === member.id && <span className="ml-1.5 text-[11px] font-normal text-slate-400">({t.you})</span>}
                 </span>
-                {!editable && <span className="text-[11px] text-slate-400">{t.readOnly}</span>}
+                {!editable ? (
+                  <span className="text-[11px] text-slate-400">{t.readOnly}</span>
+                ) : noteState[member.id] === "saving" ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                    <Loader2 className="h-3 w-3 animate-spin" /> {t.saving}
+                  </span>
+                ) : noteState[member.id] === "saved" ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-green-600">
+                    <Check className="h-3 w-3" /> {t.saved}
+                  </span>
+                ) : null}
               </div>
 
               <div>
                 <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">{editable && data.me === member.id ? t.did : t.didOther}</div>
                 {editable ? (
                   <textarea
-                    className="min-h-28 w-full resize-y rounded-lg bg-slate-50 px-3 py-2 text-[13px] leading-relaxed outline-none ring-1 ring-slate-900/10 focus:bg-white focus:ring-slate-900/30 dark:bg-slate-800 dark:ring-white/10"
+                    className="min-h-32 w-full resize-y rounded-lg bg-slate-50 px-3 py-2.5 text-base leading-relaxed sm:min-h-28 sm:text-[13px] outline-none ring-1 ring-slate-900/10 focus:bg-white focus:ring-slate-900/30 dark:bg-slate-800 dark:ring-white/10"
                     placeholder={t.didPlaceholder}
                     value={note}
                     onChange={(event) => typeNote(member.id, event.target.value)}
                     onBlur={() => void commitNote(member.id)}
                   />
                 ) : (
-                  <p className="whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 text-[13px] leading-relaxed dark:bg-slate-800/60">{note || <span className="text-slate-400">{t.nothing}</span>}</p>
+                  <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 px-3 py-2 text-[14px] sm:text-[13px] leading-relaxed dark:bg-slate-800/60">{note || <span className="text-slate-400">{t.nothing}</span>}</p>
                 )}
               </div>
 
@@ -526,6 +350,7 @@ export default function JournalPage() {
                   <input
                     className={field}
                     placeholder={t.addTodo}
+                    enterKeyHint="done"
                     value={newTodo[member.id] ?? ""}
                     onChange={(event) => setNewTodo((current) => ({ ...current, [member.id]: event.target.value }))}
                     onKeyDown={(event) => {
@@ -555,11 +380,11 @@ export default function JournalPage() {
         })}
       </div>
 
-      {/* Historique : les 14 derniers jours */}
+      {/* Historique : chaque jour écrit, avec ce que chacun a noté */}
       <div className={card}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-[13px] font-semibold">{t.history}</span>
-          <select className={cn(field, "w-48")} value={historyOf} onChange={(event) => setHistoryOf(event.target.value)}>
+          <select className={cn(field, "w-full sm:w-48")} value={historyOf} onChange={(event) => setHistoryOf(event.target.value)}>
             <option value="all">{t.everyone}</option>
             {data.members.map((member) => (
               <option key={member.id} value={member.id}>
@@ -568,43 +393,26 @@ export default function JournalPage() {
             ))}
           </select>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-[13px]">
-            <thead>
-              <tr className="text-left text-[11px] uppercase tracking-wide text-slate-500">
-                <th className="py-2 pr-3 font-medium">{t.date}</th>
-                {data.columns.map((column) => (
-                  <th key={column.id} className={cn("px-2 py-2 font-medium", column.type === "number" && "text-right")}>
-                    {colLabel(column)}
-                  </th>
-                ))}
-                <th className="px-2 py-2 text-right font-medium">{t.notes}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {historyDays.map((key) => {
-                const past = data.days[key];
-                const notes = historyMembers.filter((member) => (past?.notes[member.id] ?? "").trim()).length;
-                return (
-                  <tr key={key} onClick={() => setDay(key)} className={cn("cursor-pointer border-t border-slate-900/[0.06] hover:bg-slate-50 dark:border-white/[0.06] dark:hover:bg-slate-800/50", key === day && "bg-slate-50 font-medium dark:bg-slate-800/50")}>
-                    <td className="whitespace-nowrap py-1.5 pr-3 capitalize">{dayLabel(key, lang, false)}</td>
-                    {data.columns.map((column) => (
-                      <td key={column.id} className={cn("px-2 py-1.5", column.type === "number" && "text-right tabular-nums")}>
-                        {column.type === "text" && historyOf !== "all"
-                          ? show(past?.values[historyOf]?.[column.id]) || "—"
-                          : total(
-                              column,
-                              historyMembers.map((member) => past?.values[member.id])
-                            ) || "—"}
-                      </td>
-                    ))}
-                    <td className="px-2 py-1.5 text-right tabular-nums">{notes || "—"}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        {historyDays.length === 0 ? (
+          <p className="text-[12px] text-slate-400">{t.noHistory}</p>
+        ) : (
+          <ul className="divide-y divide-slate-900/[0.06] dark:divide-white/[0.06]">
+            {historyDays.map(({ key, items }) => (
+              <li key={key}>
+                <button type="button" onClick={() => { setDay(key); setNoteState({}); window.scrollTo({ top: 0, behavior: "smooth" }); }} className={cn("block w-full rounded-lg px-2 py-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50", key === day && "bg-slate-50 dark:bg-slate-800/50")}>
+                  <div className="text-[12px] font-semibold capitalize text-slate-600 dark:text-slate-300">{dayLabel(key, lang)}</div>
+                  {items.map(({ member, note, done }) => (
+                    <div key={member.id} className="mt-1 text-[13px] leading-snug">
+                      <span className="font-medium">{member.name}</span>
+                      {note && <span className="text-slate-600 dark:text-slate-300"> · {note.length > 160 ? `${note.slice(0, 160)}…` : note}</span>}
+                      {done > 0 && <span className="text-[11px] text-green-700 dark:text-green-400"> · {done} {t.doneShort}</span>}
+                    </div>
+                  ))}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );
@@ -614,17 +422,17 @@ function TodoRow({ todo, editable, addedBy, memberName, onToggle, onDelete }: { 
   // « ajoutée par » seulement quand quelqu'un d'autre l'a mise dans la liste.
   const byOther = todo.createdBy && todo.createdBy.split(" ")[0].toLowerCase() !== memberName.split(" ")[0].toLowerCase();
   return (
-    <li className="group flex items-start gap-2 rounded-lg px-1 py-0.5 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+    <li className="group flex items-start gap-2 rounded-lg px-1 py-1.5 hover:bg-slate-50 sm:py-0.5 dark:hover:bg-slate-800/50">
       <button
         type="button"
         disabled={!editable}
         onClick={onToggle}
-        className={cn("mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border", todo.done ? "border-green-600 bg-green-600 text-white" : "border-slate-300 dark:border-slate-600")}
+        className={cn("mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border sm:h-4 sm:w-4", todo.done ? "border-green-600 bg-green-600 text-white" : "border-slate-300 dark:border-slate-600")}
         aria-label="toggle"
       >
         {todo.done && <Check className="h-3 w-3" />}
       </button>
-      <span className={cn("flex-1 text-[13px] leading-snug", todo.done && "text-slate-400 line-through")}>
+      <span className={cn("min-w-0 flex-1 break-words text-[14px] leading-snug sm:text-[13px]", todo.done && "text-slate-400 line-through")}>
         {todo.text}
         {byOther && (
           <span className="ml-1.5 text-[11px] text-slate-400">
@@ -633,8 +441,8 @@ function TodoRow({ todo, editable, addedBy, memberName, onToggle, onDelete }: { 
         )}
       </span>
       {editable && (
-        <button type="button" onClick={onDelete} className="opacity-40 transition-opacity hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100" aria-label="delete">
-          <X className="h-3.5 w-3.5 text-slate-400" />
+        <button type="button" onClick={onDelete} className="-m-2 p-2 opacity-50 transition-opacity hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100" aria-label="delete">
+          <X className="h-4 w-4 text-slate-400 sm:h-3.5 sm:w-3.5" />
         </button>
       )}
     </li>
