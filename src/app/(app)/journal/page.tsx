@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronLeft, ChevronRight, Loader2, Plus, Trash2, UserRound, Users, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Loader2, Plus, Send, Trash2, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUiLang } from "@/components/i18n/dom-translator";
 import { shiftDay, type JournalDay, type JournalMember, type JournalTodo } from "@/lib/team-journal/types";
@@ -115,6 +115,7 @@ export default function JournalPage() {
   // Ce qui est en train d'être tapé : la relecture du serveur ne l'écrase pas.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [editTeam, setEditTeam] = useState<JournalMember[] | null>(null);
+  const [botOpen, setBotOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [historyOf, setHistoryOf] = useState("all");
   const [newTodo, setNewTodo] = useState<Record<string, string>>({});
@@ -255,14 +256,21 @@ export default function JournalPage() {
             </button>
           )}
           {data.isAdmin && (
-            <button type="button" className={button} onClick={() => setEditTeam(editTeam ? null : structuredClone(data.members))} aria-label={t.team}>
-              <Users className="h-4 w-4" />
-            </button>
+            <>
+              <button type="button" className={cn(button, botOpen && "bg-slate-100 dark:bg-slate-800")} onClick={() => setBotOpen(!botOpen)} aria-label="Telegram" title="Telegram">
+                <Send className="h-4 w-4" />
+              </button>
+              <button type="button" className={button} onClick={() => setEditTeam(editTeam ? null : structuredClone(data.members))} aria-label={t.team} title={t.team}>
+                <Users className="h-4 w-4" />
+              </button>
+            </>
           )}
         </div>
       </div>
 
       <div className="text-[15px] font-medium capitalize">{dayLabel(day, lang)}</div>
+
+      {botOpen && data.isAdmin && <TelegramPanel lang={lang} />}
 
       {editTeam && (
           <div className="space-y-2 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
@@ -446,5 +454,180 @@ function TodoRow({ todo, editable, addedBy, memberName, onToggle, onDelete }: { 
         </button>
       )}
     </li>
+  );
+}
+
+type BotStatus = {
+  configured: boolean;
+  bot: string | null;
+  botError: string | null;
+  chatTitle: string | null;
+  hasChat: boolean;
+  lang: "fr" | "en";
+  morningHour: number;
+  eveningHour: number;
+  lastError: string | null;
+  lastSent: [string, string] | null;
+  error?: string;
+};
+
+const BOT_FR = {
+  title: "Bot Telegram de l'équipe",
+  intro: "Il ne lit pas la conversation : il poste la to-do de chacun le matin, et le soir qui n'a pas rempli son journal. Heures de Dubaï.",
+  noToken: "Pas encore branché : le jeton du bot (TEAM_TELEGRAM_BOT_TOKEN) manque sur le serveur.",
+  bot: "Bot",
+  group: "Groupe",
+  noGroup: "pas encore trouvé : ajoute le bot au groupe, écris /start dedans, puis « Chercher le groupe ».",
+  find: "Chercher le groupe",
+  testMorning: "Envoyer le rappel du matin",
+  testEvening: "Envoyer le point du soir",
+  language: "Langue des messages",
+  morning: "Matin",
+  evening: "Soir",
+  sent: "Envoyé dans le groupe",
+  saved: "Enregistré",
+  last: "Dernier envoi",
+  lastError: "Dernière erreur",
+};
+
+const BOT_EN: typeof BOT_FR = {
+  title: "Team Telegram bot",
+  intro: "It doesn't read the chat: it posts everyone's to-do in the morning, and in the evening who hasn't filled in their journal. Dubai time.",
+  noToken: "Not connected yet: the bot token (TEAM_TELEGRAM_BOT_TOKEN) is missing on the server.",
+  bot: "Bot",
+  group: "Group",
+  noGroup: "not found yet: add the bot to the group, type /start in it, then “Find the group”.",
+  find: "Find the group",
+  testMorning: "Send the morning reminder",
+  testEvening: "Send the evening check",
+  language: "Message language",
+  morning: "Morning",
+  evening: "Evening",
+  sent: "Sent to the group",
+  saved: "Saved",
+  last: "Last sent",
+  lastError: "Last error",
+};
+
+function TelegramPanel({ lang }: { lang: "fr" | "en" }) {
+  const t = lang === "en" ? BOT_EN : BOT_FR;
+  const [status, setStatus] = useState<BotStatus | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const timer = window.setTimeout(() => {
+      void fetch("/api/team-journal/telegram", { cache: "no-store" })
+        .then((res) => res.json() as Promise<BotStatus>)
+        .then((json) => alive && setStatus(json))
+        .catch(() => undefined);
+    }, 0);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  async function act(body: Record<string, unknown>, success?: string) {
+    setBusy(String(body.action));
+    try {
+      const res = await fetch("/api/team-journal/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const json = (await res.json()) as BotStatus;
+      if (!res.ok) throw new Error(json.error || "Erreur");
+      setStatus(json);
+      if (success) toast.success(success);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Erreur");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!status) {
+    return (
+      <div className={cn(card, "flex justify-center")}>
+        <Loader2 className="h-4 w-4 animate-spin text-slate-400" />
+      </div>
+    );
+  }
+
+  const hours = Array.from({ length: 24 }, (_, h) => h);
+  const ready = status.configured && !status.botError;
+  return (
+    <div className={cn(card, "space-y-3")}>
+      <div>
+        <div className="flex items-center gap-2 text-[14px] font-semibold">
+          <Send className="h-4 w-4" /> {t.title}
+        </div>
+        <p className="mt-0.5 text-[12px] text-slate-500">{t.intro}</p>
+      </div>
+
+      {!status.configured ? (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">{t.noToken}</p>
+      ) : (
+        <div className="space-y-1 text-[13px]">
+          <div>
+            <span className="text-slate-500">{t.bot} : </span>
+            {status.botError ? <span className="text-red-600">{status.botError}</span> : <span className="font-medium">{status.bot}</span>}
+          </div>
+          <div>
+            <span className="text-slate-500">{t.group} : </span>
+            {status.hasChat ? <span className="font-medium">{status.chatTitle ?? "OK"}</span> : <span className="text-amber-700 dark:text-amber-300">{t.noGroup}</span>}
+          </div>
+          {status.lastSent && (
+            <div className="text-[12px] text-slate-500">
+              {t.last} : {status.lastSent[0].endsWith("morning") ? t.morning : t.evening} · {new Date(status.lastSent[1]).toLocaleString(lang === "en" ? "en-US" : "fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+            </div>
+          )}
+          {status.lastError && <div className="text-[12px] text-red-600">{t.lastError} : {status.lastError}</div>}
+        </div>
+      )}
+
+      {ready && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+          {!status.hasChat && (
+            <button type="button" className={primary} disabled={busy !== null} onClick={() => void act({ action: "discover" })}>
+              {busy === "discover" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />} {t.find}
+            </button>
+          )}
+          <button type="button" className={button} disabled={busy !== null} onClick={() => void act({ action: "send-morning" }, t.sent)}>
+            {busy === "send-morning" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {t.testMorning}
+          </button>
+          <button type="button" className={button} disabled={busy !== null} onClick={() => void act({ action: "send-evening" }, t.sent)}>
+            {busy === "send-evening" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {t.testEvening}
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <label className="text-[12px] text-slate-500">
+          {t.language}
+          <select className={cn(field, "mt-1")} value={status.lang} onChange={(event) => void act({ action: "settings", lang: event.target.value }, t.saved)}>
+            <option value="fr">Français</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <label className="text-[12px] text-slate-500">
+          {t.morning}
+          <select className={cn(field, "mt-1")} value={status.morningHour} onChange={(event) => void act({ action: "settings", morningHour: Number(event.target.value) }, t.saved)}>
+            {hours.map((h) => (
+              <option key={h} value={h}>
+                {String(h).padStart(2, "0")}:00
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-[12px] text-slate-500">
+          {t.evening}
+          <select className={cn(field, "mt-1")} value={status.eveningHour} onChange={(event) => void act({ action: "settings", eveningHour: Number(event.target.value) }, t.saved)}>
+            {hours.map((h) => (
+              <option key={h} value={h}>
+                {String(h).padStart(2, "0")}:00
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+    </div>
   );
 }
