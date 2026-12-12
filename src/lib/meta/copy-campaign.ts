@@ -209,6 +209,11 @@ function remap(node: unknown, videos: Map<string, string>, hashes: Map<string, s
     else if ((key === "image_hash" || key === "thumbnail_hash" || (key === "hash" && parentKey === "images")) && typeof value === "string") out[key] = hashes.get(value) ?? value;
     else out[key] = remap(value, videos, hashes, key);
   }
+  // Meta relit la vignette sous deux formes (image_hash et image_url / picture) mais n'en accepte qu'une à la création : on garde le hash, recopié.
+  if (typeof out.image_hash === "string") {
+    delete out.image_url;
+    delete out.picture;
+  }
   return out;
 }
 
