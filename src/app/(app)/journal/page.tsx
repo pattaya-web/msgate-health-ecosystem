@@ -37,7 +37,7 @@ const FR = {
   you: "toi",
   did: "Ce que j'ai fait",
   didOther: "Ce qu'il/elle a fait",
-  didPlaceholder: "Ce que j'ai fait aujourd'hui…",
+  didPlaceholder: "Une chose faite… (Entrée = puce suivante)",
   nothing: "Rien d'écrit.",
   todo: "To-do",
   doneToday: "Fait ce jour",
@@ -69,7 +69,7 @@ const EN: typeof FR = {
   you: "you",
   did: "What I worked on",
   didOther: "What they worked on",
-  didPlaceholder: "What I worked on today…",
+  didPlaceholder: "One thing done… (Enter = next bullet)",
   nothing: "Nothing written.",
   todo: "To-do",
   doneToday: "Done that day",
@@ -133,7 +133,8 @@ export default function JournalPage() {
   useEffect(() => {
     let alive = true;
     const run = () =>
-      load(day)
+      // Un lien du bot (/journal?day=…) ouvre directement ce jour-là.
+      load(day || new URLSearchParams(window.location.search).get("day") || "")
         .then((json) => {
           if (!alive) return;
           setData(json);
@@ -301,21 +302,22 @@ export default function JournalPage() {
           </div>
         )}
 
-      {/* Une carte par personne : ce qu'elle a fait, et sa to-do */}
-      <div className="grid gap-3 sm:gap-4 lg:grid-cols-3">
+      {/* Une case par personne (la sienne en premier) : ce qu'elle a fait, en puces, et sa to-do */}
+      <div className="space-y-3">
         {[...data.members].sort((a, b) => Number(b.id === data.me) - Number(a.id === data.me)).map((member) => {
           const editable = canEdit(member.id);
+          const mine = data.me === member.id;
           const noteKey = `n:${member.id}`;
           const note = drafts[noteKey] ?? entry.notes[member.id] ?? "";
           const open = data.todos.filter((todo) => todo.memberId === member.id && !todo.done);
           const done = data.todos.filter((todo) => todo.memberId === member.id && todo.done && todo.doneDay === day);
           return (
-            <div key={member.id} className={cn(card, "flex flex-col gap-3", data.me === member.id && "ring-2 ring-amber-400/60")}>
-              <div className="flex items-center justify-between">
-                <span className="text-[15px] font-semibold">
+            <section key={member.id} className={cn("rounded-2xl bg-white px-3.5 py-3 ring-1 ring-slate-900/[0.06] sm:px-4 dark:bg-slate-900/70 dark:ring-white/[0.06]", mine && "ring-2 ring-amber-400/70")}>
+              <header className="mb-2 flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-semibold">
                   {member.name}
-                  {data.me === member.id && <span className="ml-1.5 text-[11px] font-normal text-slate-400">({t.you})</span>}
-                </span>
+                  {mine && <span className="ml-1.5 text-[12px] font-normal text-slate-400">({t.you})</span>}
+                </h2>
                 {!editable ? (
                   <span className="text-[11px] text-slate-400">{t.readOnly}</span>
                 ) : noteState[member.id] === "saving" ? (
@@ -327,63 +329,58 @@ export default function JournalPage() {
                     <Check className="h-3 w-3" /> {t.saved}
                   </span>
                 ) : null}
-              </div>
+              </header>
 
-              <div>
-                <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">{editable && data.me === member.id ? t.did : t.didOther}</div>
-                {editable ? (
-                  <textarea
-                    className="min-h-32 w-full resize-y rounded-lg bg-slate-50 px-3 py-2.5 text-base leading-relaxed sm:min-h-28 sm:text-[13px] outline-none ring-1 ring-slate-900/10 focus:bg-white focus:ring-slate-900/30 dark:bg-slate-800 dark:ring-white/10"
-                    placeholder={t.didPlaceholder}
-                    value={note}
-                    onChange={(event) => typeNote(member.id, event.target.value)}
-                    onBlur={() => void commitNote(member.id)}
-                  />
-                ) : (
-                  <p className="whitespace-pre-wrap break-words rounded-lg bg-slate-50 px-3 py-2 text-[14px] sm:text-[13px] leading-relaxed dark:bg-slate-800/60">{note || <span className="text-slate-400">{t.nothing}</span>}</p>
-                )}
-              </div>
-
-              <div>
-                <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                  {t.todo} · {open.length}
+              <div className="grid gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:gap-5">
+                <div className="min-w-0">
+                  <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">{mine ? t.did : t.didOther}</div>
+                  {editable ? (
+                    <BulletEditor value={note} placeholder={t.didPlaceholder} onChange={(text) => typeNote(member.id, text)} onDone={() => void commitNote(member.id)} />
+                  ) : (
+                    <BulletView text={note} empty={t.nothing} />
+                  )}
                 </div>
-                <ul className="space-y-1">
-                  {open.length === 0 && <li className="text-[12px] text-slate-400">{t.noTodo}</li>}
-                  {open.map((todo) => (
-                    <TodoRow key={todo.id} todo={todo} editable={editable} addedBy={t.addedBy} memberName={member.name} onToggle={() => void send({ action: "todo-toggle", id: todo.id })} onDelete={() => void send({ action: "todo-delete", id: todo.id })} />
-                  ))}
-                </ul>
-                <div className="mt-2 flex gap-1.5">
-                  <input
-                    className={field}
-                    placeholder={t.addTodo}
-                    enterKeyHint="done"
-                    value={newTodo[member.id] ?? ""}
-                    onChange={(event) => setNewTodo((current) => ({ ...current, [member.id]: event.target.value }))}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void addTodo(member.id);
-                    }}
-                  />
-                  <button type="button" className={button} onClick={() => void addTodo(member.id)} aria-label="add">
-                    <Plus className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
 
-              {done.length > 0 && (
-                <div>
+                <div className="min-w-0">
                   <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-slate-500">
-                    {t.doneToday} · {done.length}
+                    {t.todo} · {open.length}
                   </div>
-                  <ul className="space-y-1">
-                    {done.map((todo) => (
+                  <ul className="space-y-0.5">
+                    {open.length === 0 && <li className="text-[13px] text-slate-400">{t.noTodo}</li>}
+                    {open.map((todo) => (
                       <TodoRow key={todo.id} todo={todo} editable={editable} addedBy={t.addedBy} memberName={member.name} onToggle={() => void send({ action: "todo-toggle", id: todo.id })} onDelete={() => void send({ action: "todo-delete", id: todo.id })} />
                     ))}
                   </ul>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <input
+                      className={field}
+                      placeholder={t.addTodo}
+                      enterKeyHint="done"
+                      value={newTodo[member.id] ?? ""}
+                      onChange={(event) => setNewTodo((current) => ({ ...current, [member.id]: event.target.value }))}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") void addTodo(member.id);
+                      }}
+                    />
+                    <button type="button" className={button} onClick={() => void addTodo(member.id)} aria-label="add">
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                  {done.length > 0 && (
+                    <div className="mt-2">
+                      <div className="mb-0.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                        {t.doneToday} · {done.length}
+                      </div>
+                      <ul className="space-y-0.5">
+                        {done.map((todo) => (
+                          <TodoRow key={todo.id} todo={todo} editable={editable} addedBy={t.addedBy} memberName={member.name} onToggle={() => void send({ action: "todo-toggle", id: todo.id })} onDelete={() => void send({ action: "todo-delete", id: todo.id })} />
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
+              </div>
+            </section>
           );
         })}
       </div>
@@ -412,7 +409,7 @@ export default function JournalPage() {
                   {items.map(({ member, note, done }) => (
                     <div key={member.id} className="mt-1 text-[13px] leading-snug">
                       <span className="font-medium">{member.name}</span>
-                      {note && <span className="text-slate-600 dark:text-slate-300"> · {note.length > 160 ? `${note.slice(0, 160)}…` : note}</span>}
+                      {note && <span className="text-slate-600 dark:text-slate-300"> · {clip(bullets(note).join(" · "), 180)}</span>}
                       {done > 0 && <span className="text-[11px] text-green-700 dark:text-green-400"> · {done} {t.doneShort}</span>}
                     </div>
                   ))}
@@ -457,6 +454,8 @@ function TodoRow({ todo, editable, addedBy, memberName, onToggle, onDelete }: { 
   );
 }
 
+type BotPerson = { id: string; name: string; tg: string; tz: string; finalHour: number; lang: "fr" | "en" };
+
 type BotStatus = {
   configured: boolean;
   bot: string | null;
@@ -466,6 +465,9 @@ type BotStatus = {
   lang: "fr" | "en";
   morningHour: number;
   eveningHour: number;
+  people: BotPerson[];
+  seen: Array<{ id: number; name: string; username: string | null }>;
+  timezones: Array<{ id: string; fr: string; en: string }>;
   lastError: string | null;
   lastSent: [string, string] | null;
   error?: string;
@@ -473,17 +475,23 @@ type BotStatus = {
 
 const BOT_FR = {
   title: "Bot Telegram de l'équipe",
-  intro: "Il ne lit pas la conversation : il poste la to-do de chacun le matin, et le soir qui n'a pas rempli son journal. Heures de Dubaï.",
+  intro: "Il ne lit pas la conversation. Il poste la to-do le matin, un point le soir (heure de Dubaï), et un rappel à 23 h pour chacun, dans son fuseau, en le taguant.",
   noToken: "Pas encore branché : le jeton du bot (TEAM_TELEGRAM_BOT_TOKEN) manque sur le serveur.",
   bot: "Bot",
   group: "Groupe",
   noGroup: "pas encore trouvé : ajoute le bot au groupe, écris /start dedans, puis « Chercher le groupe ».",
   find: "Chercher le groupe",
-  testMorning: "Envoyer le rappel du matin",
-  testEvening: "Envoyer le point du soir",
-  language: "Langue des messages",
+  testMorning: "Tester le matin",
+  testEvening: "Tester le soir",
+  testFinal: "Tester son rappel",
+  language: "Langue du groupe",
   morning: "Matin",
   evening: "Soir",
+  people: "Chacun",
+  tag: "@pseudo ou compte",
+  tagHint: "Sans @ (Kelly) : qu'elle écrive /start@{bot} dans le groupe, puis choisis son compte dans la liste.",
+  pick: "Choisir un compte vu…",
+  final: "Rappel",
   sent: "Envoyé dans le groupe",
   saved: "Enregistré",
   last: "Dernier envoi",
@@ -492,27 +500,48 @@ const BOT_FR = {
 
 const BOT_EN: typeof BOT_FR = {
   title: "Team Telegram bot",
-  intro: "It doesn't read the chat: it posts everyone's to-do in the morning, and in the evening who hasn't filled in their journal. Dubai time.",
+  intro: "It doesn't read the chat. It posts the to-do in the morning, an evening check (Dubai time), and an 11 pm reminder for each person, in their time zone, with a tag.",
   noToken: "Not connected yet: the bot token (TEAM_TELEGRAM_BOT_TOKEN) is missing on the server.",
   bot: "Bot",
   group: "Group",
   noGroup: "not found yet: add the bot to the group, type /start in it, then “Find the group”.",
   find: "Find the group",
-  testMorning: "Send the morning reminder",
-  testEvening: "Send the evening check",
-  language: "Message language",
+  testMorning: "Test morning",
+  testEvening: "Test evening",
+  testFinal: "Test their reminder",
+  language: "Group language",
   morning: "Morning",
   evening: "Evening",
+  people: "Each person",
+  tag: "@username or account",
+  tagHint: "No @ (Kelly): have her type /start@{bot} in the group, then pick her account from the list.",
+  pick: "Pick a seen account…",
+  final: "Reminder",
   sent: "Sent to the group",
   saved: "Saved",
   last: "Last sent",
   lastError: "Last error",
 };
 
+const hourOptions = Array.from({ length: 24 }, (_, h) => h);
+
+function HourSelect({ value, onChange }: { value: number; onChange: (hour: number) => void }) {
+  return (
+    <select className={field} value={value} onChange={(event) => onChange(Number(event.target.value))}>
+      {hourOptions.map((h) => (
+        <option key={h} value={h}>
+          {String(h).padStart(2, "0")}:00
+        </option>
+      ))}
+    </select>
+  );
+}
+
 function TelegramPanel({ lang }: { lang: "fr" | "en" }) {
   const t = lang === "en" ? BOT_EN : BOT_FR;
   const [status, setStatus] = useState<BotStatus | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [tags, setTags] = useState<Record<string, string>>({});
 
   useEffect(() => {
     let alive = true;
@@ -529,15 +558,18 @@ function TelegramPanel({ lang }: { lang: "fr" | "en" }) {
   }, []);
 
   async function act(body: Record<string, unknown>, success?: string) {
-    setBusy(String(body.action));
+    const key = `${String(body.action)}:${String(body.memberId ?? "")}`;
+    setBusy(key);
     try {
       const res = await fetch("/api/team-journal/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const json = (await res.json()) as BotStatus;
       if (!res.ok) throw new Error(json.error || "Erreur");
       setStatus(json);
       if (success) toast.success(success);
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Erreur");
+      return false;
     } finally {
       setBusy(null);
     }
@@ -551,8 +583,9 @@ function TelegramPanel({ lang }: { lang: "fr" | "en" }) {
     );
   }
 
-  const hours = Array.from({ length: 24 }, (_, h) => h);
   const ready = status.configured && !status.botError;
+  const spin = (key: string) => busy === key && <Loader2 className="h-4 w-4 animate-spin" />;
+  const zoneName = (id: string) => status.timezones.find((zone) => zone.id === id)?.[lang] ?? id;
   return (
     <div className={cn(card, "space-y-3")}>
       <div>
@@ -576,25 +609,27 @@ function TelegramPanel({ lang }: { lang: "fr" | "en" }) {
           </div>
           {status.lastSent && (
             <div className="text-[12px] text-slate-500">
-              {t.last} : {status.lastSent[0].endsWith("morning") ? t.morning : t.evening} · {new Date(status.lastSent[1]).toLocaleString(lang === "en" ? "en-US" : "fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+              {t.last} : {new Date(status.lastSent[1]).toLocaleString(lang === "en" ? "en-US" : "fr-FR", { timeZone: "Asia/Dubai", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })} ({lang === "en" ? "Dubai" : "Dubaï"})
             </div>
           )}
-          {status.lastError && <div className="text-[12px] text-red-600">{t.lastError} : {status.lastError}</div>}
+          {status.lastError && (
+            <div className="text-[12px] text-red-600">
+              {t.lastError} : {status.lastError}
+            </div>
+          )}
         </div>
       )}
 
       {ready && (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          {!status.hasChat && (
-            <button type="button" className={primary} disabled={busy !== null} onClick={() => void act({ action: "discover" })}>
-              {busy === "discover" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Users className="h-4 w-4" />} {t.find}
-            </button>
-          )}
-          <button type="button" className={button} disabled={busy !== null} onClick={() => void act({ action: "send-morning" }, t.sent)}>
-            {busy === "send-morning" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {t.testMorning}
+          <button type="button" className={status.hasChat ? button : primary} disabled={busy !== null} onClick={() => void act({ action: "poll" })}>
+            {spin("poll:") || <Users className="h-4 w-4" />} {t.find}
           </button>
-          <button type="button" className={button} disabled={busy !== null} onClick={() => void act({ action: "send-evening" }, t.sent)}>
-            {busy === "send-evening" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} {t.testEvening}
+          <button type="button" className={button} disabled={busy !== null || !status.hasChat} onClick={() => void act({ action: "send-morning" }, t.sent)}>
+            {spin("send-morning:") || <Send className="h-4 w-4" />} {t.testMorning}
+          </button>
+          <button type="button" className={button} disabled={busy !== null || !status.hasChat} onClick={() => void act({ action: "send-evening" }, t.sent)}>
+            {spin("send-evening:") || <Send className="h-4 w-4" />} {t.testEvening}
           </button>
         </div>
       )}
@@ -608,26 +643,195 @@ function TelegramPanel({ lang }: { lang: "fr" | "en" }) {
           </select>
         </label>
         <label className="text-[12px] text-slate-500">
-          {t.morning}
-          <select className={cn(field, "mt-1")} value={status.morningHour} onChange={(event) => void act({ action: "settings", morningHour: Number(event.target.value) }, t.saved)}>
-            {hours.map((h) => (
-              <option key={h} value={h}>
-                {String(h).padStart(2, "0")}:00
-              </option>
-            ))}
-          </select>
+          {t.morning} ({lang === "en" ? "Dubai" : "Dubaï"})
+          <div className="mt-1">
+            <HourSelect value={status.morningHour} onChange={(hour) => void act({ action: "settings", morningHour: hour }, t.saved)} />
+          </div>
         </label>
         <label className="text-[12px] text-slate-500">
-          {t.evening}
-          <select className={cn(field, "mt-1")} value={status.eveningHour} onChange={(event) => void act({ action: "settings", eveningHour: Number(event.target.value) }, t.saved)}>
-            {hours.map((h) => (
-              <option key={h} value={h}>
-                {String(h).padStart(2, "0")}:00
-              </option>
-            ))}
-          </select>
+          {t.evening} ({lang === "en" ? "Dubai" : "Dubaï"})
+          <div className="mt-1">
+            <HourSelect value={status.eveningHour} onChange={(hour) => void act({ action: "settings", eveningHour: hour }, t.saved)} />
+          </div>
         </label>
       </div>
+
+      <div className="space-y-2">
+        <div className="text-[11px] font-medium uppercase tracking-wide text-slate-500">{t.people}</div>
+        {status.people.map((person) => (
+          <div key={person.id} className="space-y-2 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/50">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[14px] font-semibold">{person.name}</span>
+              <button type="button" className={button} disabled={busy !== null || !ready || !status.hasChat} onClick={() => void act({ action: "send-final", memberId: person.id }, t.sent)}>
+                {spin(`send-final:${person.id}`) || <Send className="h-4 w-4" />} {t.testFinal}
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]">
+              <input
+                className={cn(field, "col-span-3 sm:col-span-1")}
+                placeholder={t.tag}
+                value={tags[person.id] ?? person.tg}
+                onChange={(event) => setTags((current) => ({ ...current, [person.id]: event.target.value }))}
+                onBlur={() => {
+                  const value = tags[person.id];
+                  if (value === undefined || value === person.tg) return;
+                  void act({ action: "person", memberId: person.id, tg: value }, t.saved).then(() =>
+                    setTags((current) => {
+                      const next = { ...current };
+                      delete next[person.id];
+                      return next;
+                    })
+                  );
+                }}
+              />
+              <select className={field} value={person.tz} onChange={(event) => void act({ action: "person", memberId: person.id, tz: event.target.value }, t.saved)} aria-label="timezone">
+                {status.timezones.map((zone) => (
+                  <option key={zone.id} value={zone.id}>
+                    {zone[lang]}
+                  </option>
+                ))}
+              </select>
+              <HourSelect value={person.finalHour} onChange={(hour) => void act({ action: "person", memberId: person.id, finalHour: hour }, t.saved)} />
+              <select className={field} value={person.lang} onChange={(event) => void act({ action: "person", memberId: person.id, lang: event.target.value }, t.saved)} aria-label="language">
+                <option value="fr">FR</option>
+                <option value="en">EN</option>
+              </select>
+            </div>
+            {!person.tg.startsWith("@") && status.seen.length > 0 && (
+              <select className={field} value="" onChange={(event) => event.target.value && void act({ action: "person", memberId: person.id, tg: event.target.value }, t.saved)}>
+                <option value="">{t.pick}</option>
+                {status.seen.map((user) => (
+                  <option key={user.id} value={user.username ? `@${user.username}` : String(user.id)}>
+                    {user.name}
+                    {user.username ? ` (@${user.username})` : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+            <div className="text-[11px] text-slate-500">
+              {t.final} : {String(person.finalHour).padStart(2, "0")}:00 · {zoneName(person.tz)}
+              {person.tg ? ` · ${/^\d+$/.test(person.tg) ? (status.seen.find((user) => String(user.id) === person.tg)?.name ?? person.tg) : person.tg}` : ""}
+            </div>
+          </div>
+        ))}
+        <p className="text-[11px] text-slate-500">{t.tagHint.replace("{bot}", (status.bot ?? "@bot").replace(/^@/, ""))}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Les puces d'une note : une ligne = une puce, lignes vides ignorées. */
+function bullets(text: string) {
+  return text
+    .split("\n")
+    .map((line) => line.replace(/^\s*[•\-*]\s*/, "").trim())
+    .filter(Boolean);
+}
+
+function clip(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
+
+const bulletText = "text-[15px] leading-6 text-slate-800 dark:text-slate-100";
+
+function BulletView({ text, empty }: { text: string; empty: string }) {
+  const items = bullets(text);
+  if (!items.length) return <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-[14px] text-slate-400 dark:bg-slate-800/60">{empty}</p>;
+  return (
+    <ul className="space-y-1 rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/60">
+      {items.map((item, index) => (
+        <li key={index} className={cn("flex gap-2", bulletText)}>
+          <span className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" />
+          <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{item}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Hauteur d'une zone de texte = son contenu : le texte revient à la ligne et la puce grandit. */
+function fit(element: HTMLTextAreaElement) {
+  element.style.height = "auto";
+  element.style.height = `${element.scrollHeight}px`;
+}
+
+/**
+ * Saisie en puces : une zone par puce. Entrée crée la puce suivante (coupée au
+ * curseur), Retour arrière sur une puce vide la supprime, un collage de
+ * plusieurs lignes donne plusieurs puces. La note reste une ligne par puce.
+ */
+function BulletEditor({ value, placeholder, onChange, onDone }: { value: string; placeholder: string; onChange: (text: string) => void; onDone: () => void }) {
+  const items = value.split("\n").map((line) => line.replace(/^\s*•\s*/, ""));
+  const focusAt = useRef<{ index: number; caret: number } | null>(null);
+
+  function commit(next: string[], focus?: { index: number; caret: number }) {
+    if (focus) focusAt.current = focus;
+    onChange(next.join("\n"));
+  }
+
+  return (
+    <div
+      className="rounded-xl bg-slate-50 px-3 py-2 ring-1 ring-slate-900/10 focus-within:bg-white focus-within:ring-slate-900/30 dark:bg-slate-800 dark:ring-white/10"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onDone();
+      }}
+    >
+      <ul className="space-y-1">
+        {items.map((item, index) => (
+          <li key={index} className="flex gap-2">
+            <span className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-slate-400" />
+            <textarea
+              rows={1}
+              value={item}
+              placeholder={index === 0 ? placeholder : ""}
+              enterKeyHint="enter"
+              className={cn("block min-h-6 w-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-slate-400", bulletText, "max-sm:text-base")}
+              ref={(element) => {
+                if (!element) return;
+                fit(element);
+                const want = focusAt.current;
+                if (want && want.index === index) {
+                  focusAt.current = null;
+                  element.focus();
+                  element.setSelectionRange(want.caret, want.caret);
+                }
+              }}
+              onChange={(event) => {
+                const lines = event.target.value.split(/\r?\n/);
+                const next = [...items];
+                next.splice(index, 1, ...lines);
+                commit(next, lines.length > 1 ? { index: index + lines.length - 1, caret: lines[lines.length - 1].length } : undefined);
+              }}
+              onInput={(event) => fit(event.currentTarget)}
+              onKeyDown={(event) => {
+                const el = event.currentTarget;
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  const before = item.slice(0, el.selectionStart);
+                  const after = item.slice(el.selectionEnd);
+                  const next = [...items];
+                  next.splice(index, 1, before, after);
+                  commit(next, { index: index + 1, caret: 0 });
+                } else if (event.key === "Backspace" && el.selectionStart === 0 && el.selectionEnd === 0 && index > 0) {
+                  event.preventDefault();
+                  const previous = items[index - 1];
+                  const next = [...items];
+                  next.splice(index - 1, 2, previous + item);
+                  commit(next, { index: index - 1, caret: previous.length });
+                } else if ((event.key === "ArrowUp" && el.selectionStart === 0 && index > 0) || (event.key === "ArrowDown" && el.selectionEnd === item.length && index < items.length - 1)) {
+                  event.preventDefault();
+                  const target = el.closest("ul")?.querySelectorAll("textarea")[event.key === "ArrowUp" ? index - 1 : index + 1];
+                  if (target) {
+                    target.focus();
+                    const caret = event.key === "ArrowUp" ? target.value.length : 0;
+                    target.setSelectionRange(caret, caret);
+                  }
+                }
+              }}
+            />
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

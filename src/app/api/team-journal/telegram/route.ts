@@ -1,13 +1,27 @@
 import { NextResponse } from "next/server";
 import { sessionFromRequest } from "@/lib/auth/request";
-import { botName, changeTeamTelegram, discoverGroup, isTeamBotConfigured, readTeamTelegram, sendReminder } from "@/lib/team-journal/telegram";
+import { readJournal } from "@/lib/team-journal/store";
+import {
+  botName,
+  changeTeamTelegram,
+  cleanTg,
+  isTeamBotConfigured,
+  personFor,
+  pollUpdates,
+  readTeamTelegram,
+  sendFinal,
+  sendReminder,
+  TIMEZONES,
+  validHour,
+  validTz,
+} from "@/lib/team-journal/telegram";
 
 export const dynamic = "force-dynamic";
 
 /** Réglages du bot Telegram de l'équipe : réservés à l'admin. Le jeton ne sort jamais du serveur. */
 
 async function status() {
-  const state = await readTeamTelegram();
+  const [state, journal] = await Promise.all([readTeamTelegram(), readJournal()]);
   let bot: string | null = null;
   let botError: string | null = null;
   if (isTeamBotConfigured()) {
@@ -26,8 +40,11 @@ async function status() {
     lang: state.lang,
     morningHour: state.morningHour,
     eveningHour: state.eveningHour,
+    people: journal.members.map((member) => ({ id: member.id, name: member.name, ...personFor(state, member.id) })),
+    seen: state.seen,
+    timezones: TIMEZONES,
     lastError: state.lastError,
-    lastSent: Object.entries(state.sent).sort(([a], [b]) => b.localeCompare(a))[0] ?? null,
+    lastSent: Object.entries(state.sent).sort(([, a], [, b]) => b.localeCompare(a))[0] ?? null,
   };
 }
 
@@ -44,7 +61,16 @@ export async function GET(request: Request) {
   return NextResponse.json(await status());
 }
 
-type Body = { action?: unknown; lang?: unknown; morningHour?: unknown; eveningHour?: unknown };
+type Body = {
+  action?: unknown;
+  lang?: unknown;
+  morningHour?: unknown;
+  eveningHour?: unknown;
+  memberId?: unknown;
+  tg?: unknown;
+  tz?: unknown;
+  finalHour?: unknown;
+};
 
 export async function POST(request: Request) {
   const denied = admin(request);
@@ -55,23 +81,38 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Requête illisible" }, { status: 400 });
   }
+  const memberId = typeof body.memberId === "string" ? body.memberId : "";
   try {
     switch (body.action) {
-      case "discover": {
-        const found = await discoverGroup();
-        if (!found) return NextResponse.json({ error: "Aucun groupe trouvé : ajoute le bot au groupe puis écris /start dedans, et réessaie" }, { status: 404 });
+      case "poll": {
+        const state = await pollUpdates((await readJournal()).members);
+        if (!state.chatId) return NextResponse.json({ error: "Aucun groupe trouvé : ajoute le bot au groupe puis écris /start dedans, et réessaie" }, { status: 404 });
         break;
       }
       case "send-morning":
       case "send-evening":
         await sendReminder(body.action === "send-morning" ? "morning" : "evening");
         break;
-      case "settings": {
-        const valid = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 23;
+      case "send-final":
+        await sendFinal(memberId);
+        break;
+      case "settings":
         await changeTeamTelegram((state) => {
           if (body.lang === "fr" || body.lang === "en") state.lang = body.lang;
-          if (valid(body.morningHour)) state.morningHour = body.morningHour as number;
-          if (valid(body.eveningHour)) state.eveningHour = body.eveningHour as number;
+          if (validHour(body.morningHour)) state.morningHour = body.morningHour;
+          if (validHour(body.eveningHour)) state.eveningHour = body.eveningHour;
+        });
+        break;
+      case "person": {
+        if (!(await readJournal()).members.some((member) => member.id === memberId)) return NextResponse.json({ error: "Personne introuvable" }, { status: 404 });
+        await changeTeamTelegram((state) => {
+          const current = personFor(state, memberId);
+          state.people[memberId] = {
+            tg: body.tg === undefined ? current.tg : cleanTg(body.tg),
+            tz: validTz(body.tz) ? body.tz : current.tz,
+            finalHour: validHour(body.finalHour) ? body.finalHour : current.finalHour,
+            lang: body.lang === "fr" || body.lang === "en" ? body.lang : current.lang,
+          };
         });
         break;
       }

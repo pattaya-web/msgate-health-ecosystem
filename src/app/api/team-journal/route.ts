@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { appUserFor } from "@/lib/auth/session";
 import { sessionFromRequest } from "@/lib/auth/request";
 import {
-  autoCounts,
   cellFor,
   changeJournal,
   cleanText,
@@ -13,6 +12,7 @@ import {
   sanitizeMembers,
   trimTodos,
 } from "@/lib/team-journal/store";
+import { personFor, readTeamTelegram } from "@/lib/team-journal/telegram";
 import { dayIn, isDay, shiftDay, type JournalState } from "@/lib/team-journal/types";
 
 export const dynamic = "force-dynamic";
@@ -22,8 +22,30 @@ const HISTORY_DAYS = 30;
 
 type Session = NonNullable<ReturnType<typeof sessionFromRequest>>;
 
+/**
+ * Qui est connecté, parmi l'équipe : par l'identifiant de connexion, sinon par
+ * le prénom, sinon (un admin) la seule personne de l'équipe sans identifiant —
+ * c'est Mady. Sa case passe en premier sur sa page.
+ */
 function meFor(state: JournalState, session: Session) {
-  return state.members.find((member) => member.login && member.login === session.email.toLowerCase())?.id ?? null;
+  const email = session.email.toLowerCase();
+  const byLogin = state.members.find((member) => member.login && member.login === email);
+  if (byLogin) return byLogin.id;
+  const first = (value: string) => value.trim().split(/[\s@._-]+/)[0]?.toLowerCase() ?? "";
+  const byName = state.members.find((member) => first(member.name) && first(member.name) === first(appUserFor(session).full_name));
+  if (byName) return byName.id;
+  const withoutLogin = state.members.filter((member) => !member.login);
+  return session.role === "admin" && withoutLogin.length === 1 ? withoutLogin[0].id : null;
+}
+
+/**
+ * « Aujourd'hui » pour la personne connectée, dans son fuseau (réglé dans le
+ * bot Telegram) : Alexander en Allemagne n'est pas basculé au lendemain à
+ * minuit de Dubaï, au milieu de sa soirée.
+ */
+async function todayFor(state: JournalState, session: Session) {
+  const me = meFor(state, session);
+  return dayIn(new Date(), me ? personFor(await readTeamTelegram(), me).tz : undefined);
 }
 
 /** L'admin écrit partout ; les autres seulement dans leur ligne, leur note et leurs to-do. */
@@ -45,12 +67,11 @@ async function payload(session: Session, day: string) {
   return {
     version: state.version,
     day,
-    today: dayIn(new Date()),
+    today: await todayFor(state, session),
     columns: state.columns,
     members: state.members,
     days,
     todos,
-    auto: await autoCounts(day),
     me: meFor(state, session),
     login: session.email,
     isAdmin: session.role === "admin",
@@ -62,7 +83,7 @@ export async function GET(request: Request) {
   if (!session) return NextResponse.json({ error: "Connexion requise" }, { status: 401 });
   const params = new URL(request.url).searchParams;
   const day = params.get("day");
-  return NextResponse.json(await payload(session, isDay(day) ? day : dayIn(new Date())));
+  return NextResponse.json(await payload(session, isDay(day) ? day : await todayFor(await readJournal(), session)));
 }
 
 type Body = {
@@ -87,9 +108,9 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json({ error: "Requête illisible" }, { status: 400 });
   }
-  const day = isDay(body.day) ? body.day : dayIn(new Date());
-  const memberId = typeof body.memberId === "string" ? body.memberId : "";
   const state = await readJournal();
+  const day = isDay(body.day) ? body.day : await todayFor(state, session);
+  const memberId = typeof body.memberId === "string" ? body.memberId : "";
   const deny = (message: string, status = 403) => NextResponse.json({ error: message }, { status });
 
   switch (body.action) {
