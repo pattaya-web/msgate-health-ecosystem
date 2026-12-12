@@ -14,6 +14,8 @@ export type Metrics = {
   purchases: number;
   /** Ajouts au panier (ATC) attribués par Meta. Absent des anciennes listes gardées dans le navigateur. */
   addToCart?: number;
+  /** Leads attribués par Meta (pixel ou formulaire). Absent des anciennes listes gardées dans le navigateur. */
+  leads?: number;
   purchaseValue: number;
   roas: number;
 };

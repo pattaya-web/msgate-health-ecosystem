@@ -139,6 +139,7 @@ const zero = (): Metrics => ({
   ctr: 0,
   purchases: 0,
   addToCart: 0,
+  leads: 0,
   purchaseValue: 0,
   roas: 0,
 });
@@ -151,6 +152,7 @@ function sum(list: Metrics[]): Metrics {
     total.clicks += item.clicks;
     total.purchases += item.purchases;
     total.addToCart = (total.addToCart ?? 0) + (item.addToCart ?? 0);
+    total.leads = (total.leads ?? 0) + (item.leads ?? 0);
     total.purchaseValue += item.purchaseValue;
   }
   total.cpc = total.clicks ? total.spend / total.clicks : 0;
@@ -160,6 +162,83 @@ function sum(list: Metrics[]): Metrics {
 }
 
 const money = (value: number) => (value >= 1000 ? formatCurrency(value) : `${value.toFixed(0)} $`);
+
+/* ------------------------------------------------------------------ *
+ * Vue E-com / Lead : mêmes lignes, autres KPIs
+ * ------------------------------------------------------------------ */
+
+/** « ecom » : achats, ATC, CPA, ROAS. « lead » : leads, clics, CPL, CPM. Gardé sur cet appareil. */
+type AdsView = "ecom" | "lead";
+const VIEW_KEY = "msgate-ads-view";
+const AdsViewContext = createContext<AdsView>("ecom");
+
+/** Campagne de leads : objectif Meta « Prospects » (OUTCOME_LEADS, ou LEAD_GENERATION en ancien format). */
+const isLeadCampaign = (campaign: Pick<CampaignNode, "objective">) => /LEAD/i.test(campaign.objective || "");
+/** CPL = dépense ÷ leads ; 0 sans lead. */
+const cplOf = (metrics: Metrics) => (metrics.leads ? metrics.spend / metrics.leads : 0);
+/** CPM = coût pour 1 000 impressions. */
+const cpmOf = (metrics: Metrics) => (metrics.impressions ? (metrics.spend / metrics.impressions) * 1000 : 0);
+
+/**
+ * Ne garde que les campagnes de la vue (leads ou e-com) ; les totaux d'un compte
+ * ou d'un palier ne sont recalculés que s'il a perdu des campagnes.
+ */
+function keepView(groups: BucketGroup[], view: AdsView): BucketGroup[] {
+  const keep = (campaign: CampaignNode) => isLeadCampaign(campaign) === (view === "lead");
+  return groups
+    .map((group) => {
+      let changed = false;
+      const accounts = group.accounts
+        .map((account) => {
+          const campaigns = account.campaigns.filter(keep);
+          if (campaigns.length === account.campaigns.length) return account;
+          changed = true;
+          if (!campaigns.length) return null;
+          return {
+            ...account,
+            campaigns,
+            metrics: sum(campaigns.map((campaign) => campaign.metrics)),
+            dailyBudget: campaigns.reduce((acc, campaign) => acc + (campaign.dailyBudget || 0), 0),
+          };
+        })
+        .filter(Boolean) as AccountNode[];
+      if (!changed) return group;
+      const campaigns = accounts.flatMap((account) => account.campaigns);
+      return {
+        ...group,
+        accounts,
+        accountCount: accounts.length,
+        campaignCount: campaigns.length,
+        activeCampaigns: campaigns.filter(isCampaignLive).length,
+        metrics: sum(accounts.map((account) => account.metrics)),
+        dailyBudget: campaigns.reduce((acc, campaign) => acc + (campaign.dailyBudget || 0), 0),
+      };
+    })
+    .filter((group) => group.accountCount > 0);
+}
+
+/** Les comptes de toutes les phases réunis (la vue Lead n'a pas de paliers Hyper / Scaling / Testing). */
+function mergeAccounts(groups: BucketGroup[]): AccountNode[] {
+  const byId = new Map<string, AccountNode>();
+  for (const group of groups) {
+    for (const account of group.accounts) {
+      const current = byId.get(account.accountId);
+      if (!current) {
+        byId.set(account.accountId, account);
+        continue;
+      }
+      const seen = new Set(current.campaigns.map((campaign) => campaign.id));
+      const campaigns = [...current.campaigns, ...account.campaigns.filter((campaign) => !seen.has(campaign.id))];
+      byId.set(account.accountId, {
+        ...current,
+        campaigns,
+        metrics: sum(campaigns.map((campaign) => campaign.metrics)),
+        dailyBudget: campaigns.reduce((acc, campaign) => acc + (campaign.dailyBudget || 0), 0),
+      });
+    }
+  }
+  return [...byId.values()];
+}
 
 /* ------------------------------------------------------------------ *
  * Row scaffolding — fixed metric rail so every row lines up
@@ -218,6 +297,7 @@ function MetricsRail({
   actions?: React.ReactNode;
 }) {
   const roasTone = useRoasTone();
+  const view = useContext(AdsViewContext);
   return (
     <div className="ml-auto flex shrink-0 items-center gap-2">
       <span className={cn("hidden shrink-0 justify-end text-right lg:flex", COL.budget)}>
@@ -226,6 +306,24 @@ function MetricsRail({
       <Cell width={COL.spend} strong>
         {money(metrics.spend)}
       </Cell>
+      {view === "lead" ? (
+        <>
+          <Cell width={COL.purchases} strong>
+            {metrics.leads ? formatNumber(metrics.leads) : "—"}
+          </Cell>
+          <Cell width={COL.atc}>{metrics.clicks ? formatNumber(metrics.clicks) : "—"}</Cell>
+          <Cell width={COL.cpa} strong>
+            {cplOf(metrics) ? cplOf(metrics).toFixed(2) : "—"}
+          </Cell>
+          <Cell width={COL.cpc}>{metrics.cpc ? metrics.cpc.toFixed(2) : "—"}</Cell>
+          <Cell width={COL.ctr}>{metrics.ctr ? `${metrics.ctr.toFixed(1)}%` : "—"}</Cell>
+          <Cell width={COL.roas}>{cpmOf(metrics) ? cpmOf(metrics).toFixed(2) : "—"}</Cell>
+          <span className={cn("flex shrink-0 items-center justify-end", COL.actions)}>
+            {actions ?? null}
+          </span>
+        </>
+      ) : (
+      <>
       <Cell width={COL.purchases}>
         {metrics.purchases ? formatNumber(metrics.purchases) : "—"}
       </Cell>
@@ -239,6 +337,8 @@ function MetricsRail({
       <span className={cn("flex shrink-0 items-center justify-end", COL.actions)}>
         {actions ?? null}
       </span>
+      </>
+      )}
     </div>
   );
 }
@@ -247,14 +347,15 @@ function MetricsRail({
  * Tri par colonne, comme dans le Gestionnaire de publicités Meta
  * ------------------------------------------------------------------ */
 
-type SortKey = "budget" | "spend" | "purchases" | "atc" | "cpa" | "cpc" | "ctr" | "roas";
+type SortKey = "budget" | "spend" | "purchases" | "atc" | "cpa" | "cpc" | "ctr" | "roas" | "leads" | "clicks" | "cpl" | "cpm";
 
 /** CPA = dépense ÷ achats (Meta), dans la devise du compte ; 0 sans achat. */
 const cpaOf = (metrics: Metrics) => (metrics.purchases > 0 ? metrics.spend / metrics.purchases : 0);
 type SortState = { key: SortKey; dir: "desc" | "asc" } | null;
 const SORT_KEY = "msgate-ads-sort";
 
-const SORT_COLUMNS: Array<{ key: SortKey; label: string; width: string; from?: "lg" }> = [
+type SortColumn = { key: SortKey; label: string; width: string; from?: "lg"; hint?: string };
+const SORT_COLUMNS: SortColumn[] = [
   { key: "budget", label: "Budget/j", width: COL.budget, from: "lg" },
   { key: "spend", label: "Dépense", width: COL.spend },
   { key: "purchases", label: "Achats", width: COL.purchases },
@@ -265,10 +366,24 @@ const SORT_COLUMNS: Array<{ key: SortKey; label: string; width: string; from?: "
   { key: "roas", label: "ROAS", width: COL.roas },
 ];
 
+/** Vue Lead : autant de colonnes, aux mêmes places. */
+const LEAD_COLUMNS: SortColumn[] = [
+  { key: "budget", label: "Budget/j", width: COL.budget, from: "lg" },
+  { key: "spend", label: "Dépense", width: COL.spend },
+  { key: "leads", label: "Leads", width: COL.purchases },
+  { key: "clicks", label: "Clics", width: COL.atc, hint: "Clics (tous)" },
+  { key: "cpl", label: "CPL", width: COL.cpa, hint: "Coût par lead = dépense ÷ leads" },
+  { key: "cpc", label: "CPC", width: COL.cpc },
+  { key: "ctr", label: "CTR", width: COL.ctr, hint: "Taux de clic = clics ÷ impressions" },
+  { key: "cpm", label: "CPM", width: COL.roas, hint: "Coût pour 1 000 impressions" },
+];
+
+const columnsFor = (view: AdsView) => (view === "lead" ? LEAD_COLUMNS : SORT_COLUMNS);
+
 function readSort(): SortState {
   try {
     const raw = JSON.parse(localStorage.getItem(SORT_KEY) ?? "null");
-    return raw && SORT_COLUMNS.some((column) => column.key === raw.key) && (raw.dir === "desc" || raw.dir === "asc") ? raw : null;
+    return raw && [...SORT_COLUMNS, ...LEAD_COLUMNS].some((column) => column.key === raw.key) && (raw.dir === "desc" || raw.dir === "asc") ? raw : null;
   } catch {
     return null;
   }
@@ -278,6 +393,9 @@ function sortValue(node: { metrics: Metrics; dailyBudget?: number | null }, key:
   if (key === "budget") return node.dailyBudget || node.metrics.spend;
   if (key === "cpa") return cpaOf(node.metrics);
   if (key === "atc") return node.metrics.addToCart ?? 0;
+  if (key === "leads") return node.metrics.leads ?? 0;
+  if (key === "cpl") return cplOf(node.metrics);
+  if (key === "cpm") return cpmOf(node.metrics);
   return node.metrics[key];
 }
 
@@ -339,18 +457,19 @@ function orderAds(ads: AdNode[], sort: SortState): AdNode[] {
 }
 
 function ColumnHeader({ sort, onSort }: { sort: SortState; onSort: (key: SortKey) => void }) {
+  const view = useContext(AdsViewContext);
   return (
     <div className="flex items-center gap-2 border-b border-slate-900/[0.06] bg-slate-50/60 px-2.5 py-1.5 dark:border-white/[0.06] dark:bg-slate-800/30">
       <span className="min-w-0 flex-1" />
       <div className="ml-auto flex shrink-0 items-center gap-2 text-[9px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
-        {SORT_COLUMNS.map((column) => {
+        {columnsFor(view).map((column) => {
           const active = sort?.key === column.key;
           return (
             <button
               key={column.key}
               type="button"
               onClick={() => onSort(column.key)}
-              title={active ? (sort?.dir === "desc" ? "Du plus grand au plus petit · cliquer pour inverser" : "Du plus petit au plus grand · cliquer pour retirer le tri") : "Trier du plus grand au plus petit"}
+              title={`${column.hint ? `${column.hint} · ` : ""}${active ? (sort?.dir === "desc" ? "Du plus grand au plus petit · cliquer pour inverser" : "Du plus petit au plus grand · cliquer pour retirer le tri") : "Trier du plus grand au plus petit"}`}
               className={cn(
                 "shrink-0 items-center justify-end gap-0.5 text-right uppercase hover:text-emerald-800 dark:hover:text-emerald-200",
                 column.width,
@@ -1093,8 +1212,30 @@ export default function AdsPage() {
   const [chosenPhaseTab, setPhaseTab] = useState<PhaseTab | null>(null);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
+  // Vue E-com / Lead : gardée sur cet appareil.
+  const [kpiView, setKpiViewState] = useState<AdsView>("ecom");
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        if (localStorage.getItem(VIEW_KEY) === "lead") setKpiViewState("lead");
+      } catch {
+        // stockage illisible : vue e-com
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+  const setKpiView = (next: AdsView) => {
+    setKpiViewState(next);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // stockage indisponible : la vue vaut pour cette visite
+    }
+  };
   // Tri par colonne : 1er clic = du plus grand au plus petit, 2e = l'inverse, 3e = ordre de Meta. Gardé sur cet appareil.
-  const [sort, setSort] = useState<SortState>(null);
+  const [sortState, setSort] = useState<SortState>(null);
+  // Un tri sur une colonne de l'autre vue (ROAS en vue Lead, CPL en vue E-com) ne s'applique pas.
+  const sort: SortState = sortState && columnsFor(kpiView).some((column) => column.key === sortState.key) ? sortState : null;
   useEffect(() => {
     const saved = readSort();
     if (saved) setTimeout(() => setSort(saved), 0);
@@ -1622,7 +1763,15 @@ export default function AdsPage() {
   const shownFlowAccounts = useMemo(() => (accountIds ? flowAccounts.filter((account) => accountIds.has(account.accountId)) : flowAccounts), [flowAccounts, accountIds]);
 
   /** Toutes les campagnes, non catégorisées comprises (la vue téléphone les montre dans « Toutes »), limitées aux comptes choisis. */
-  const allGroups = useMemo(() => (accountIds ? filterGroups(baseGroups, { query: "", activeOnly: false, accountIds }) : baseGroups), [baseGroups, accountIds]);
+  const accountGroups = useMemo(() => (accountIds ? filterGroups(baseGroups, { query: "", activeOnly: false, accountIds }) : baseGroups), [baseGroups, accountIds]);
+  /** Vue E-com : sans les campagnes de leads ; vue Lead : elles seules. */
+  const allGroups = useMemo(() => keepView(accountGroups, kpiView), [accountGroups, kpiView]);
+  /** Combien de campagnes de leads tournent dans la sélection, pour le bouton Lead. */
+  const viewCounts = useMemo(() => {
+    const count = (target: AdsView) => keepView(accountGroups, target).reduce((acc, group) => acc + group.campaignCount, 0);
+    return { ecom: count("ecom"), lead: count("lead") };
+  }, [accountGroups]);
+  const leadAccounts = useMemo(() => (kpiView === "lead" ? mergeAccounts(allGroups) : []), [kpiView, allGroups]);
   const groups = useMemo(() => allGroups.filter((group) => showOther || group.bucket !== "other"), [allGroups, showOther]);
 
   /** La diffusion réelle des créas de la vue : combien tournent vraiment, et la liste de celles qui sont bloquées (rejet, erreur, vérification). */
@@ -1677,7 +1826,8 @@ export default function AdsPage() {
   const totals = useMemo(() => sum(groups.map((group) => group.metrics)), [groups]);
   const dailyBudget = groups.reduce((acc, group) => acc + group.dailyBudget, 0);
   // Les ad sets allumés avec moins de 3 créas actives, tous comptes confondus : à réalimenter.
-  const refillAdsets = flowAccounts.flatMap((account) => account.campaigns.flatMap((campaign) => adsetsToRefill(campaign)));
+  const refillAdsets =
+    kpiView === "lead" ? [] : flowAccounts.flatMap((account) => account.campaigns.filter((campaign) => !isLeadCampaign(campaign)).flatMap((campaign) => adsetsToRefill(campaign)));
   const shown = frRange(preset, range);
   // Spend Meta suit la vue (Actifs / recherche) — sinon le KPI et « Spend · Actifs » divergent.
   // Les comptes peuvent être en euros et Shopify en dollars : le KPI et le ROAS se font en dollars.
@@ -1698,7 +1848,8 @@ export default function AdsPage() {
   const shopifyRevenue = shopify?.netSales ?? 0;
   const shopifyRoas = metaSpendTotal > 0 && shopify ? shopifyRevenue / metaSpendTotal : 0;
 
-  const adsAlerts = useMemo(() => collectAdsAlerts(groups), [groups]);
+  // Promo / « sans vente » : des règles e-com (ROAS, achats), sans objet en vue Lead.
+  const adsAlerts = useMemo(() => collectAdsAlerts(kpiView === "lead" ? [] : groups), [groups, kpiView]);
   const hsAdIds = useMemo(() => new Map(adsAlerts.hs.map((item) => [item.adId, item.target] as const)), [adsAlerts]);
   const deadAdIds = useMemo(() => new Set(adsAlerts.dead.map((item) => item.adId)), [adsAlerts]);
   const deadCampaignIds = useMemo(() => {
@@ -1761,6 +1912,7 @@ export default function AdsPage() {
     <RoasBreakevenContext.Provider value={objectives?.thresholds.meta ?? null}>
     <ProductThresholdsContext.Provider value={(objectives?.products ?? []).filter((product) => product.pattern).map((product) => ({ pattern: product.pattern, thresholds: product.meta }))}>
     <AdTargetsContext.Provider value={adTargetsValue}>
+    <AdsViewContext.Provider value={kpiView}>
     <div className="mb-2.5 flex flex-wrap items-center gap-2">
     <div className="inline-flex gap-0.5 rounded-xl bg-slate-100/80 p-0.5 dark:bg-slate-800/70">
       {(
@@ -2384,7 +2536,9 @@ export default function AdsPage() {
       {tree ? (
         <div className="order-4 space-y-2.5 lg:order-6">
           <RenameDialogHost />
+          <ViewSwitch view={kpiView} counts={viewCounts} onChange={setKpiView} />
           <MobilePilot
+            view={kpiView}
             groups={allGroups}
             busy={busy}
             onWrite={write}
@@ -2400,6 +2554,45 @@ export default function AdsPage() {
             )}
           >
             <div className="min-w-0 space-y-2.5">
+              {kpiView === "lead" ? (
+                !error ? (
+                  <LeadSection
+                    accounts={leadAccounts}
+                    emptyAction={
+                      activeOnly ? (
+                        <button type="button" onClick={() => setActiveOnly(false)} className="mt-2 font-semibold text-[#1877F2] hover:underline">
+                          Voir aussi les campagnes de leads en pause
+                        </button>
+                      ) : null
+                    }
+                    header={<ColumnHeader sort={sort} onSort={changeSort} />}
+                    renderCampaigns={(account) =>
+                      liveFirst(account.campaigns, sort).map((campaign) => (
+                        <CampaignRow
+                          key={campaign.id}
+                          campaign={campaign}
+                          account={account}
+                          open={open}
+                          busy={busy}
+                          onToggle={toggle}
+                          onWrite={write}
+                          onRenameAd={renameAd}
+                          onZip={downloadZip}
+                          onAdDownload={downloadAd}
+                          onOpenAd={setPanelAd}
+                          hsAdIds={hsAdIds}
+                          deadAdIds={deadAdIds}
+                          deadCampaignIds={deadCampaignIds}
+                          onHideAd={hideAd}
+                          sort={sort}
+                        />
+                      ))
+                    }
+                    sort={sort}
+                  />
+                ) : null
+              ) : (
+              <>
               <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-slate-100/80 p-0.5 dark:bg-slate-800/70">
                 {PHASE_TABS.map((bucket) => {
                   const group = groups.find((item) => item.bucket === bucket);
@@ -2548,6 +2741,8 @@ export default function AdsPage() {
                       </section>
                     ))
                 : null}
+              </>
+              )}
             </div>
           </div>
         </div>
@@ -2555,6 +2750,7 @@ export default function AdsPage() {
 
       <CreativePanel adId={panelAd} onOpenChange={(next) => !next && setPanelAd(null)} />
     </div>
+    </AdsViewContext.Provider>
     </AdTargetsContext.Provider>
     </ProductThresholdsContext.Provider>
     </RoasBreakevenContext.Provider>
@@ -2639,7 +2835,7 @@ function CampaignRowInner({
   const zipKey = `zip-${key}`;
   const dead = shared.deadCampaignIds.has(campaign.id);
   const alerts = countAlertsInCampaign(campaign, shared.hsAdIds, shared.deadAdIds);
-  const refillCount = adsetsToRefill(campaign).length;
+  const refillCount = isLeadCampaign(campaign) ? 0 : adsetsToRefill(campaign).length;
   const currency = account.currency;
 
   return (
@@ -2745,6 +2941,102 @@ function sortAccounts(accounts: AccountNode[], sort: SortState) {
   return sort ? sortRows(withCampaigns, sort) : withCampaigns.sort((a, b) => b.metrics.spend - a.metrics.spend);
 }
 
+/** Le bouton E-com / Lead, au-dessus des campagnes (ordinateur et téléphone). */
+function ViewSwitch({ view, counts, onChange }: { view: AdsView; counts: Record<AdsView, number>; onChange: (view: AdsView) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <div className="inline-flex gap-0.5 rounded-lg bg-slate-100/80 p-0.5 dark:bg-slate-800/70">
+        {(
+          [
+            { key: "ecom", label: "E-com", title: "Campagnes de ventes : achats, ATC, CPA, ROAS" },
+            { key: "lead", label: "Lead", title: "Campagnes de prospects (objectif Leads) : leads, CPL, CPC, CTR, CPM" },
+          ] as const
+        ).map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            title={item.title}
+            onClick={() => onChange(item.key)}
+            className={cn(
+              "flex items-center gap-1 rounded-md px-3 py-1 text-[11px] font-semibold transition-colors",
+              view === item.key ? "bg-white text-slate-900 shadow-sm dark:bg-slate-900 dark:text-slate-50" : "text-slate-500 hover:text-slate-800 dark:text-slate-400"
+            )}
+          >
+            {item.label}
+            <span className={cn("tabular-nums", view === item.key ? "text-slate-500 dark:text-slate-400" : "text-slate-400")}>{counts[item.key]}</span>
+          </button>
+        ))}
+      </div>
+      <p className="hidden text-[10px] text-slate-400 sm:block">
+        {view === "lead" ? "Campagnes à objectif Leads · clic sur une colonne pour trier" : "Campagnes de ventes · clic sur une colonne pour trier"}
+      </p>
+    </div>
+  );
+}
+
+/** Les chiffres clés de la vue Lead, au-dessus de la liste. */
+function LeadKpis({ metrics }: { metrics: Metrics }) {
+  const tiles = [
+    { label: "Dépense", value: money(metrics.spend) },
+    { label: "Leads", value: metrics.leads ? formatNumber(metrics.leads) : "—" },
+    { label: "CPL", value: cplOf(metrics) ? cplOf(metrics).toFixed(2) : "—" },
+    { label: "CPC", value: metrics.cpc ? metrics.cpc.toFixed(2) : "—" },
+    { label: "CTR", value: metrics.ctr ? `${metrics.ctr.toFixed(2)}%` : "—" },
+    { label: "CPM", value: cpmOf(metrics) ? cpmOf(metrics).toFixed(2) : "—" },
+  ];
+  return (
+    <div className="grid grid-cols-3 gap-px border-b border-slate-900/[0.06] bg-slate-900/[0.04] sm:grid-cols-6 dark:border-white/[0.06] dark:bg-white/[0.04]">
+      {tiles.map((tile) => (
+        <div key={tile.label} className="bg-white px-2.5 py-1.5 dark:bg-slate-900">
+          <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">{tile.label}</p>
+          <p className="mt-0.5 text-[15px] font-semibold leading-none tabular-nums text-slate-900 dark:text-slate-50">{tile.value}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** La vue Lead : toutes les campagnes de leads, par compte pub, sans paliers. */
+function LeadSection({
+  accounts,
+  header,
+  renderCampaigns,
+  emptyAction,
+  sort,
+}: {
+  accounts: AccountNode[];
+  header: React.ReactNode;
+  renderCampaigns: (account: AccountNode) => React.ReactNode[];
+  emptyAction?: React.ReactNode;
+  sort: SortState;
+}) {
+  const metrics = sum(accounts.map((account) => account.metrics));
+  const budget = accounts.reduce((acc, account) => acc + account.campaigns.filter((campaign) => campaign.status === "ACTIVE").reduce((total, campaign) => total + (campaign.dailyBudget || 0), 0), 0);
+  if (!accounts.length) {
+    return (
+      <div className="py-10 text-center text-xs text-slate-400">
+        <p>Aucune campagne de leads</p>
+        {emptyAction}
+      </div>
+    );
+  }
+  return (
+    <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/10 dark:bg-slate-900/70 dark:ring-white/10">
+      <div className="flex items-center gap-2 border-b border-slate-900/[0.05] px-2.5 py-1 dark:border-white/[0.05]">
+        <span className="h-4 w-1 shrink-0 rounded-full bg-sky-500" />
+        <p className="min-w-0 flex-1 truncate text-[11px] font-semibold text-slate-900 dark:text-slate-50">Leads</p>
+        <span className="shrink-0 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400" title="Budget journalier total — campagnes ON">
+          {budget ? formatCurrency(budget) : "—"}
+          <span className="ml-0.5 text-[9px] font-medium text-emerald-600/70 dark:text-emerald-400/70">/j</span>
+        </span>
+      </div>
+      <LeadKpis metrics={metrics} />
+      {header}
+      {sortAccounts(accounts, sort).flatMap((account) => [<AccountHeader key={`acc-${account.accountId}`} account={account} />, ...renderCampaigns(account)])}
+    </section>
+  );
+}
+
 /** Le titre d'un compte pub dans une phase : ses campagnes suivent, jusqu'au compte suivant. */
 function AccountHeader({ account }: { account: AccountNode }) {
   const budget = account.campaigns.filter((campaign) => campaign.status === "ACTIVE").reduce((sum, campaign) => sum + (campaign.dailyBudget || 0), 0);
@@ -2772,7 +3064,8 @@ function AdsetRow({
   const isOpen = shared.open[key] ?? false;
   const zipKey = `zip-${key}`;
   const live = liveCreatives(adset);
-  const refill = needsRefill(adset);
+  // Le refill créa (3 créas actives par ad set) ne vaut pas pour les campagnes de leads.
+  const refill = useContext(AdsViewContext) === "lead" ? false : needsRefill(adset);
 
   return (
     <div>

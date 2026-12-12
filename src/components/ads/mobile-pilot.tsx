@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useMounted } from "@/lib/use-mounted";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Download, EyeOff, Loader2, Pencil, X } from "lucide-react";
@@ -36,6 +36,11 @@ const PHASE_CHIP: Record<CampaignBucket, string> = {
 
 const money = (value: number) => (value >= 1000 ? formatCurrency(value) : `${value.toFixed(0)}$`);
 
+/** Vue Lead : leads, CPL, CPM à la place des achats, du CPA et du ROAS ; pas de refill créa. */
+const LeadViewContext = createContext(false);
+const cplOf = (metrics: Metrics) => (metrics.leads ? metrics.spend / metrics.leads : 0);
+const cpmOf = (metrics: Metrics) => (metrics.impressions ? (metrics.spend / metrics.impressions) * 1000 : 0);
+
 /** Same columns as desktop: Spend · Achats · CPA · CPC · CTR · ROAS */
 function StatRow({
   metrics,
@@ -47,10 +52,18 @@ function StatRow({
   compact?: boolean;
 }) {
   const roasTone = useRoasTone();
-  return (
-    <div className="grid grid-cols-6 gap-0.5 text-center tabular-nums">
-      {(
-        [
+  const lead = useContext(LeadViewContext);
+  const dark = "text-slate-900 dark:text-slate-50";
+  const cells: ReadonlyArray<{ label: string; value: string; className: string }> = lead
+    ? [
+        { label: "Spend", value: money(metrics.spend), className: dark },
+        { label: "Leads", value: metrics.leads ? formatNumber(metrics.leads) : "—", className: dark },
+        { label: "CPL", value: cplOf(metrics) ? cplOf(metrics).toFixed(2) : "—", className: dark },
+        { label: "CPC", value: metrics.cpc ? metrics.cpc.toFixed(2) : "—", className: dark },
+        { label: "CTR", value: metrics.ctr ? `${metrics.ctr.toFixed(1)}%` : "—", className: dark },
+        { label: "CPM", value: cpmOf(metrics) ? cpmOf(metrics).toFixed(2) : "—", className: dark },
+      ]
+    : [
           { label: "Spend", value: money(metrics.spend), className: "text-slate-900 dark:text-slate-50" },
           {
             label: "Achats",
@@ -77,8 +90,10 @@ function StatRow({
             value: metrics.roas ? metrics.roas.toFixed(2) : "—",
             className: roasTone(metrics.roas),
           },
-        ] as const
-      ).map((cell) => (
+        ];
+  return (
+    <div className="grid grid-cols-6 gap-0.5 text-center tabular-nums">
+      {cells.map((cell) => (
         <div key={cell.label}>
           <p
             className={cn(
@@ -367,6 +382,7 @@ function AdPilot({
   onHide?: (adId: string) => void;
 }) {
   const roasTone = useRoasTone();
+  const lead = useContext(LeadViewContext);
   const zipKey = `dl-${ad.id}`;
   const m = ad.metrics;
   const paused = ad.status !== "ACTIVE";
@@ -405,12 +421,25 @@ function AdPilot({
         <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100">
           {money(m.spend)}
         </span>
-        <span className="text-[10px] text-slate-500 dark:text-slate-400">
-          {m.purchases ? formatNumber(m.purchases) : "—"}
-        </span>
-        <span className={cn("text-[10px] font-semibold", roasTone(m.roas))}>
-          {m.roas ? m.roas.toFixed(2) : "—"}
-        </span>
+        {lead ? (
+          <>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400" title="Leads">
+              {m.leads ? `${formatNumber(m.leads)} L` : "—"}
+            </span>
+            <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100" title="CPL">
+              {cplOf(m) ? cplOf(m).toFixed(2) : "—"}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="text-[10px] text-slate-500 dark:text-slate-400">
+              {m.purchases ? formatNumber(m.purchases) : "—"}
+            </span>
+            <span className={cn("text-[10px] font-semibold", roasTone(m.roas))}>
+              {m.roas ? m.roas.toFixed(2) : "—"}
+            </span>
+          </>
+        )}
       </div>
       {onHide ? (
         <button
@@ -471,7 +500,7 @@ function AdsetSheet({
     <CenterPop
       title={adset.name}
       meta={`${accountName} · ${ads.length} créa${created ? ` · ${created}` : ""}`}
-      roas={adset.metrics.roas}
+      roas={useContext(LeadViewContext) ? undefined : adset.metrics.roas}
       spend={money(adset.metrics.spend)}
       onClose={onClose}
     >
@@ -513,9 +542,11 @@ function AdsetPilotRow({
   onOpen: () => void;
 }) {
   const roasTone = useRoasTone();
+  const lead = useContext(LeadViewContext);
   const created = formatCreatedFr(adset.createdTime);
   const live = liveCreatives(adset);
-  const refill = needsRefill(adset);
+  // Le refill créa ne vaut pas pour les campagnes de leads.
+  const refill = lead ? false : needsRefill(adset);
   return (
     <button
       type="button"
@@ -544,9 +575,15 @@ function AdsetPilotRow({
           <p className="min-w-0 truncate text-[10px] font-medium text-slate-800 dark:text-slate-100">
             {adset.name}
           </p>
-          <span className={cn("shrink-0 text-[10px] font-semibold tabular-nums", roasTone(adset.metrics.roas))}>
-            {adset.metrics.roas ? `${adset.metrics.roas.toFixed(2)}x` : "—"}
-          </span>
+          {lead ? (
+            <span className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-700 dark:text-slate-200" title="Coût par lead">
+              {cplOf(adset.metrics) ? `CPL ${cplOf(adset.metrics).toFixed(2)}` : "—"}
+            </span>
+          ) : (
+            <span className={cn("shrink-0 text-[10px] font-semibold tabular-nums", roasTone(adset.metrics.roas))}>
+              {adset.metrics.roas ? `${adset.metrics.roas.toFixed(2)}x` : "—"}
+            </span>
+          )}
         </div>
         <p className="mt-0.5 flex items-center gap-1 text-[8px] tabular-nums text-slate-400">
           {refill ? (
@@ -608,6 +645,7 @@ function CampaignSheet({
   onHideAd?: (adId: string) => void;
 }) {
   const { campaign, account, bucket } = row;
+  const lead = useContext(LeadViewContext);
   const [adsetId, setAdsetId] = useState<string | null>(null);
   const selectedAdset = adsetId
     ? campaign.adsets.find((item) => item.id === adsetId) || null
@@ -637,9 +675,13 @@ function CampaignSheet({
                   )
                 }
               />
-              <span className={cn("rounded px-1 py-px text-[9px] font-semibold", PHASE_CHIP[bucket])}>
-                {BUCKET_LABELS[bucket]}
-              </span>
+              {lead ? (
+                <span className="rounded bg-sky-50 px-1 py-px text-[9px] font-semibold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">Leads</span>
+              ) : (
+                <span className={cn("rounded px-1 py-px text-[9px] font-semibold", PHASE_CHIP[bucket])}>
+                  {BUCKET_LABELS[bucket]}
+                </span>
+              )}
               <button
                 type="button"
                 title="Renommer la campagne"
@@ -716,7 +758,45 @@ function CampaignSheet({
  * Main mobile surface
  * ------------------------------------------------------------------ */
 
-export function MobilePilot({
+/** Tri du téléphone : une pastille par KPI, comme les en-têtes de colonnes sur ordinateur. */
+type MobileSortKey = "spend" | "purchases" | "cpa" | "cpc" | "ctr" | "roas" | "leads" | "cpl" | "cpm";
+const MOBILE_SORTS: Record<"ecom" | "lead", Array<{ key: MobileSortKey; label: string }>> = {
+  ecom: [
+    { key: "spend", label: "Spend" },
+    { key: "purchases", label: "Achats" },
+    { key: "cpa", label: "CPA" },
+    { key: "cpc", label: "CPC" },
+    { key: "ctr", label: "CTR" },
+    { key: "roas", label: "ROAS" },
+  ],
+  lead: [
+    { key: "spend", label: "Spend" },
+    { key: "leads", label: "Leads" },
+    { key: "cpl", label: "CPL" },
+    { key: "cpc", label: "CPC" },
+    { key: "ctr", label: "CTR" },
+    { key: "cpm", label: "CPM" },
+  ],
+};
+
+function mobileSortValue(metrics: Metrics, key: MobileSortKey) {
+  if (key === "cpa") return metrics.purchases > 0 ? metrics.spend / metrics.purchases : 0;
+  if (key === "leads") return metrics.leads ?? 0;
+  if (key === "cpl") return cplOf(metrics);
+  if (key === "cpm") return cpmOf(metrics);
+  return metrics[key];
+}
+
+export function MobilePilot(props: Parameters<typeof MobilePilotInner>[0] & { view?: "ecom" | "lead" }) {
+  const { view = "ecom", ...rest } = props;
+  return (
+    <LeadViewContext.Provider value={view === "lead"}>
+      <MobilePilotInner key={view} {...rest} />
+    </LeadViewContext.Provider>
+  );
+}
+
+function MobilePilotInner({
   groups,
   busy,
   onWrite,
@@ -731,15 +811,30 @@ export function MobilePilot({
   onZip: ZipFn;
   onHideAd?: (adId: string) => void;
 }) {
+  const lead = useContext(LeadViewContext);
   const campaigns = useMemo(() => flattenCampaigns(groups), [groups]);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  // 1er appui = du plus grand au plus petit, 2e = l'inverse, 3e = ordre par compte.
+  const [sort, setSort] = useState<{ key: MobileSortKey; dir: "desc" | "asc" } | null>(null);
+  const changeSort = (key: MobileSortKey) =>
+    setSort((current) => (current?.key !== key ? { key, dir: "desc" } : current.dir === "desc" ? { key, dir: "asc" } : null));
   // « Toutes » d'abord : chaque campagne active, quel que soit son nom (non catégorisées comprises).
   const [phaseTab, setPhaseTab] = useState<PhaseTab | "all">("all");
 
   const visible = useMemo(
-    () => (phaseTab === "all" ? campaigns : campaigns.filter((row) => row.bucket === phaseTab)),
-    [campaigns, phaseTab]
+    () => (phaseTab === "all" || lead ? campaigns : campaigns.filter((row) => row.bucket === phaseTab)),
+    [campaigns, phaseTab, lead]
   );
+  /** Sans tri : rangées par compte. Avec tri : de la meilleure à la pire sur ce KPI, les cases vides en bas. */
+  const ordered = useMemo(() => {
+    if (!sort) return byAccount(visible);
+    return [...visible].sort((a, b) => {
+      const va = mobileSortValue(a.campaign.metrics, sort.key);
+      const vb = mobileSortValue(b.campaign.metrics, sort.key);
+      if (!va || !vb) return (vb ? 1 : 0) - (va ? 1 : 0);
+      return sort.dir === "desc" ? vb - va : va - vb;
+    });
+  }, [visible, sort]);
 
   const selected = selectedKey
     ? campaigns.find((row) => row.key === selectedKey) || null
@@ -765,6 +860,7 @@ export function MobilePilot({
 
   return (
     <div className="space-y-2.5 lg:hidden">
+      {lead ? null : (
       <div className="grid grid-cols-4 gap-0.5 rounded-lg bg-slate-100/80 p-0.5 dark:bg-slate-800/70">
         {(["all", ...PHASE_TABS] as const).map((bucket) => (
           <button
@@ -807,11 +903,35 @@ export function MobilePilot({
           </button>
         ))}
       </div>
+      )}
+
+      <div className="flex items-center gap-1 overflow-x-auto">
+        <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wide text-slate-400">Trier</span>
+        {MOBILE_SORTS[lead ? "lead" : "ecom"].map((item) => {
+          const active = sort?.key === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => changeSort(item.key)}
+              className={cn(
+                "flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 transition-colors",
+                active
+                  ? "bg-emerald-600 text-white ring-emerald-600"
+                  : "bg-white text-slate-600 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700"
+              )}
+            >
+              {item.label}
+              {active ? <span aria-hidden>{sort?.dir === "desc" ? "▼" : "▲"}</span> : null}
+            </button>
+          );
+        })}
+      </div>
 
       <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70 dark:ring-white/[0.06]">
         {visible.length ? (
-          byAccount(visible).map((row, index, rows) => {
-            const header = index === 0 || rows[index - 1].account.accountId !== row.account.accountId;
+          ordered.map((row, index, rows) => {
+            const header = !sort && (index === 0 || rows[index - 1].account.accountId !== row.account.accountId);
             return (
               <div key={row.key}>
               {header ? (
@@ -860,7 +980,7 @@ export function MobilePilot({
           })
         ) : (
           <p className="py-12 text-center text-xs text-slate-400">
-            Aucune campagne active{phaseTab === "all" ? "" : ` — ${BUCKET_LABELS[phaseTab]}`}
+            {lead ? "Aucune campagne de leads active" : `Aucune campagne active${phaseTab === "all" ? "" : ` — ${BUCKET_LABELS[phaseTab]}`}`}
           </p>
         )}
       </div>

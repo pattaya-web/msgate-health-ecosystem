@@ -92,6 +92,8 @@ type ActionRow = { action_type: string; value: string };
 /** Meta reports the same conversion under several aliases; take the richest. */
 const PURCHASE_ACTIONS = ["omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase"];
 const CART_ACTIONS = ["omni_add_to_cart", "add_to_cart", "offsite_conversion.fb_pixel_add_to_cart"];
+/** Leads : « lead » regroupe pixel et formulaires instantanés ; les autres noms en secours. */
+const LEAD_ACTIONS = ["lead", "offsite_conversion.fb_pixel_lead", "onsite_web_lead", "onsite_conversion.lead_grouped"];
 
 function pickAction(rows: ActionRow[] | undefined, types: string[] = PURCHASE_ACTIONS) {
   if (!rows?.length) return 0;
@@ -103,7 +105,7 @@ function pickAction(rows: ActionRow[] | undefined, types: string[] = PURCHASE_AC
 }
 
 export function emptyMetrics(): Metrics {
-  return { spend: 0, impressions: 0, clicks: 0, cpc: 0, ctr: 0, purchases: 0, addToCart: 0, purchaseValue: 0, roas: 0 };
+  return { spend: 0, impressions: 0, clicks: 0, cpc: 0, ctr: 0, purchases: 0, addToCart: 0, leads: 0, purchaseValue: 0, roas: 0 };
 }
 
 /** CPC, CTR and ROAS are ratios: they must be recomputed, never averaged. */
@@ -117,6 +119,7 @@ function derive(metrics: Metrics): Metrics {
     ctr: metrics.impressions > 0 ? round((metrics.clicks / metrics.impressions) * 100) : 0,
     purchases: metrics.purchases,
     addToCart: metrics.addToCart ?? 0,
+    leads: metrics.leads ?? 0,
     purchaseValue: round(metrics.purchaseValue),
     roas: metrics.spend > 0 ? round(metrics.purchaseValue / metrics.spend) : 0,
   };
@@ -128,6 +131,7 @@ function accumulate(target: Metrics, source: Metrics) {
   target.clicks += source.clicks;
   target.purchases += source.purchases;
   target.addToCart = (target.addToCart ?? 0) + (source.addToCart ?? 0);
+  target.leads = (target.leads ?? 0) + (source.leads ?? 0);
   target.purchaseValue += source.purchaseValue;
 }
 
@@ -140,6 +144,7 @@ function insightMetrics(row: RawInsight): Metrics {
     ctr: 0,
     purchases: pickAction(row.actions),
     addToCart: pickAction(row.actions, CART_ACTIONS),
+    leads: pickAction(row.actions, LEAD_ACTIONS),
     purchaseValue: pickAction(row.action_values),
     roas: 0,
   };
