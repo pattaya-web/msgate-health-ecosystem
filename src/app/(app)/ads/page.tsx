@@ -1584,18 +1584,28 @@ export default function AdsPage() {
       }),
     [tree, query, activeOnly, hiddenAdIds]
   );
-  /** Les onglets : chaque compte pub de la vue, le plus dépensier d'abord. Un compte choisi absent de la vue est ignoré (il revient avec elle). */
+  /**
+   * Les onglets : tous les comptes pub connus (sauf désactivés ou fermés), même
+   * sans campagne active, avec leur nombre de campagnes qui tournent ; les plus
+   * dépensiers d'abord.
+   */
   const accountTabs = useMemo(() => {
-    const byId = new Map<string, { id: string; name: string; spend: number; currency: string }>();
-    for (const group of baseGroups) {
+    const byId = new Map<string, { id: string; name: string; spend: number; currency: string; live: number }>();
+    for (const group of tree?.groups || []) {
       for (const account of group.accounts) {
+        if ([2, 100, 101].includes(account.accountStatus)) continue;
+        const live = account.campaigns.filter(isCampaignLive).length;
         const current = byId.get(account.accountId);
-        if (current) current.spend += account.metrics.spend;
-        else byId.set(account.accountId, { id: account.accountId, name: account.name, spend: account.metrics.spend, currency: account.currency || "USD" });
+        if (current) {
+          current.spend += account.metrics.spend;
+          current.live += live;
+        } else {
+          byId.set(account.accountId, { id: account.accountId, name: account.name, spend: account.metrics.spend, currency: account.currency || "USD", live });
+        }
       }
     }
-    return [...byId.values()].sort((a, b) => b.spend - a.spend || a.name.localeCompare(b.name));
-  }, [baseGroups]);
+    return [...byId.values()].sort((a, b) => b.live - a.live || b.spend - a.spend || a.name.localeCompare(b.name));
+  }, [tree]);
   const accountIds = useMemo(() => {
     const known = new Set(accountTabs.map((tab) => tab.id));
     const ids = pickedAccounts.filter((id) => known.has(id));
@@ -2289,7 +2299,7 @@ export default function AdsPage() {
             </div>
           ) : null}
 
-          {accountTabs.length > 1 ? (
+          {accountTabs.length ? (
             <div className="flex items-center gap-1.5">
               <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto pb-0.5 [scrollbar-width:thin]">
                 <button
@@ -2326,6 +2336,15 @@ export default function AdsPage() {
                       ) : null}
                       <span className="max-w-[160px] truncate">{tab.name}</span>
                       <span className={cn("tabular-nums font-medium", on ? "opacity-70" : "text-slate-400")}>{formatCurrency(tab.spend, tab.currency)}</span>
+                      <span
+                        title={`${tab.live} campagne${tab.live > 1 ? "s" : ""} active${tab.live > 1 ? "s" : ""}`}
+                        className={cn(
+                          "rounded px-1 text-[10px] tabular-nums",
+                          tab.live ? "bg-emerald-500/15 text-emerald-600" : on ? "opacity-60" : "text-slate-400"
+                        )}
+                      >
+                        {tab.live ? `${tab.live} ON` : "0 ON"}
+                      </span>
                     </button>
                   );
                 })}
@@ -2434,9 +2453,14 @@ export default function AdsPage() {
                     const group = groups.find((item) => item.bucket === phaseTab);
                     if (!group) {
                       return (
-                        <p className="py-10 text-center text-xs text-slate-400">
-                          Aucune campagne — {BUCKET_LABELS[phaseTab]}
-                        </p>
+                        <div className="py-10 text-center text-xs text-slate-400">
+                          <p>Aucune campagne — {BUCKET_LABELS[phaseTab]}</p>
+                          {activeOnly && accountIds ? (
+                            <button type="button" onClick={() => setActiveOnly(false)} className="mt-2 font-semibold text-[#1877F2] hover:underline">
+                              Voir aussi les campagnes en pause de ce compte
+                            </button>
+                          ) : null}
+                        </div>
                       );
                     }
                     const tone = PHASE[group.bucket];
