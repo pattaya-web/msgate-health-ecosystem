@@ -12,7 +12,7 @@ import {
   sanitizeMembers,
   trimTodos,
 } from "@/lib/team-journal/store";
-import { personFor, readTeamTelegram } from "@/lib/team-journal/telegram";
+import { notifyTaskAdded, personFor, readTeamTelegram } from "@/lib/team-journal/telegram";
 import { dayIn, isDay, shiftDay, type JournalState, type JournalTodo } from "@/lib/team-journal/types";
 
 export const dynamic = "force-dynamic";
@@ -150,11 +150,16 @@ export async function POST(request: Request) {
       if (!text) return deny("Écris la tâche", 400);
       // Chacun peut ajouter une tâche à n'importe qui (« ajoutée par ») : c'est ainsi qu'on se passe le travail.
       if (!state.members.some((member) => member.id === memberId)) return deny("Personne introuvable", 404);
+      let added: ReturnType<typeof newTodo> | null = null;
       await changeJournal((next) => {
         const me = meFor(next, session);
-        next.todos.push(newTodo(memberId, text, next.members.find((member) => member.id === me)?.name ?? who, me));
+        added = newTodo(memberId, text, next.members.find((member) => member.id === me)?.name ?? who, me);
+        next.todos.push(added);
         trimTodos(next);
       });
+      // Annoncée tout de suite dans le groupe Telegram (qui l'a donnée à qui).
+      const todo = added as ReturnType<typeof newTodo> | null;
+      if (todo) notifyTaskAdded({ id: todo.id, memberId, creatorId: todo.createdById ?? null, creatorName: todo.createdBy ?? who });
       break;
     }
     case "todo-toggle":

@@ -12,7 +12,9 @@ import { dayIn, shiftDay, TEAM_TZ, type JournalMember, type JournalState } from 
  *  - à 23 h 59 (Dubaï) : le bilan du jour — ce que chacun a fait, puis les
  *    prochaines actions ;
  *  - à 23 h chez chacun (Dubaï pour Mady et Kelly, Allemagne pour Alexander) :
- *    un rappel à son nom, avec ce qu'il a écrit et ce qu'il lui reste.
+ *    un rappel à son nom, avec ce qu'il a écrit et ce qu'il lui reste ;
+ *  - tout de suite, à chaque tâche ajoutée : qui l'a donnée à qui (les deux
+ *    tagués), ou qui se l'est donnée.
  * Chacun est tagué : @pseudo, ou par son compte Telegram quand il n'a pas de
  * pseudo — il suffit qu'il écrive /start@<bot> dans le groupe. Kelly : @kellymiguez.
  *
@@ -340,9 +342,12 @@ function clip(text: string) {
   return clean.length > SHORT ? `${clean.slice(0, SHORT - 1).trimEnd()}…` : clean;
 }
 
-async function translateAll(texts: string[]): Promise<Tr> {
-  const todo = [...new Set(texts.map((text) => text.trim()).filter((text) => text && !pairCache.has(text)))];
-  if (todo.length) {
+async function translateAll(texts: string[], timeoutMs = 45_000): Promise<Tr> {
+  const wanted = () => [...new Set(texts.map((text) => text.trim()).filter((text) => text && !pairCache.has(text)))];
+  const deadline = Date.now() + timeoutMs;
+  // Deux essais : le modèle texte de Kie rate parfois un appel isolé.
+  for (let attempt = 0; attempt < 2 && wanted().length && deadline - Date.now() > 5_000; attempt += 1) {
+    const todo = wanted();
     try {
       const { askText } = await import("@/lib/kie");
       const system =
@@ -351,7 +356,7 @@ async function translateAll(texts: string[]): Promise<Tr> {
         'Answer with JSON only: an array of {"en": string, "fr": string}, same order and same length as the input.';
       const answer = await Promise.race([
         askText(JSON.stringify(todo), system, 2000),
-        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("timeout")), 45_000)),
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("timeout")), deadline - Date.now())),
       ]);
       const json = JSON.parse(answer.slice(answer.indexOf("["), answer.lastIndexOf("]") + 1)) as Partial<Pair>[];
       if (Array.isArray(json) && json.length === todo.length) {
@@ -363,10 +368,10 @@ async function translateAll(texts: string[]): Promise<Tr> {
         });
       }
     } catch {
-      // Kie indisponible : on garde le texte d'origine.
+      // Kie indisponible : nouvel essai, sinon on garde le texte d'origine.
     }
-    if (pairCache.size > 2000) pairCache.clear();
   }
+  if (pairCache.size > 2000) pairCache.clear();
   return (text, lang) => pairCache.get(text.trim())?.[lang] ?? clip(text);
 }
 
@@ -447,6 +452,67 @@ export async function buildRecap(journal: JournalState, tgState: TeamTelegramSta
     );
     return [t.recap(esc(dayTitle(day, lang))), ...did, [t.next, ...(actions.length ? actions : [t.noNext])].join("\n")].join("\n\n");
   }, `<a href="${journalUrl(day)}">${T.en.open} · ${T.fr.open}</a>`);
+}
+
+/**
+ * Une tâche ajoutée part tout de suite dans le groupe : « @mady, @alexander
+ * t'a donné une tâche », ou « @mady s'est donné une tâche ». Les tâches
+ * ajoutées d'affilée (même auteur, même personne) sont regroupées en un seul
+ * message ; une tâche supprimée entre-temps n'est pas annoncée, une tâche
+ * modifiée l'est avec son nouveau texte.
+ */
+const TASK_BATCH_MS = 6_000;
+type TaskBatch = { memberId: string; creatorId: string | null; creatorName: string; ids: string[]; timer: ReturnType<typeof setTimeout> | null };
+const taskQueue = ((globalThis as typeof globalThis & { __msgateTaskQueue?: { chain: Promise<void> } }).__msgateTaskQueue ??= { chain: Promise.resolve() });
+const taskHolder = ((globalThis as typeof globalThis & { __msgateTaskNotify?: Map<string, TaskBatch> }).__msgateTaskNotify ??= new Map<string, TaskBatch>());
+
+export function buildTaskAdded(tgState: TeamTelegramState, member: JournalMember, creator: JournalMember | null, creatorName: string, texts: string[], tr: Tr) {
+  const self = creator?.id === member.id;
+  const by = (lang: TeamLang) => (creator ? nameIn(tgState, creator, lang) : `<b>${esc(creatorName)}</b>`);
+  const n = texts.length;
+  return twoLanguages((lang) => {
+    const head =
+      lang === "en"
+        ? self
+          ? `${by(lang)} gave themselves ${n === 1 ? "a task" : `${n} tasks`}:`
+          : `${nameIn(tgState, member, lang)}, ${by(lang)} gave you ${n === 1 ? "a task" : `${n} tasks`}:`
+        : self
+          ? `${by(lang)} s'est donné ${n === 1 ? "une tâche" : `${n} tâches`} :`
+          : `${nameIn(tgState, member, lang)}, ${by(lang)} t'a donné ${n === 1 ? "une tâche" : `${n} tâches`} :`;
+    return [head, ...trList(texts, lang, tr)].join("\n");
+  }, `<a href="${journalUrl()}">${T.en.open} · ${T.fr.open}</a>`);
+}
+
+async function flushTaskBatch(key: string) {
+  const batch = taskHolder.get(key);
+  taskHolder.delete(key);
+  if (!batch || !isTeamBotConfigured()) return;
+  try {
+    const [journal, state] = await Promise.all([readJournal(), readTeamTelegram()]);
+    const member = journal.members.find((item) => item.id === batch.memberId);
+    const texts = batch.ids.map((id) => journal.todos.find((todo) => todo.id === id)?.text.trim() ?? "").filter(Boolean);
+    if (!member || !texts.length) return;
+    const creator = journal.members.find((item) => item.id === batch.creatorId) ?? null;
+    const tr = await translateAll(texts.slice(0, MAX_ITEMS), 35_000);
+    await sendToGroup(buildTaskAdded(state, member, creator, batch.creatorName, texts, tr));
+  } catch (error) {
+    await changeTeamTelegram((next) => {
+      next.lastError = error instanceof Error ? error.message : String(error);
+    }).catch(() => undefined);
+  }
+}
+
+export function notifyTaskAdded(task: { id: string; memberId: string; creatorId: string | null; creatorName: string }) {
+  if (!isTeamBotConfigured()) return;
+  const key = `${task.creatorId ?? task.creatorName}>${task.memberId}`;
+  const batch = taskHolder.get(key) ?? { memberId: task.memberId, creatorId: task.creatorId, creatorName: task.creatorName, ids: [], timer: null };
+  batch.ids.push(task.id);
+  if (batch.timer) clearTimeout(batch.timer);
+  // Une annonce à la fois : des appels Kie en parallèle échouent souvent.
+  batch.timer = setTimeout(() => {
+    taskQueue.chain = taskQueue.chain.then(() => flushTaskBatch(key));
+  }, TASK_BATCH_MS);
+  taskHolder.set(key, batch);
 }
 
 /** Envoie le bilan d'un jour (heure de Dubaï) dans le groupe. */
