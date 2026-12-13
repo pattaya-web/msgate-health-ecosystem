@@ -734,10 +734,10 @@ function ProspectSheet({
               <span
                 className={cn(
                   "mt-1 inline-block rounded-md px-2 py-0.5 text-[11px] font-bold",
-                  lead.eligibility === "qualified" ? "bg-green-100 text-green-700" : lead.eligibility === "disqualified" ? "bg-rose-100 text-rose-700" : "bg-amber-100 text-amber-800"
+                  lead.eligibility === "qualified" ? "bg-green-100 text-green-700" : "bg-rose-100 text-rose-700"
                 )}
               >
-                {lead.eligibility === "qualified" ? "✅ Qualifié" : lead.eligibility === "disqualified" ? "❌ Non qualifié" : "⚠️ À vérifier"}
+                {lead.eligibility === "qualified" ? "✅ Qualifié" : "❌ Non qualifié"}
               </span>
             )}
           </div>

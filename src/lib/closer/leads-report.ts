@@ -3,7 +3,7 @@ import { readClosers, updateClosers, type CloserLead } from "./store";
 /**
  * Le bilan des leads du soir : à 23 h (heure de Dubaï), un message court dans
  * le groupe Telegram « Leads IBO » — combien de formulaires reçus ce jour-là,
- * combien de qualifiés, de disqualifiés (et d'« à vérifier »).
+ * combien de qualifiés et de disqualifiés (plus de « à vérifier » depuis le 13/12/2026).
  *
  * Le CRM compte (il reçoit chaque formulaire d'IBOState) ; c'est IBOState qui
  * poste, avec son bot @ibostate_leads_bot déjà dans le groupe (route
@@ -18,16 +18,15 @@ export function dayInTz(date: Date | number | string, timeZone = REPORT_TZ) {
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(date));
 }
 
-export type LeadCounts = { total: number; qualified: number; disqualified: number; review: number };
+export type LeadCounts = { total: number; qualified: number; disqualified: number };
 
 export function countLeads(leads: CloserLead[], day: string): LeadCounts {
-  const counts: LeadCounts = { total: 0, qualified: 0, disqualified: 0, review: 0 };
+  const counts: LeadCounts = { total: 0, qualified: 0, disqualified: 0 };
   for (const lead of leads) {
     if (!lead.receivedAt || dayInTz(lead.receivedAt) !== day) continue;
     counts.total += 1;
     if (lead.eligibility === "qualified") counts.qualified += 1;
-    else if (lead.eligibility === "disqualified") counts.disqualified += 1;
-    else counts.review += 1;
+    else counts.disqualified += 1;
   }
   return counts;
 }
@@ -39,7 +38,6 @@ export function buildLeadsReport(counts: LeadCounts, day: string) {
   if (!counts.total) lines.push("Aucun lead aujourd'hui.");
   else {
     lines.push(`Total : ${counts.total}`, `Qualifiés : ${counts.qualified}${rate}`, `Disqualifiés : ${counts.disqualified}`);
-    if (counts.review) lines.push(`À vérifier : ${counts.review}`);
   }
   return lines.join("\n");
 }

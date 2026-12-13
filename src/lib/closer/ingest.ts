@@ -107,7 +107,8 @@ export async function ingestLead(payload: Raw) {
       place: [str(address.city, 60), str(address.state, 40)].filter(Boolean).join(", "),
       telegram: str(payload.telegram, 60),
       preferredContact: str(payload.communication_preference, 60),
-      eligibility: status === "qualified" || status === "disqualified" ? status : "review",
+      // Qualifié ou disqualifié, rien entre les deux (les « needs_attention » du site sont disqualifiés).
+      eligibility: status === "qualified" ? "qualified" : "disqualified",
       answers,
       notes: str(payload.notes, 600),
       receivedAt: new Date().toISOString(),

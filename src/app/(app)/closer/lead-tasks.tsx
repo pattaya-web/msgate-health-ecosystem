@@ -196,7 +196,7 @@ export function LeadsCard({
   const sorted = [...leads].sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
   // Rangés par jour de réception (à l'heure du closer), le plus récent en haut.
   const all = sorted.filter((lead) => lead.reason);
-  const pool = !showKinds || kind === "qualified" ? all : kind === "all" ? sorted : sorted.filter((lead) => lead.eligibility === "disqualified");
+  const pool = !showKinds || kind === "qualified" ? all : kind === "all" ? sorted : sorted.filter((lead) => lead.eligibility !== "qualified");
   const workflow = !showKinds || kind === "qualified";
   const list = workflow && filter ? all.filter((lead) => matches(filter, lead, now, tz)) : pool;
   const urgent = (lead: LeadView) => candidateAction(leadCandidate(lead), now).urgent;
@@ -216,7 +216,7 @@ export function LeadsCard({
       {showKinds && (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {KINDS.map((item) => {
-            const count = item.key === "qualified" ? all.length : item.key === "all" ? sorted.length : sorted.filter((lead) => lead.eligibility === "disqualified").length;
+            const count = item.key === "qualified" ? all.length : item.key === "all" ? sorted.length : sorted.filter((lead) => lead.eligibility !== "qualified").length;
             return (
               <button
                 key={item.key}
@@ -316,12 +316,11 @@ export function LeadsCard({
 const ELIGIBILITY: Record<string, { text: string; tone: string }> = {
   qualified: { text: "Qualifié", tone: "bg-green-50 text-green-700 dark:bg-green-500/10 dark:text-green-400" },
   disqualified: { text: "Disqualifié", tone: "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300" },
-  review: { text: "À vérifier", tone: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" },
 };
 
 /** Une ligne simple (onglets Tous / Disqualifiés) : qui, qualifié ou non, d'où, quand. */
 function PlainLeadRow({ lead, tz, onOpen }: { lead: LeadView; tz: string; onOpen: (id: string) => void }) {
-  const tag = ELIGIBILITY[lead.eligibility] ?? ELIGIBILITY.review;
+  const tag = ELIGIBILITY[lead.eligibility] ?? ELIGIBILITY.disqualified;
   const info = [lead.receivedAt ? `reçu à ${fmt(lead.receivedAt, tz, { hour: "2-digit", minute: "2-digit" })}` : "", state(lead.place) || "—", creditOf(lead) || "crédit —", lead.phone ? prettyPhone(lead.phone) : ""].filter(Boolean);
   return (
     <button type="button" onClick={() => onOpen(lead.id)} className="block w-full px-3 py-2.5 text-left">
@@ -337,18 +336,17 @@ function PlainLeadRow({ lead, tz, onOpen }: { lead: LeadView; tz: string; onOpen
 /** Le rapport du jour, en haut des leads de l'admin : combien de leads, combien de qualifiés, et les 7 derniers jours. */
 function LeadsReport({ leads, now, tz, onAct }: { leads: LeadView[]; now: number; tz: string; onAct: Act }) {
   const [sending, setSending] = useState(false);
-  const byDay = new Map<string, { total: number; qualified: number; disqualified: number; review: number }>();
+  const byDay = new Map<string, { total: number; qualified: number; disqualified: number }>();
   for (const lead of leads) {
     if (!lead.receivedAt) continue;
     const key = dayOf(lead.receivedAt, tz);
-    const entry = byDay.get(key) ?? { total: 0, qualified: 0, disqualified: 0, review: 0 };
+    const entry = byDay.get(key) ?? { total: 0, qualified: 0, disqualified: 0 };
     entry.total += 1;
     if (lead.eligibility === "qualified") entry.qualified += 1;
-    else if (lead.eligibility === "disqualified") entry.disqualified += 1;
-    else entry.review += 1;
+    else entry.disqualified += 1;
     byDay.set(key, entry);
   }
-  const empty = { total: 0, qualified: 0, disqualified: 0, review: 0 };
+  const empty = { total: 0, qualified: 0, disqualified: 0 };
   const today = byDay.get(dayOf(now, tz)) ?? empty;
   const rate = (entry: typeof empty) => (entry.total ? Math.round((entry.qualified / entry.total) * 100) : 0);
   const week = Array.from({ length: 7 }, (_, index) => {
@@ -388,7 +386,6 @@ function LeadsReport({ leads, now, tz, onAct }: { leads: LeadView[]; now: number
       {today.total > 0 && (
         <p className="mt-0.5 text-[13px] text-slate-500">
           {today.disqualified} disqualifié{today.disqualified > 1 ? "s" : ""}
-          {today.review ? ` · ${today.review} à vérifier` : ""}
         </p>
       )}
       <div className="mt-3 overflow-x-auto">

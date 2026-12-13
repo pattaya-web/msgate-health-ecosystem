@@ -53,7 +53,7 @@ export type CloserLead = {
   place: string;
   telegram: string;
   preferredContact: string;
-  /** qualified / disqualified / review */
+  /** qualified / disqualified (plus de « review » depuis le 13/12/2026) */
   eligibility: string;
   answers: Answer[];
   notes: string;
@@ -150,7 +150,8 @@ function normalize(raw: Partial<CloserStore> | null): CloserStore {
   return {
     closers: Array.isArray(raw?.closers) ? raw!.closers : [],
     calls: Array.isArray(raw?.calls) ? raw!.calls : [],
-    leads: Array.isArray(raw?.leads) ? raw!.leads : [],
+    // Pas de « à vérifier » (consigne de Mady, 13/12/2026) : un lead non qualifié est disqualifié.
+    leads: Array.isArray(raw?.leads) ? raw!.leads.map((lead) => (lead.eligibility === "qualified" || lead.eligibility === "disqualified" ? lead : { ...lead, eligibility: "disqualified" })) : [],
     ...(raw?.mail && typeof raw.mail.address === "string" ? { mail: { address: raw.mail.address, password: typeof raw.mail.password === "string" ? raw.mail.password : "" } } : {}),
     ...(raw?.auto && typeof raw.auto === "object" ? { auto: raw.auto } : {}),
     ...(Array.isArray(raw?.autoLog) ? { autoLog: raw!.autoLog } : {}),
