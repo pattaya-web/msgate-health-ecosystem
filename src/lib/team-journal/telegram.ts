@@ -14,7 +14,7 @@ import { dayIn, shiftDay, TEAM_TZ, type JournalMember, type JournalState } from 
  *  - à 23 h chez chacun (Dubaï pour Mady et Kelly, Allemagne pour Alexander) :
  *    un rappel à son nom, avec ce qu'il a écrit et ce qu'il lui reste.
  * Chacun est tagué : @pseudo, ou par son compte Telegram quand il n'a pas de
- * pseudo (Kelly) — il suffit qu'elle écrive /start@<bot> dans le groupe.
+ * pseudo — il suffit qu'il écrive /start@<bot> dans le groupe. Kelly : @kellymiguez.
  *
  * Le jeton vient de TEAM_TELEGRAM_BOT_TOKEN (Coolify). Le groupe est trouvé
  * tout seul (bot ajouté, ou /start écrit dedans) puis gardé sur le disque.
@@ -57,7 +57,7 @@ export const TIMEZONES: Array<{ id: string; fr: string; en: string }> = [
 const DEFAULT_PEOPLE: Record<string, TeamPerson> = {
   mady: { tg: "@mvdyprince", tz: "Asia/Dubai", finalHour: 23, lang: "fr" },
   alexander: { tg: "@reaganmusk", tz: "Europe/Berlin", finalHour: 23, lang: "en" },
-  kelly: { tg: "", tz: "Asia/Dubai", finalHour: 23, lang: "fr" },
+  kelly: { tg: "@kellymiguez", tz: "Asia/Dubai", finalHour: 23, lang: "fr" },
 };
 
 type Holder = { data: TeamTelegramState | null; queue: Promise<unknown>; timer?: ReturnType<typeof setInterval>; running?: boolean };
@@ -90,7 +90,8 @@ export function cleanTg(value: unknown) {
 function person(raw: unknown, fallback: TeamPerson): TeamPerson {
   const entry = (raw ?? {}) as Partial<TeamPerson>;
   return {
-    tg: typeof entry.tg === "string" ? cleanTg(entry.tg) : fallback.tg,
+    // Un tag vide sur le disque reprend celui par défaut (Kelly : @kellymiguez depuis le 13/12/2026).
+    tg: (typeof entry.tg === "string" ? cleanTg(entry.tg) : "") || fallback.tg,
     tz: validTz(entry.tz) ? entry.tz : fallback.tz,
     finalHour: validHour(entry.finalHour) ? entry.finalHour : fallback.finalHour,
     lang: entry.lang === "en" || entry.lang === "fr" ? entry.lang : fallback.lang,
@@ -324,24 +325,89 @@ function noteLines(text: string) {
     .filter(Boolean);
 }
 
-/** Le message du groupe : la to-do du matin, ou le point du soir. Court. */
-export function buildMessage(journal: JournalState, tgState: TeamTelegramState, slot: Slot, day: string) {
-  const lang = tgState.lang;
-  const t = T[lang];
+/**
+ * Les messages du groupe sont en double : 🇺🇸 anglais (Alexander) puis 🇫🇷
+ * français. Chaque tâche ou puce y est réduite à l'essentiel et traduite par le
+ * modèle texte de Kie ; s'il ne répond pas, le texte d'origine est gardé (coupé).
+ */
+type Pair = { en: string; fr: string };
+type Tr = (text: string, lang: TeamLang) => string;
+const pairCache = new Map<string, Pair>();
+const SHORT = 90;
+
+function clip(text: string) {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > SHORT ? `${clean.slice(0, SHORT - 1).trimEnd()}…` : clean;
+}
+
+async function translateAll(texts: string[]): Promise<Tr> {
+  const todo = [...new Set(texts.map((text) => text.trim()).filter((text) => text && !pairCache.has(text)))];
+  if (todo.length) {
+    try {
+      const { askText } = await import("@/lib/kie");
+      const system =
+        "You shorten and translate task lines for a team chat. For each input line, return its essential meaning in at most 12 words, " +
+        "once in English and once in French. Keep names, company names, domains, amounts and numbers exactly. No emojis, no trailing period. " +
+        'Answer with JSON only: an array of {"en": string, "fr": string}, same order and same length as the input.';
+      const answer = await Promise.race([
+        askText(JSON.stringify(todo), system, 2000),
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("timeout")), 45_000)),
+      ]);
+      const json = JSON.parse(answer.slice(answer.indexOf("["), answer.lastIndexOf("]") + 1)) as Partial<Pair>[];
+      if (Array.isArray(json) && json.length === todo.length) {
+        todo.forEach((text, index) => {
+          const pair = json[index];
+          if (pair && typeof pair.en === "string" && typeof pair.fr === "string" && pair.en.trim() && pair.fr.trim()) {
+            pairCache.set(text, { en: pair.en.trim(), fr: pair.fr.trim() });
+          }
+        });
+      }
+    } catch {
+      // Kie indisponible : on garde le texte d'origine.
+    }
+    if (pairCache.size > 2000) pairCache.clear();
+  }
+  return (text, lang) => pairCache.get(text.trim())?.[lang] ?? clip(text);
+}
+
+const FLAG: Record<TeamLang, string> = { en: "🇺🇸", fr: "🇫🇷" };
+
+/** Les deux moitiés d'un message, anglais puis français, et le lien du journal une seule fois. */
+function twoLanguages(build: (lang: TeamLang) => string, link: string) {
+  return [`${FLAG.en} ${build("en")}`, `${FLAG.fr} ${build("fr")}`, link].join("\n\n");
+}
+
+/** Le nom à afficher : tagué dans la partie anglaise, en gras dans la française (une seule notification). */
+function nameIn(tgState: TeamTelegramState, member: JournalMember, lang: TeamLang) {
+  return lang === "en" ? mention(tgState, member) : `<b>${esc(member.name)}</b>`;
+}
+
+function trList(items: string[], lang: TeamLang, tr: Tr) {
+  return list(items.map((item) => tr(item, lang)), lang);
+}
+
+/** Le message du groupe : la to-do du matin, ou le point du soir. Court, en deux langues. */
+export async function buildMessage(journal: JournalState, tgState: TeamTelegramState, slot: Slot, day: string) {
+  const link = `<a href="${journalUrl(day)}">${T.en.open} · ${T.fr.open}</a>`;
   if (slot === "morning") {
-    const blocks = journal.members.map((member) => {
-      const open = openTodos(journal, member.id);
-      if (!open.length) return `${mention(tgState, member)} : ${t.nothing}`;
-      return [`${mention(tgState, member)} (${open.length})`, ...list(open.map((todo) => todo.text), lang)].join("\n");
-    });
-    return [t.morning(esc(dayTitle(day, lang))), ...blocks, `<a href="${journalUrl(day)}">${t.open}</a>`].join("\n\n");
+    const open = journal.members.map((member) => ({ member, todos: openTodos(journal, member.id).map((todo) => todo.text) }));
+    const tr = await translateAll(open.flatMap((entry) => entry.todos.slice(0, MAX_ITEMS)));
+    return twoLanguages((lang) => {
+      const t = T[lang];
+      const blocks = open.map(({ member, todos }) =>
+        todos.length ? [`${nameIn(tgState, member, lang)} (${todos.length})`, ...trList(todos, lang, tr)].join("\n") : `${nameIn(tgState, member, lang)} : ${t.nothing}`,
+      );
+      return [t.morning(esc(dayTitle(day, lang))), ...blocks].join("\n\n");
+    }, link);
   }
   const missing = journal.members.filter((member) => !noteLines(journal.days[day]?.notes[member.id] ?? "").length);
   const left = journal.members.map((member) => ({ member, count: openTodos(journal, member.id).length })).filter((entry) => entry.count > 0);
-  const lines = [t.evening, missing.length ? `${t.notWritten} : ${missing.map((member) => mention(tgState, member)).join(", ")}` : t.allWritten];
-  if (left.length) lines.push(`${t.left} : ${left.map(({ member, count }) => `${esc(member.name)} ${count}`).join(" · ")}`);
-  lines.push(`<a href="${journalUrl(day)}">${t.open}</a>`);
-  return lines.join("\n");
+  return twoLanguages((lang) => {
+    const t = T[lang];
+    const lines = [t.evening, missing.length ? `${t.notWritten} : ${missing.map((member) => nameIn(tgState, member, lang)).join(", ")}` : t.allWritten];
+    if (left.length) lines.push(`${t.left} : ${left.map(({ member, count }) => `${esc(member.name)} ${count}`).join(" · ")}`);
+    return lines.join("\n");
+  }, link);
 }
 
 /** Le rappel de fin de journée d'une personne, à son nom, dans sa langue. */
@@ -358,30 +424,35 @@ export function buildFinal(journal: JournalState, tgState: TeamTelegramState, me
 
 /**
  * Le bilan du jour : ce que chacun a fait (ses puces et les tâches cochées ce
- * jour-là), puis les prochaines actions de chacun. Court.
+ * jour-là), puis les prochaines actions de chacun. Court, en deux langues.
  */
-export function buildRecap(journal: JournalState, tgState: TeamTelegramState, day: string) {
-  const lang = tgState.lang;
-  const t = T[lang];
+export async function buildRecap(journal: JournalState, tgState: TeamTelegramState, day: string) {
   const done = journal.members.map((member) => {
     const items = [...noteLines(journal.days[day]?.notes[member.id] ?? "")];
     for (const todo of journal.todos) {
       if (todo.memberId !== member.id || !todo.done || todo.doneDay !== day) continue;
       if (!items.some((item) => item.toLowerCase() === todo.text.trim().toLowerCase())) items.push(todo.text.trim());
     }
-    return items.length ? [mention(tgState, member), ...list(items, lang)].join("\n") : `${mention(tgState, member)} : ${t.nothingDone}`;
+    return { member, items };
   });
-  const next = journal.members
-    .map((member) => ({ member, open: openTodos(journal, member.id) }))
-    .filter((entry) => entry.open.length)
-    .map(({ member, open }) => `${esc(member.name)} : ${open.slice(0, 3).map((todo) => esc(todo.text)).join(" ; ")}${open.length > 3 ? ` (+${open.length - 3})` : ""}`);
-  return [t.recap(esc(dayTitle(day, lang))), ...done, [t.next, ...(next.length ? next : [t.noNext])].join("\n")].join("\n\n");
+  const next = journal.members.map((member) => ({ member, open: openTodos(journal, member.id).map((todo) => todo.text) })).filter((entry) => entry.open.length);
+  const tr = await translateAll([...done.flatMap((entry) => entry.items.slice(0, MAX_ITEMS)), ...next.flatMap((entry) => entry.open.slice(0, 3))]);
+  return twoLanguages((lang) => {
+    const t = T[lang];
+    const did = done.map(({ member, items }) =>
+      items.length ? [nameIn(tgState, member, lang), ...trList(items, lang, tr)].join("\n") : `${nameIn(tgState, member, lang)} : ${t.nothingDone}`,
+    );
+    const actions = next.map(
+      ({ member, open }) => `${esc(member.name)} : ${open.slice(0, 3).map((text) => esc(tr(text, lang))).join(" ; ")}${open.length > 3 ? ` (+${open.length - 3})` : ""}`,
+    );
+    return [t.recap(esc(dayTitle(day, lang))), ...did, [t.next, ...(actions.length ? actions : [t.noNext])].join("\n")].join("\n\n");
+  }, `<a href="${journalUrl(day)}">${T.en.open} · ${T.fr.open}</a>`);
 }
 
 /** Envoie le bilan d'un jour (heure de Dubaï) dans le groupe. */
 export async function sendRecap(day: string, now = new Date()) {
   const [journal, state] = await Promise.all([readJournal(), readTeamTelegram()]);
-  await sendToGroup(buildRecap(journal, state, day));
+  await sendToGroup(await buildRecap(journal, state, day));
   await changeTeamTelegram((next) => {
     next.sent[`${day}:recap`] = now.toISOString();
     next.lastError = null;
@@ -407,7 +478,7 @@ function recapDue(now: Date) {
 export async function sendReminder(slot: Slot, now = new Date()) {
   const [journal, state] = await Promise.all([readJournal(), readTeamTelegram()]);
   const day = dayIn(now);
-  await sendToGroup(buildMessage(journal, state, slot, day));
+  await sendToGroup(await buildMessage(journal, state, slot, day));
   await changeTeamTelegram((next) => {
     next.sent[`${day}:${slot}`] = now.toISOString();
     next.lastError = null;

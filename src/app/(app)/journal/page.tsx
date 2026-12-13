@@ -122,6 +122,33 @@ export default function JournalPage() {
   const noteTimers = useRef<Record<string, number>>({});
   // Par personne : « saving » pendant l'envoi de sa note, « saved » une fois le serveur à jour.
   const [noteState, setNoteState] = useState<Record<string, "saving" | "saved">>({});
+  // Notes tapées mais pas encore envoyées : envoyées quand même si on quitte la page ou change d'appli
+  // (sur téléphone, le minuteur ne tourne plus une fois l'appli en arrière-plan, et une suppression se perdait).
+  const pendingNotes = useRef<Record<string, { day: string; text: string }>>({});
+
+  useEffect(() => {
+    const flush = () => {
+      for (const [memberId, note] of Object.entries(pendingNotes.current)) {
+        void fetch("/api/team-journal", {
+          method: "POST",
+          keepalive: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "set-note", memberId, day: note.day, text: note.text }),
+        }).catch(() => undefined);
+      }
+      pendingNotes.current = {};
+    };
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   const load = useCallback(async (target: string) => {
     const res = await fetch(`/api/team-journal${target ? `?day=${target}` : ""}`, { cache: "no-store" });
@@ -177,12 +204,14 @@ export default function JournalPage() {
     const key = `n:${memberId}`;
     setDraft(key, text);
     window.clearTimeout(noteTimers.current[key]);
+    pendingNotes.current[memberId] = { day, text };
     setNoteState((current) => ({ ...current, [memberId]: "saving" }));
-    noteTimers.current[key] = window.setTimeout(() => void saveNote(memberId, text), 1000);
+    noteTimers.current[key] = window.setTimeout(() => void saveNote(memberId, text), 600);
   }
 
   async function saveNote(memberId: string, text: string) {
     const ok = await send({ action: "set-note", memberId, text });
+    if (ok && pendingNotes.current[memberId]?.text === text) delete pendingNotes.current[memberId];
     setNoteState((current) => ({ ...current, [memberId]: ok ? "saved" : "saving" }));
   }
 
@@ -528,7 +557,7 @@ const BOT_FR = {
   evening: "Soir",
   people: "Chacun",
   tag: "@pseudo ou compte",
-  tagHint: "Sans @ (Kelly) : qu'elle écrive /start@{bot} dans le groupe, puis choisis son compte dans la liste.",
+  tagHint: "Sans @ : la personne écrit /start@{bot} dans le groupe, puis choisis son compte dans la liste.",
   pick: "Choisir un compte vu…",
   final: "Rappel",
   sent: "Envoyé dans le groupe",
@@ -554,7 +583,7 @@ const BOT_EN: typeof BOT_FR = {
   evening: "Evening",
   people: "Each person",
   tag: "@username or account",
-  tagHint: "No @ (Kelly): have her type /start@{bot} in the group, then pick her account from the list.",
+  tagHint: "No @: have them type /start@{bot} in the group, then pick their account from the list.",
   pick: "Pick a seen account…",
   final: "Reminder",
   sent: "Sent to the group",
