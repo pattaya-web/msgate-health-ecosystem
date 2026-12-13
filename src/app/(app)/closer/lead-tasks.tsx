@@ -155,6 +155,13 @@ const FILTERS: Array<{ key: Filter; text: string }> = [
   { key: "qualified", text: "Qualified Leads" },
 ];
 
+type Kind = "qualified" | "all" | "disqualified";
+const KINDS: Array<{ key: Kind; text: string }> = [
+  { key: "qualified", text: "Leads qualifiés" },
+  { key: "all", text: "Tous les leads" },
+  { key: "disqualified", text: "Leads disqualifiés" },
+];
+
 function matches(filter: Filter, lead: LeadView, now: number, tz: string) {
   const candidate = leadCandidate(lead);
   const status = candidateStatus(candidate);
@@ -172,6 +179,7 @@ export function LeadsCard({
   onOpen,
   onAct,
   showOwner,
+  showKinds,
 }: {
   leads: LeadView[];
   now: number;
@@ -180,11 +188,17 @@ export function LeadsCard({
   onOpen: (id: string) => void;
   onAct: Act;
   showOwner?: (lead: LeadView) => string;
+  /** Admin : onglets Qualifiés / Tous / Disqualifiés et rapport du jour (tous les leads du formulaire). */
+  showKinds?: boolean;
 }) {
   const [filter, setFilter] = useState<Filter | null>(null);
+  const [kind, setKind] = useState<Kind>("qualified");
+  const sorted = [...leads].sort((a, b) => (b.receivedAt ?? "").localeCompare(a.receivedAt ?? ""));
   // Rangés par jour de réception (à l'heure du closer), le plus récent en haut.
-  const all = leads.filter((lead) => lead.reason).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
-  const list = filter ? all.filter((lead) => matches(filter, lead, now, tz)) : all;
+  const all = sorted.filter((lead) => lead.reason);
+  const pool = !showKinds || kind === "qualified" ? all : kind === "all" ? sorted : sorted.filter((lead) => lead.eligibility === "disqualified");
+  const workflow = !showKinds || kind === "qualified";
+  const list = workflow && filter ? all.filter((lead) => matches(filter, lead, now, tz)) : pool;
   const urgent = (lead: LeadView) => candidateAction(leadCandidate(lead), now).urgent;
   const left = all.filter(urgent).length;
   const days: Array<{ key: string; items: LeadView[] }> = [];
@@ -196,7 +210,30 @@ export function LeadsCard({
   }
 
   return (
+    <div className="space-y-4">
+    {showKinds && <LeadsReport leads={sorted} now={now} tz={tz} onAct={onAct} />}
     <div className={card}>
+      {showKinds && (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {KINDS.map((item) => {
+            const count = item.key === "qualified" ? all.length : item.key === "all" ? sorted.length : sorted.filter((lead) => lead.eligibility === "disqualified").length;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => {
+                  setKind(item.key);
+                  setFilter(null);
+                }}
+                className={cn("rounded-lg px-3 py-1.5 text-[13px] font-semibold", kind === item.key ? "bg-sky-600 text-white" : "bg-slate-100 dark:bg-slate-800")}
+              >
+                {item.text} <span className="opacity-70">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {workflow && (
       <div className="mb-3 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
         {FILTERS.map((item) => {
           const count = all.filter((lead) => matches(item.key, lead, now, tz)).length;
@@ -214,11 +251,14 @@ export function LeadsCard({
           );
         })}
       </div>
+      )}
       <div className="mb-2 flex items-baseline justify-between gap-2">
         <h2 className="flex items-center gap-2 text-[16px] font-bold">
-          <Phone className="h-4 w-4" /> {filter ? FILTERS.find((item) => item.key === filter)?.text : "Leads"}
+          <Phone className="h-4 w-4" /> {filter && workflow ? FILTERS.find((item) => item.key === filter)?.text : showKinds ? KINDS.find((item) => item.key === kind)?.text : "Leads"}
         </h2>
-        {filter ? (
+        {!workflow ? (
+          <span className="text-[13px] font-semibold text-slate-500">{pool.length} lead{pool.length > 1 ? "s" : ""}</span>
+        ) : filter ? (
           <button type="button" onClick={() => setFilter(null)} className="text-[13px] font-semibold text-sky-700 dark:text-sky-300">
             Tout voir
           </button>
@@ -226,33 +266,162 @@ export function LeadsCard({
           <span className="text-[13px] font-semibold text-slate-500">{left} à traiter</span>
         )}
       </div>
-      <p className="mb-3 text-[13px] text-slate-500">Chaque lead a une seule prochaine action (le bouton de couleur). Le bouton vert ouvre WhatsApp.</p>
+      <p className="mb-3 text-[13px] text-slate-500">
+        {workflow
+          ? "Chaque lead a une seule prochaine action (le bouton de couleur). Le bouton vert ouvre WhatsApp."
+          : kind === "all"
+            ? "Tous les formulaires remplis sur IBOState, qualifiés ou non (les mêmes que dans le groupe Telegram Leads IBO)."
+            : "Les leads que le formulaire a écartés. Ils ne sont pas à appeler."}
+      </p>
       {list.length === 0 ? (
         <p className="py-6 text-center text-[14px] text-slate-500">{filter ? "Aucun lead ici." : "Aucun lead pour l'instant. Les nouveaux arrivent ici tout seuls."}</p>
       ) : (
         <div className="space-y-3">
           {days.map((day) => {
-            const todo = day.items.filter(urgent).length;
+            const todo = workflow ? day.items.filter(urgent).length : 0;
+            const qualifiedCount = day.items.filter((lead) => lead.eligibility === "qualified").length;
             return (
               <details key={day.key} open={Boolean(filter) || todo > 0 || day.key === dayOf(now, tz)} className="group">
                 <summary className="mb-1.5 flex cursor-pointer list-none items-center justify-between gap-2 text-[13px] font-bold">
                   <span className="text-[14px] text-sky-700 dark:text-sky-300">{day.key === "inconnu" ? "Date inconnue" : dayHeading(day.key, now, tz)}</span>
                   <span className="flex items-center gap-2 font-semibold">
-                    <span className={todo > 0 ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-400"}>{todo > 0 ? `${todo} à traiter` : "Rien à faire"}</span>
+                    {workflow ? (
+                      <span className={todo > 0 ? "text-sky-700 dark:text-sky-300" : "text-green-700 dark:text-green-400"}>{todo > 0 ? `${todo} à traiter` : "Rien à faire"}</span>
+                    ) : kind === "all" ? (
+                      <span className="text-green-700 dark:text-green-400">{qualifiedCount} qualifié{qualifiedCount > 1 ? "s" : ""}</span>
+                    ) : null}
                     <span className="text-slate-400">· {day.items.length}</span>
                     <span className="text-slate-400 group-open:rotate-180">▾</span>
                   </span>
                 </summary>
                 <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-900/[0.06] dark:divide-white/5 dark:ring-white/[0.06]">
-                  {day.items.map((lead) => (
-                    <LeadRow key={lead.id} lead={lead} now={now} tz={tz} onOpen={onOpen} owner={showOwner?.(lead)} />
-                  ))}
+                  {day.items.map((lead) =>
+                    workflow ? (
+                      <LeadRow key={lead.id} lead={lead} now={now} tz={tz} onOpen={onOpen} owner={showOwner?.(lead)} />
+                    ) : (
+                      <PlainLeadRow key={lead.id} lead={lead} tz={tz} onOpen={onOpen} />
+                    ),
+                  )}
                 </div>
               </details>
             );
           })}
         </div>
       )}
+    </div>
+    </div>
+  );
+}
+
+const ELIGIBILITY: Record<string, { text: string; tone: string }> = {
+  qualified: { text: "Qualifié", tone: "bg-green-50 text-green-700 dark:bg-green-500/10 dark:text-green-400" },
+  disqualified: { text: "Disqualifié", tone: "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300" },
+  review: { text: "À vérifier", tone: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" },
+};
+
+/** Une ligne simple (onglets Tous / Disqualifiés) : qui, qualifié ou non, d'où, quand. */
+function PlainLeadRow({ lead, tz, onOpen }: { lead: LeadView; tz: string; onOpen: (id: string) => void }) {
+  const tag = ELIGIBILITY[lead.eligibility] ?? ELIGIBILITY.review;
+  const info = [lead.receivedAt ? `reçu à ${fmt(lead.receivedAt, tz, { hour: "2-digit", minute: "2-digit" })}` : "", state(lead.place) || "—", creditOf(lead) || "crédit —", lead.phone ? prettyPhone(lead.phone) : ""].filter(Boolean);
+  return (
+    <button type="button" onClick={() => onOpen(lead.id)} className="block w-full px-3 py-2.5 text-left">
+      <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[15px] font-semibold">
+        <span className="min-w-0 break-words">{lead.name || lead.email || lead.phone}</span>
+        <span className={cn("shrink-0 rounded-full px-2 py-px text-[10.5px] font-bold", tag.tone)}>{tag.text}</span>
+      </p>
+      <p className="text-[12px] text-slate-500">{info.join(" · ")}</p>
+    </button>
+  );
+}
+
+/** Le rapport du jour, en haut des leads de l'admin : combien de leads, combien de qualifiés, et les 7 derniers jours. */
+function LeadsReport({ leads, now, tz, onAct }: { leads: LeadView[]; now: number; tz: string; onAct: Act }) {
+  const [sending, setSending] = useState(false);
+  const byDay = new Map<string, { total: number; qualified: number; disqualified: number; review: number }>();
+  for (const lead of leads) {
+    if (!lead.receivedAt) continue;
+    const key = dayOf(lead.receivedAt, tz);
+    const entry = byDay.get(key) ?? { total: 0, qualified: 0, disqualified: 0, review: 0 };
+    entry.total += 1;
+    if (lead.eligibility === "qualified") entry.qualified += 1;
+    else if (lead.eligibility === "disqualified") entry.disqualified += 1;
+    else entry.review += 1;
+    byDay.set(key, entry);
+  }
+  const empty = { total: 0, qualified: 0, disqualified: 0, review: 0 };
+  const today = byDay.get(dayOf(now, tz)) ?? empty;
+  const rate = (entry: typeof empty) => (entry.total ? Math.round((entry.qualified / entry.total) * 100) : 0);
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const key = dayOf(now - index * 86_400_000, tz);
+    return { key, ...(byDay.get(key) ?? empty) };
+  });
+  const weekTotal = week.reduce((sum, day) => sum + day.total, 0);
+  const weekQualified = week.reduce((sum, day) => sum + day.qualified, 0);
+  return (
+    <div className={card}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[13px] font-semibold text-slate-500">Rapport du jour · {dayHeading(dayOf(now, tz), now, tz)}</p>
+        <button
+          type="button"
+          disabled={sending}
+          onClick={async () => {
+            setSending(true);
+            await onAct({ action: "send-leads-report" }, "Bilan envoyé dans le groupe Leads IBO");
+            setSending(false);
+          }}
+          className="rounded-lg bg-slate-100 px-2.5 py-1 text-[12px] font-semibold disabled:opacity-50 dark:bg-slate-800"
+          title="Sinon il part tout seul à 23 h (heure de Dubaï)"
+        >
+          {sending ? "Envoi…" : "Envoyer sur Telegram"}
+        </button>
+      </div>
+      <p className="mt-1 text-[22px] font-bold leading-snug">
+        {today.total === 0 ? (
+          "Aucun lead aujourd'hui pour l'instant."
+        ) : (
+          <>
+            Aujourd&apos;hui, {today.total} lead{today.total > 1 ? "s" : ""}. Sur les {today.total}, <span className="text-green-700 dark:text-green-400">{today.qualified} qualifié{today.qualified > 1 ? "s" : ""}</span>
+            <span className="text-slate-400"> ({rate(today)} %)</span>
+          </>
+        )}
+      </p>
+      {today.total > 0 && (
+        <p className="mt-0.5 text-[13px] text-slate-500">
+          {today.disqualified} disqualifié{today.disqualified > 1 ? "s" : ""}
+          {today.review ? ` · ${today.review} à vérifier` : ""}
+        </p>
+      )}
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full min-w-[320px] text-[12px] sm:text-[12.5px]">
+          <thead>
+            <tr className="text-left text-slate-500">
+              <th className="py-1 pr-2 font-semibold">7 derniers jours</th>
+              <th className="px-2 py-1 text-right font-semibold">Leads</th>
+              <th className="px-2 py-1 text-right font-semibold">Qualifiés</th>
+              <th className="px-1.5 py-1 text-right font-semibold sm:px-2">Disqualifiés</th>
+              <th className="py-1 pl-2 text-right font-semibold">Taux</th>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {week.map((day) => (
+              <tr key={day.key} className="border-t border-slate-100 dark:border-white/5">
+                <td className="py-1 pr-2">{fmt(`${day.key}T12:00:00Z`, "UTC", { weekday: "short", day: "numeric", month: "short" })}</td>
+                <td className="px-2 py-1 text-right font-semibold">{day.total}</td>
+                <td className="px-2 py-1 text-right text-green-700 dark:text-green-400">{day.qualified}</td>
+                <td className="px-2 py-1 text-right text-slate-500">{day.disqualified}</td>
+                <td className="py-1 pl-2 text-right text-slate-500">{day.total ? `${rate(day)} %` : "—"}</td>
+              </tr>
+            ))}
+            <tr className="border-t border-slate-200 font-bold dark:border-white/10">
+              <td className="py-1 pr-2">Total</td>
+              <td className="px-2 py-1 text-right">{weekTotal}</td>
+              <td className="px-2 py-1 text-right text-green-700 dark:text-green-400">{weekQualified}</td>
+              <td className="px-2 py-1 text-right text-slate-500">{week.reduce((sum, day) => sum + day.disqualified, 0)}</td>
+              <td className="py-1 pl-2 text-right text-slate-500">{weekTotal ? `${Math.round((weekQualified / weekTotal) * 100)} %` : "—"}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

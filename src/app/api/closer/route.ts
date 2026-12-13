@@ -211,6 +211,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...payloadFor(request, await readClosers(), "admin", session.email), summary });
   }
 
+  // Bilan des leads du jour dans le groupe Telegram Leads IBO (sinon tous les soirs à 23 h, Dubaï).
+  if (body.action === "send-leads-report") {
+    if (!isAdmin) return NextResponse.json({ error: "Réservé à l'admin" }, { status: 403 });
+    try {
+      const { sendLeadsReport } = await import("@/lib/closer/leads-report");
+      await sendLeadsReport();
+    } catch (error) {
+      return NextResponse.json({ error: error instanceof Error ? error.message : "Envoi refusé" }, { status: 502 });
+    }
+    return NextResponse.json(payloadFor(request, await readClosers(), "admin", session.email));
+  }
+
   try {
     // Le hachage prend du temps : il se fait avant d'ouvrir le fichier des closers.
     const password = isAdmin && body.action === "set-password" ? String(body.password ?? "").trim() : "";

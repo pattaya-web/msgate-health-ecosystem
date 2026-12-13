@@ -259,7 +259,7 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[26px] font-bold tracking-tight">
-            {tab !== "agenda" ? PAGES.find((page) => page.id === tab)?.title : isAdmin ? "Closers · Agenda" : `Bonjour ${name} 👋`}
+            {tab === "leads" && isAdmin ? "Leads IBO" : tab !== "agenda" ? PAGES.find((page) => page.id === tab)?.title : isAdmin ? "Closer Agenda" : `Bonjour ${name} 👋`}
           </h1>
           {isAdmin && tab === "agenda" && (
             <p className="text-[13px] text-slate-500">
@@ -447,7 +447,7 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
 
       {tab === "leads" && (
         <>
-          <LeadsCard leads={leads} now={now} tz={tz} onOpen={setLeadId} onAct={act} showOwner={isAdmin ? (lead) => (lead.ownerId && closerNames.get(lead.ownerId)) || "sans closer" : undefined} />
+          <LeadsCard leads={leads} now={now} tz={tz} onOpen={setLeadId} onAct={act} showOwner={isAdmin ? (lead) => (lead.ownerId && closerNames.get(lead.ownerId)) || "sans closer" : undefined} showKinds={isAdmin} />
         </>
       )}
 

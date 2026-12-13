@@ -211,7 +211,10 @@ const ADMIN_SECTIONS: NavSection[] = [
   {
     id: "admin-closing",
     label: "Closing",
-    items: [{ href: "/closer", label: "Closers · Agenda", icon: CalendarClock }],
+    items: [
+      { href: "/closer", label: "Closer Agenda", icon: CalendarClock },
+      { href: "/closer/leads", label: "Leads IBO", icon: Phone },
+    ],
   },
   {
     id: "admin-compta",

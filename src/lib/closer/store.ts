@@ -132,7 +132,16 @@ export type CloserAuto = {
   twilio?: { sid: string; token: string; from: string };
 };
 export type CloserAutoLog = { at: string; callId: string; name: string; kind: string; email: string; sms: string };
-export type CloserStore = { closers: Closer[]; calls: CloserCall[]; leads: CloserLead[]; mail?: CloserMailbox; auto?: CloserAuto; autoLog?: CloserAutoLog[] };
+export type CloserStore = {
+  closers: Closer[];
+  calls: CloserCall[];
+  leads: CloserLead[];
+  mail?: CloserMailbox;
+  auto?: CloserAuto;
+  autoLog?: CloserAutoLog[];
+  /** Bilan des leads du soir (groupe Telegram Leads IBO) : jour (Dubaï) → heure d'envoi. */
+  leadsReport?: Record<string, string>;
+};
 
 const FILE = path.join(STORAGE_ROOT, ".msgate-cache", "closers.json");
 const EMPTY: CloserStore = { closers: [], calls: [], leads: [] };
@@ -145,6 +154,7 @@ function normalize(raw: Partial<CloserStore> | null): CloserStore {
     ...(raw?.mail && typeof raw.mail.address === "string" ? { mail: { address: raw.mail.address, password: typeof raw.mail.password === "string" ? raw.mail.password : "" } } : {}),
     ...(raw?.auto && typeof raw.auto === "object" ? { auto: raw.auto } : {}),
     ...(Array.isArray(raw?.autoLog) ? { autoLog: raw!.autoLog } : {}),
+    ...(raw?.leadsReport && typeof raw.leadsReport === "object" ? { leadsReport: raw.leadsReport } : {}),
   };
 }
 

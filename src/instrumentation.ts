@@ -12,6 +12,9 @@ export async function register() {
     // Mails et SMS automatiques aux prospects d'IBOState (confirmation, rappels, après le call).
     const { startAutoMessages } = await import("@/lib/closer/auto-messages");
     startAutoMessages();
+    // Bilan des leads IBO à 23 h (Dubaï) dans le groupe Telegram Leads IBO.
+    const { startLeadsReport } = await import("@/lib/closer/leads-report");
+    startLeadsReport();
     // Rappels du journal d'équipe dans le groupe Telegram (9 h et 19 h, heure de Dubaï).
     const { startTeamReminders } = await import("@/lib/team-journal/telegram");
     startTeamReminders();
