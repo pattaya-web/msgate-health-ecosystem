@@ -100,7 +100,9 @@ export async function setAdsetAgeMax(params: { id: string; ageMax: number }) {
   if (current.error || !current.targeting) {
     throw new Error(`Impossible de lire le ciblage : ${current.error?.message ?? "ciblage absent"}`);
   }
-  const before = current.targeting;
+  // age_range = la suggestion d'âge d'Advantage+ : Meta la refuse une fois Advantage+ coupée.
+  const { age_range: _suggestion, ...before } = current.targeting;
+  void _suggestion;
   const targeting: AdsetTargeting = {
     ...before,
     age_min: Math.min(before.age_min ?? 18, ageMax),
