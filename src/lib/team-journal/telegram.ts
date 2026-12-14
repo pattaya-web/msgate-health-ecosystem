@@ -155,12 +155,23 @@ type TgResponse<T> = { ok?: boolean; result?: T; description?: string; parameter
 async function tg<T>(method: string, body: Record<string, unknown> = {}): Promise<TgResponse<T>> {
   const key = token();
   if (!key) throw new Error("Bot pas branché : TEAM_TELEGRAM_BOT_TOKEN manque sur le serveur");
-  const res = await fetch(`${API}/bot${key}/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store",
-  });
+  // Le réseau vers Telegram coupe parfois (« fetch failed ») : trois essais avant d'abandonner.
+  const call = () =>
+    fetch(`${API}/bot${key}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+  let res: Response | null = null;
+  for (let attempt = 0; !res; attempt += 1) {
+    try {
+      res = await call();
+    } catch (error) {
+      if (attempt >= 2) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 2_000 : 6_000));
+    }
+  }
   const raw = await res.text();
   try {
     return JSON.parse(raw) as TgResponse<T>;
@@ -457,11 +468,11 @@ export async function buildRecap(journal: JournalState, tgState: TeamTelegramSta
 /**
  * Une tâche ajoutée part tout de suite dans le groupe : « @mady, @alexander
  * t'a donné une tâche », ou « @mady s'est donné une tâche ». Les tâches
- * ajoutées d'affilée (même auteur, même personne) sont regroupées en un seul
+ * ajoutées d'affilée (même auteur, même personne, moins de 15 s d'écart) sont regroupées en un seul
  * message ; une tâche supprimée entre-temps n'est pas annoncée, une tâche
  * modifiée l'est avec son nouveau texte.
  */
-const TASK_BATCH_MS = 6_000;
+const TASK_BATCH_MS = 15_000;
 type TaskBatch = { memberId: string; creatorId: string | null; creatorName: string; ids: string[]; timer: ReturnType<typeof setTimeout> | null };
 const taskQueue = ((globalThis as typeof globalThis & { __msgateTaskQueue?: { chain: Promise<void> } }).__msgateTaskQueue ??= { chain: Promise.resolve() });
 const taskHolder = ((globalThis as typeof globalThis & { __msgateTaskNotify?: Map<string, TaskBatch> }).__msgateTaskNotify ??= new Map<string, TaskBatch>());
