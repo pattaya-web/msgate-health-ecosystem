@@ -8,11 +8,8 @@ import { dayIn, shiftDay, TEAM_TZ, type JournalMember, type JournalState } from 
  * Le bot Telegram du groupe de l'équipe. Il ne lit pas la conversation (mode
  * « privacy » de Telegram laissé actif) : il poste des rappels courts.
  *  - le matin (heure de Dubaï) : la to-do de chacun ;
- *  - le soir (heure de Dubaï) : qui n'a pas rempli son journal, ce qu'il reste ;
- *  - à 23 h 59 (Dubaï) : le bilan du jour — ce que chacun a fait, puis les
- *    prochaines actions ;
- *  - à 23 h chez chacun (Dubaï pour Mady et Kelly, Allemagne pour Alexander) :
- *    un rappel à son nom, avec ce qu'il a écrit et ce qu'il lui reste ;
+ *  - à 23 h (Dubaï) : le bilan du jour — les tâches que chacun a cochées, puis
+ *    ce qu'il lui reste ;
  *  - tout de suite, à chaque tâche ajoutée : qui l'a donnée à qui (les deux
  *    tagués), ou qui se l'est donnée.
  * Chacun est tagué : @pseudo, ou par son compte Telegram quand il n'a pas de
@@ -282,9 +279,9 @@ const T = {
     finalLeft: (n: number) => (n === 1 ? "Il te reste 1 tâche." : `Il te reste ${n} tâches.`),
     finalNoLeft: "Plus rien dans ta to-do.",
     update: "Mettre à jour mon journal",
-    hello: "Bot de l'équipe branché : la to-do le matin, un point le soir, un rappel à 23 h pour chacun et le bilan à 23 h 59.",
+    hello: "Bot de l'équipe branché : la to-do le matin, et à 23 h le bilan des tâches cochées dans la journée.",
     recap: (day: string) => `<b>Bilan du ${day}</b>`,
-    nothingDone: "rien noté",
+    nothingDone: "aucune tâche cochée",
     next: "<b>Prochaines actions</b>",
     noNext: "Aucune tâche en attente.",
   },
@@ -302,9 +299,9 @@ const T = {
     finalLeft: (n: number) => (n === 1 ? "1 task left." : `${n} tasks left.`),
     finalNoLeft: "Nothing left on your to-do.",
     update: "Update my journal",
-    hello: "Team bot connected: to-do in the morning, an evening check, an 11 pm reminder for everyone and the daily recap at 11:59 pm.",
+    hello: "Team bot connected: to-do in the morning, and at 11 pm the recap of the tasks checked off that day.",
     recap: (day: string) => `<b>Recap for ${day}</b>`,
-    nothingDone: "nothing written",
+    nothingDone: "no task checked off",
     next: "<b>Next actions</b>",
     noNext: "No pending tasks.",
   },
@@ -439,18 +436,18 @@ export function buildFinal(journal: JournalState, tgState: TeamTelegramState, me
 }
 
 /**
- * Le bilan du jour : ce que chacun a fait (ses puces et les tâches cochées ce
- * jour-là), puis les prochaines actions de chacun. Court, en deux langues.
+ * Le bilan du jour : les tâches que chacun a cochées ce jour-là, puis les
+ * prochaines actions de chacun. Court, en deux langues.
  */
 export async function buildRecap(journal: JournalState, tgState: TeamTelegramState, day: string) {
-  const done = journal.members.map((member) => {
-    const items = [...noteLines(journal.days[day]?.notes[member.id] ?? "")];
-    for (const todo of journal.todos) {
-      if (todo.memberId !== member.id || !todo.done || todo.doneDay !== day) continue;
-      if (!items.some((item) => item.toLowerCase() === todo.text.trim().toLowerCase())) items.push(todo.text.trim());
-    }
-    return { member, items };
-  });
+  const done = journal.members.map((member) => ({
+    member,
+    items: journal.todos
+      .filter((todo) => todo.memberId === member.id && todo.done && todo.doneDay === day)
+      .sort((a, b) => (a.doneAt ?? "").localeCompare(b.doneAt ?? ""))
+      .map((todo) => todo.text.trim())
+      .filter(Boolean),
+  }));
   const next = journal.members.map((member) => ({ member, open: openTodos(journal, member.id).map((todo) => todo.text) })).filter((entry) => entry.open.length);
   const tr = await translateAll([...done.flatMap((entry) => entry.items.slice(0, MAX_ITEMS)), ...next.flatMap((entry) => entry.open.slice(0, 3))]);
   return twoLanguages((lang) => {
@@ -537,17 +534,14 @@ export async function sendRecap(day: string, now = new Date()) {
 }
 
 /**
- * Le jour dont le bilan est dû : à 23 h 59 (Dubaï) celui du jour ; un serveur
- * redémarré pile à ce moment le rattrape jusqu'à 3 h du matin.
+ * Le jour dont le bilan est dû : à 23 h (Dubaï) celui du jour ; un serveur
+ * redémarré à ce moment le rattrape jusqu'à 3 h du matin.
  */
 function recapDue(now: Date) {
-  const [h, m] = new Intl.DateTimeFormat("en-GB", { timeZone: TEAM_TZ, hour: "2-digit", minute: "2-digit", hour12: false })
-    .format(now)
-    .split(":")
-    .map(Number);
+  const h = hourIn(now, TEAM_TZ);
   const today = dayIn(now);
-  if (h % 24 === 23 && m >= 59) return today;
-  if (h % 24 < 3) return shiftDay(today, -1);
+  if (h === 23) return today;
+  if (h < 3) return shiftDay(today, -1);
   return null;
 }
 
@@ -602,27 +596,15 @@ export async function runTeamReminders(now = new Date()) {
         next.lastError = error instanceof Error ? error.message : String(error);
       });
 
+    // Depuis le 15/12/2026 : la to-do le matin et le bilan des tâches cochées à 23 h, rien d'autre
+    // (plus de point du soir ni de rappel « remplis ton journal » : le journal n'est plus que des to-do).
     const day = dayIn(now);
-    for (const slot of ["morning", "evening"] as Slot[]) {
-      const at = slot === "morning" ? state.morningHour : state.eveningHour;
-      if (due(now, TEAM_TZ, at) && !state.sent[`${day}:${slot}`]) {
-        await sendReminder(slot, now).catch(fail);
-        state = await readTeamTelegram();
-      }
-    }
-    const recapDay = recapDue(now);
-    if (recapDay && !state.sent[`${recapDay}:recap`]) {
-      await sendRecap(recapDay, now).catch(fail);
+    if (due(now, TEAM_TZ, state.morningHour) && !state.sent[`${day}:morning`]) {
+      await sendReminder("morning", now).catch(fail);
       state = await readTeamTelegram();
     }
-    for (const member of journal.members) {
-      const settings = personFor(state, member.id);
-      const own = dayIn(now, settings.tz);
-      if (due(now, settings.tz, settings.finalHour) && !state.sent[`${own}:final:${member.id}`]) {
-        await sendFinal(member.id, now).catch(fail);
-        state = await readTeamTelegram();
-      }
-    }
+    const recapDay = recapDue(now);
+    if (recapDay && !state.sent[`${recapDay}:recap`]) await sendRecap(recapDay, now).catch(fail);
   } finally {
     holder.running = false;
   }
