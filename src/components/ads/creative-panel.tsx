@@ -146,7 +146,7 @@ function Media({ asset, name }: { asset: CreativeAsset; name: string }) {
         playsInline
         poster={asset.thumbnail ? proxyMediaUrl(asset.thumbnail, { name, kind: "image" }) : undefined}
         src={proxyMediaUrl(asset.url, { name, kind: "video" })}
-        className="w-full rounded-xl bg-slate-900"
+        className="max-h-[60vh] w-full rounded-xl bg-slate-900 md:max-h-none"
       />
     );
   }
@@ -159,7 +159,7 @@ function Media({ asset, name }: { asset: CreativeAsset; name: string }) {
           src={proxyMediaUrl(imageSrc, { name, kind: "image" })}
           alt={name}
           decoding="async"
-          className="w-full rounded-xl bg-slate-100 object-contain dark:bg-slate-800"
+          className="max-h-[60vh] w-full rounded-xl bg-slate-100 object-contain md:max-h-none dark:bg-slate-800"
         />
         {asset.kind === "video" ? (
           <span className="absolute left-2 top-2 rounded-lg bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-medium text-white">
@@ -180,6 +180,11 @@ function Media({ asset, name }: { asset: CreativeAsset; name: string }) {
 /* ------------------------------------------------------------------ *
  * Panel
  * ------------------------------------------------------------------ */
+
+/** Le lien sans « https:// » ni « www. », pour l'afficher en entier sur une ligne. */
+function linkLabel(link: string) {
+  return link.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+}
 
 type CopyDraft = { bodies: string[]; titles: string[]; descriptions: string[] };
 
@@ -307,7 +312,11 @@ export function CreativePanel({
 
   return (
     <Dialog open={Boolean(adId)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] w-[calc(100vw-1.5rem)] max-w-4xl overflow-y-auto rounded-2xl border-slate-200 p-0 dark:border-slate-800 dark:bg-slate-900">
+      {/* z-[130] : au-dessus des fenêtres du téléphone (campagne, ad set), sinon la créa s'ouvre derrière. */}
+      <DialogContent
+        overlayClassName="z-[130]"
+        className="z-[130] max-h-[90dvh] w-[calc(100vw-1rem)] max-w-4xl overflow-y-auto rounded-2xl border-slate-200 p-0 dark:border-slate-800 dark:bg-slate-900"
+      >
         {loading ? (
           <div className="flex h-56 items-center justify-center">
             <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
@@ -380,6 +389,52 @@ export function CreativePanel({
                   </a>
                 ) : null}
               </div>
+
+              {/* Les liens en gros : la page où mène la pub, et le post (Facebook, Instagram). */}
+              {creative.link || creative.permalink || creative.instagramPermalink ? (
+                <div className="grid gap-1.5">
+                  {creative.link ? (
+                    <a
+                      href={creative.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-h-10 items-center gap-2 rounded-xl bg-green-600 px-3 py-2 text-white transition-colors hover:bg-green-700"
+                    >
+                      <ExternalLink className="h-4 w-4 shrink-0" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13px] font-semibold">Ouvrir le lien de la pub</span>
+                        <span className="block truncate text-[11px] text-green-50/90">{linkLabel(creative.link)}</span>
+                      </span>
+                    </a>
+                  ) : null}
+                  {creative.permalink || creative.instagramPermalink ? (
+                    <div className="flex gap-1.5">
+                      {creative.permalink ? (
+                        <a
+                          href={creative.permalink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1877F2] px-3 text-[12px] font-semibold text-white"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Post Facebook
+                        </a>
+                      ) : null}
+                      {creative.instagramPermalink ? (
+                        <a
+                          href={creative.instagramPermalink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-orange-500 px-3 text-[12px] font-semibold text-white"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Post Instagram
+                        </a>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
               {asset?.width ? (
                 <p className="text-[10px] text-slate-400">

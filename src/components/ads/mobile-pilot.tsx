@@ -3,9 +3,11 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { useMounted } from "@/lib/use-mounted";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Download, EyeOff, Loader2, Pencil, X } from "lucide-react";
+/* eslint-disable @next/next/no-img-element -- miniatures fbcdn signées, l'optimiseur ne peut pas les garder. */
+import { ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Image as ImageIcon, Loader2, Pencil, Play, X } from "lucide-react";
+import { toast } from "sonner";
 import { useRoasTone } from "@/components/ads/roas-tone";
-import { cn, formatCurrency, formatCreatedFr, formatNumber, shortenCreativeName } from "@/lib/utils";
+import { cn, formatCurrency, formatCreatedFr, formatNumber } from "@/lib/utils";
 import { PHASE_TABS, BUCKET_LABELS, type CampaignBucket, type PhaseTab } from "@/lib/meta/buckets";
 import { isAccountKilled, isCampaignLive } from "@/lib/meta/account-flow";
 import type {
@@ -18,7 +20,9 @@ import type {
   EntityStatus,
   Metrics,
 } from "@/lib/meta/types";
-import { BudgetCell, StatusToggle } from "@/components/ads/bits";
+import { BudgetCell, StatusToggle, loadCreative } from "@/components/ads/bits";
+import { copyText } from "@/components/ads/creative-panel";
+import { adDelivery, deliveryReasons } from "@/lib/meta/delivery";
 import { liveCreatives, missingCreatives, needsRefill } from "@/lib/meta/refill";
 import { askName } from "@/components/ads/rename-dialog";
 
@@ -92,13 +96,13 @@ function StatRow({
           },
         ];
   return (
-    <div className="grid grid-cols-6 gap-0.5 text-center tabular-nums">
+    <div className="grid grid-cols-6 gap-1 text-center tabular-nums">
       {cells.map((cell) => (
         <div key={cell.label}>
           <p
             className={cn(
               "font-medium uppercase leading-none text-slate-400",
-              compact ? "text-[7px]" : "text-[8px]"
+              compact ? "text-[8px]" : "text-[9.5px]"
             )}
           >
             {cell.label}
@@ -106,7 +110,7 @@ function StatRow({
           <p
             className={cn(
               "mt-0.5 font-semibold leading-none",
-              compact ? "text-[10px]" : large ? "text-[13px]" : "text-[12px]",
+              compact ? "text-[11px]" : large ? "text-[15px]" : "text-[13px]",
               cell.className
             )}
           >
@@ -282,209 +286,223 @@ function Sheet({
 }
 
 /* ------------------------------------------------------------------ *
- * Centered popup (mobile ad set)
+ * Une créa : miniature, état Meta, stats lisibles, actions (comme sur ordinateur)
  * ------------------------------------------------------------------ */
 
-function CenterPop({
-  title,
-  meta,
-  roas,
-  spend,
-  onClose,
-  children,
-  layer = 90,
-}: {
-  title: string;
-  meta?: string;
-  roas?: number;
-  spend?: string;
-  onClose: () => void;
-  children: React.ReactNode;
-  layer?: number;
-}) {
+/** Les 6 chiffres d'une créa, en 3 colonnes, avec leur nom au-dessus. */
+function AdStats({ metrics }: { metrics: Metrics }) {
   const roasTone = useRoasTone();
-  const mounted = useMounted();
-
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, []);
-
-  if (!mounted) return null;
-
-  return createPortal(
-    <div
-      className="fixed inset-0 flex items-center justify-center bg-slate-950/45 p-3 lg:hidden"
-      style={{ zIndex: layer }}
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="flex max-h-[min(82vh,560px)] w-full max-w-[340px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10 dark:bg-slate-950 dark:ring-white/10"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex shrink-0 items-start gap-2 border-b border-slate-900/[0.06] px-3 py-2.5 dark:border-white/[0.08]">
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <p className="min-w-0 truncate text-[12px] font-semibold leading-snug text-slate-900 dark:text-slate-50">
-                {title}
-              </p>
-              {roas != null ? (
-                <span className={cn("shrink-0 text-[10px] font-semibold tabular-nums", roasTone(roas))}>
-                  {roas ? `${roas.toFixed(2)}x` : "—"}
-                </span>
-              ) : null}
-            </div>
-            {meta ? <p className="mt-0.5 truncate text-[9px] text-slate-400">{meta}</p> : null}
-          </div>
-          {spend ? (
-            <span className="shrink-0 pt-0.5 text-right text-[13px] font-semibold tabular-nums text-slate-900 dark:text-slate-50">
-              {spend}
-            </span>
-          ) : null}
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300"
-            aria-label="Fermer"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+  const lead = useContext(LeadViewContext);
+  const dark = "text-slate-900 dark:text-slate-50";
+  const cells: Array<{ label: string; value: string; className: string }> = lead
+    ? [
+        { label: "Dépensé", value: money(metrics.spend), className: dark },
+        { label: "Leads", value: metrics.leads ? formatNumber(metrics.leads) : "0", className: dark },
+        { label: "Coût / lead", value: cplOf(metrics) ? `${cplOf(metrics).toFixed(2)}$` : "—", className: dark },
+        { label: "CTR", value: metrics.ctr ? `${metrics.ctr.toFixed(2)}%` : "—", className: dark },
+        { label: "CPC", value: metrics.cpc ? `${metrics.cpc.toFixed(2)}$` : "—", className: dark },
+        { label: "CPM", value: cpmOf(metrics) ? `${cpmOf(metrics).toFixed(2)}$` : "—", className: dark },
+      ]
+    : [
+        { label: "Dépensé", value: money(metrics.spend), className: dark },
+        { label: "Achats", value: metrics.purchases ? formatNumber(metrics.purchases) : "0", className: dark },
+        { label: "ROAS", value: metrics.roas ? metrics.roas.toFixed(2) : "—", className: roasTone(metrics.roas) },
+        { label: "CPA", value: metrics.purchases > 0 ? `${(metrics.spend / metrics.purchases).toFixed(2)}$` : "—", className: dark },
+        { label: "CTR", value: metrics.ctr ? `${metrics.ctr.toFixed(2)}%` : "—", className: dark },
+        { label: "CPC", value: metrics.cpc ? `${metrics.cpc.toFixed(2)}$` : "—", className: dark },
+      ];
+  return (
+    <div className="grid grid-cols-3 gap-px overflow-hidden rounded-lg bg-slate-900/[0.06] tabular-nums dark:bg-white/[0.08]">
+      {cells.map((cell) => (
+        <div key={cell.label} className="bg-slate-50 px-2 py-1.5 dark:bg-slate-900">
+          <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">{cell.label}</p>
+          <p className={cn("text-[15px] font-semibold leading-tight", cell.className)}>{cell.value}</p>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-2">{children}</div>
-      </div>
-    </div>,
-    document.body
+      ))}
+    </div>
   );
 }
 
-/* ------------------------------------------------------------------ *
- * Creative row
- * ------------------------------------------------------------------ */
+function ActionButton({
+  label,
+  tone = "slate",
+  busy,
+  onClick,
+  children,
+}: {
+  label: string;
+  tone?: "slate" | "green" | "violet";
+  busy?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={onClick}
+      className={cn(
+        "flex h-11 min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-[10.5px] font-semibold transition-colors disabled:opacity-50",
+        tone === "violet" && "bg-violet-50 text-violet-700 active:bg-violet-100 dark:bg-violet-500/15 dark:text-violet-300",
+        tone === "green" && "bg-green-50 text-green-700 active:bg-green-100 dark:bg-green-500/15 dark:text-green-300",
+        tone === "slate" && "bg-slate-100 text-slate-600 active:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+      )}
+    >
+      {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : children}
+      <span className="max-w-full truncate px-0.5">{label}</span>
+    </button>
+  );
+}
 
-function AdPilot({
+function AdCard({
   ad,
   busy,
   onWrite,
   onOpen,
   onZip,
-  onHide,
 }: {
   ad: AdNode;
   busy: Record<string, boolean>;
   onWrite: WriteFn;
   onOpen: (adId: string) => void;
   onZip: ZipFn;
-  onHide?: (adId: string) => void;
 }) {
-  const roasTone = useRoasTone();
-  const lead = useContext(LeadViewContext);
   const zipKey = `dl-${ad.id}`;
-  const m = ad.metrics;
   const paused = ad.status !== "ACTIVE";
+  const delivery = adDelivery(ad);
+  const reasons = deliveryReasons(ad);
+  const blocked = delivery.kind === "rejected" || delivery.kind === "error" || delivery.kind === "billing";
+  const created = formatCreatedFr(ad.createdTime);
+
+  /** Ouvre le lien de la pub. L'onglet s'ouvre tout de suite (sinon Safari le bloque après l'attente). */
+  const openLink = async () => {
+    const tab = window.open("", "_blank");
+    const creative = await loadCreative(ad.id);
+    if (!creative?.link) {
+      tab?.close();
+      toast.error(creative ? "Pas de lien sur cette pub" : "Créa indisponible");
+      return;
+    }
+    if (tab) tab.location.href = creative.link;
+    else window.location.href = creative.link;
+  };
+  const copyPostId = async () => {
+    const creative = await loadCreative(ad.id);
+    if (!creative?.postId) {
+      toast.error(creative ? "Pas de post ID" : "Créa indisponible");
+      return;
+    }
+    void copyText(creative.postId, "Post ID copié");
+  };
+
   return (
     <div
       className={cn(
-        "flex items-center gap-1.5 border-b border-slate-900/[0.04] py-1.5 last:border-0 dark:border-white/[0.04]",
-        paused && "opacity-55 grayscale-[0.4]"
+        "rounded-xl bg-white p-2.5 ring-1 ring-slate-900/[0.07] dark:bg-slate-900 dark:ring-white/[0.08]",
+        blocked && "bg-rose-50/80 ring-rose-500/30 dark:bg-rose-500/10 dark:ring-rose-400/30",
+        paused && !blocked && "opacity-60"
       )}
     >
-      <StatusToggle
-        status={ad.status}
-        disabled={busy[ad.id]}
-        onToggle={(next) =>
-          void onWrite(
-            "ad",
-            ad.id,
-            { status: next },
-            next === "ACTIVE" ? "Pub activée" : "Pub en pause"
-          )
-        }
-      />
-      <button
-        type="button"
-        onClick={() => onOpen(ad.id)}
-        className={cn(
-          "min-w-0 flex-1 truncate text-left text-[10px] font-medium",
-          paused ? "text-slate-500 dark:text-slate-400" : "text-slate-800 dark:text-slate-100"
-        )}
-        title={ad.name}
-      >
-        {shortenCreativeName(ad.name?.trim() || ad.id, 14)}
-        {paused ? " · off" : ""}
-      </button>
-      <div className="flex shrink-0 items-baseline gap-2 tabular-nums">
-        <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100">
-          {money(m.spend)}
-        </span>
-        {lead ? (
-          <>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400" title="Leads">
-              {m.leads ? `${formatNumber(m.leads)} L` : "—"}
-            </span>
-            <span className="text-[10px] font-semibold text-slate-800 dark:text-slate-100" title="CPL">
-              {cplOf(m) ? cplOf(m).toFixed(2) : "—"}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="text-[10px] text-slate-500 dark:text-slate-400">
-              {m.purchases ? formatNumber(m.purchases) : "—"}
-            </span>
-            <span className={cn("text-[10px] font-semibold", roasTone(m.roas))}>
-              {m.roas ? m.roas.toFixed(2) : "—"}
-            </span>
-          </>
-        )}
-      </div>
-      {onHide ? (
+      <div className="flex gap-2.5">
         <button
           type="button"
-          title="Cacher ici (pas Meta)"
-          onClick={() => onHide(ad.id)}
-          className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+          onClick={() => onOpen(ad.id)}
+          aria-label="Voir la créa"
+          className="relative h-[72px] w-[72px] shrink-0 overflow-hidden rounded-lg bg-slate-100 ring-1 ring-slate-900/[0.06] dark:bg-slate-800"
         >
-          <EyeOff className="h-3 w-3" />
+          {ad.thumbnailUrl ? (
+            <img src={ad.thumbnailUrl} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <ImageIcon className="m-auto h-5 w-5 text-slate-300" />
+          )}
+          <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-0.5 bg-slate-950/60 py-0.5 text-[9.5px] font-semibold text-white">
+            <Play className="h-2.5 w-2.5" /> Voir
+          </span>
         </button>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-start gap-2">
+            <button type="button" onClick={() => onOpen(ad.id)} className="min-w-0 flex-1 text-left">
+              <p className="break-words text-[14px] font-semibold leading-snug text-slate-900 dark:text-slate-50">
+                {ad.name?.trim() || ad.id}
+              </p>
+            </button>
+            <StatusToggle
+              status={ad.status}
+              disabled={busy[ad.id]}
+              onToggle={(next) => void onWrite("ad", ad.id, { status: next }, next === "ACTIVE" ? "Pub activée" : "Pub en pause")}
+            />
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide", delivery.className)}>
+              {delivery.label}
+            </span>
+            {created ? <span className="text-[11px] tabular-nums text-slate-400">créée {created}</span> : null}
+          </div>
+        </div>
+      </div>
+
+      {blocked || (reasons.length && delivery.kind !== "parent-off" && delivery.kind !== "off") ? (
+        <div className="mt-2 space-y-0.5 rounded-lg bg-rose-100/70 px-2 py-1.5 text-[11.5px] leading-snug text-rose-800 dark:bg-rose-500/15 dark:text-rose-200">
+          {reasons.length ? (
+            reasons.slice(0, 3).map((reason) => <p key={reason}>{reason}</p>)
+          ) : (
+            <p>{delivery.kind === "rejected" ? "Rejetée par Meta (motif non donné) : ouvre la pub dans Meta pour faire appel." : "Ne tourne pas : vois le détail dans Meta."}</p>
+          )}
+        </div>
       ) : null}
-      <DownloadBtn
-        busy={busy[zipKey]}
-        onClick={() => void onZip([ad.id], ad.name || ad.id, zipKey)}
-      />
+
+      <div className="mt-2">
+        <AdStats metrics={ad.metrics} />
+      </div>
+
+      <div className="mt-2 grid grid-cols-5 gap-1.5">
+        <ActionButton label="Créa" tone="violet" onClick={() => onOpen(ad.id)}>
+          <ImageIcon className="h-4 w-4" />
+        </ActionButton>
+        <ActionButton label="Lien" tone="green" onClick={() => void openLink()}>
+          <ExternalLink className="h-4 w-4" />
+        </ActionButton>
+        <ActionButton label="Post ID" onClick={() => void copyPostId()}>
+          <Copy className="h-4 w-4" />
+        </ActionButton>
+        <ActionButton label="Télécharger" busy={busy[zipKey]} onClick={() => void onZip([ad.id], ad.name || ad.id, zipKey)}>
+          <Download className="h-4 w-4" />
+        </ActionButton>
+        <ActionButton
+          label="Renommer"
+          onClick={() =>
+            void askName("Renommer la pub", ad.name).then((next) => {
+              if (next) void onWrite("ad", ad.id, { name: next }, "Renommé sur Meta");
+            })
+          }
+        >
+          <Pencil className="h-4 w-4" />
+        </ActionButton>
+      </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ *
- * Ad set popup → créas
+ * Ad set → ses créas (une fenêtre par-dessus la campagne)
  * ------------------------------------------------------------------ */
 
 function AdsetSheet({
   adset,
   accountName,
-  currency,
-  cbo,
   busy,
   onClose,
   onWrite,
   onOpenAd,
   onZip,
-  onHideAd,
 }: {
   adset: AdsetNode;
   accountName: string;
-  currency: string;
-  cbo: boolean;
   busy: Record<string, boolean>;
   onClose: () => void;
   onWrite: WriteFn;
   onOpenAd: (adId: string) => void;
   onZip: ZipFn;
-  onHideAd?: (adId: string) => void;
 }) {
   const ads = useMemo(
     () =>
@@ -495,30 +513,38 @@ function AdsetSheet({
     [adset.ads]
   );
   const created = formatCreatedFr(adset.createdTime);
+  const zipKey = `zip-a:${adset.id}`;
 
   return (
-    <CenterPop
+    <Sheet
+      open
+      layer={90}
       title={adset.name}
-      meta={`${accountName} · ${ads.length} créa${created ? ` · ${created}` : ""}`}
-      roas={useContext(LeadViewContext) ? undefined : adset.metrics.roas}
-      spend={money(adset.metrics.spend)}
+      subtitle={`${accountName} · ${ads.length} créa${ads.length > 1 ? "s" : ""}${created ? ` · créé ${created}` : ""}`}
       onClose={onClose}
     >
-      {ads.length ? (
-        ads.map((ad) => (
-          <AdPilot
-            key={ad.id}
-            ad={ad}
-            busy={busy}
-            onWrite={onWrite}
-            onOpen={onOpenAd}
-            onZip={onZip}
-          />
-        ))
-      ) : (
-        <p className="py-6 text-center text-[10px] text-slate-400">Aucune créa</p>
-      )}
-    </CenterPop>
+      <div className="space-y-2">
+        <div className="rounded-lg bg-slate-50 px-2 py-2 dark:bg-slate-900">
+          <div className="mb-1.5 flex items-center gap-1.5">
+            <StatusToggle
+              status={adset.status}
+              disabled={busy[adset.id]}
+              onToggle={(next) => void onWrite("adset", adset.id, { status: next }, next === "ACTIVE" ? "Ad set activé" : "Ad set en pause")}
+            />
+            <span className="text-[11px] font-semibold text-slate-500">Ad set</span>
+            <span className="ml-auto">
+              <DownloadBtn label="Toutes les créas" busy={busy[zipKey]} onClick={() => void onZip(adIdsOfAdset(adset), adset.name, zipKey)} />
+            </span>
+          </div>
+          <StatRow metrics={adset.metrics} large />
+        </div>
+        {ads.length ? (
+          ads.map((ad) => <AdCard key={ad.id} ad={ad} busy={busy} onWrite={onWrite} onOpen={onOpenAd} onZip={onZip} />)
+        ) : (
+          <p className="py-6 text-center text-[12px] text-slate-400">Aucune créa</p>
+        )}
+      </div>
+    </Sheet>
   );
 }
 
@@ -551,7 +577,7 @@ function AdsetPilotRow({
     <button
       type="button"
       onClick={onOpen}
-      className="flex w-full items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-1.5 text-left transition-colors active:bg-emerald-50 dark:bg-slate-900/80 dark:active:bg-emerald-500/10"
+      className="flex w-full items-center gap-1.5 rounded-lg bg-slate-50 px-2 py-2.5 text-left transition-colors active:bg-emerald-50 dark:bg-slate-900/80 dark:active:bg-emerald-500/10"
     >
       <div
         onClick={(event) => event.stopPropagation()}
@@ -572,11 +598,11 @@ function AdsetPilotRow({
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-1.5">
-          <p className="min-w-0 truncate text-[10px] font-medium text-slate-800 dark:text-slate-100">
+          <p className="min-w-0 truncate text-[12.5px] font-semibold text-slate-800 dark:text-slate-100">
             {adset.name}
           </p>
           {lead ? (
-            <span className="shrink-0 text-[10px] font-semibold tabular-nums text-slate-700 dark:text-slate-200" title="Coût par lead">
+            <span className="shrink-0 text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-200" title="Coût par lead">
               {cplOf(adset.metrics) ? `CPL ${cplOf(adset.metrics).toFixed(2)}` : "—"}
             </span>
           ) : (
@@ -585,7 +611,7 @@ function AdsetPilotRow({
             </span>
           )}
         </div>
-        <p className="mt-0.5 flex items-center gap-1 text-[8px] tabular-nums text-slate-400">
+        <p className="mt-0.5 flex items-center gap-1 text-[10px] tabular-nums text-slate-400">
           {refill ? (
             <span className="rounded bg-amber-500 px-1 py-px font-bold uppercase tracking-wide text-white">
               Refill +{missingCreatives(adset)} créa{missingCreatives(adset) > 1 ? "s" : ""}
@@ -634,7 +660,6 @@ function CampaignSheet({
   onWrite,
   onOpenAd,
   onZip,
-  onHideAd,
 }: {
   row: FlatCampaign;
   busy: Record<string, boolean>;
@@ -642,7 +667,6 @@ function CampaignSheet({
   onWrite: WriteFn;
   onOpenAd: (adId: string) => void;
   onZip: ZipFn;
-  onHideAd?: (adId: string) => void;
 }) {
   const { campaign, account, bucket } = row;
   const lead = useContext(LeadViewContext);
@@ -740,14 +764,11 @@ function CampaignSheet({
         <AdsetSheet
           adset={selectedAdset}
           accountName={account.name}
-          currency={account.currency}
-          cbo={campaign.budgetLevel === "campaign"}
           busy={busy}
           onClose={() => setAdsetId(null)}
           onWrite={onWrite}
           onOpenAd={onOpenAd}
           onZip={onZip}
-          onHideAd={onHideAd}
         />
       ) : null}
     </>
@@ -802,7 +823,6 @@ function MobilePilotInner({
   onWrite,
   onOpenAd,
   onZip,
-  onHideAd,
 }: {
   groups: BucketGroup[];
   busy: Record<string, boolean>;
@@ -993,7 +1013,6 @@ function MobilePilotInner({
           onWrite={onWrite}
           onOpenAd={onOpenAd}
           onZip={onZip}
-          onHideAd={onHideAd}
         />
       ) : null}
     </div>
