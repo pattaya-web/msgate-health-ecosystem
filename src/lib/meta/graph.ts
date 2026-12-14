@@ -2,7 +2,7 @@ import { getMetaConfig, type MetaConfig } from "@/lib/meta/client";
 
 export const GRAPH = "https://graph.facebook.com";
 
-export type GraphError = { error?: { message: string; code?: number; type?: string } };
+export type GraphError = { error?: { message: string; code?: number; type?: string; error_user_msg?: string } };
 
 export function requireMetaConfig(): MetaConfig {
   const config = getMetaConfig();
