@@ -201,10 +201,9 @@ export function ImagesPanel({ page: initial, onChange, onClose }: { page: BankPa
         <div className="flex items-center gap-2 border-b border-slate-900/[0.06] px-4 py-3 dark:border-white/10">
           <Sparkles className="h-4 w-4 text-violet-500" />
           <div className="min-w-0">
-            <p className="truncate text-[13px] font-semibold">Photos IA · {page.brandName}</p>
+            <p className="truncate text-[13px] font-semibold">Photos IA · <span translate="no">{page.brandName}</span></p>
             <p className="text-[11px] text-slate-500">
-              Studio IA (Kie) · Nano Banana Pro 2K · photos candid façon iPhone 15 · {filled}/{BANK_IMAGE_SLOTS.length} posées
-              {pending ? ` · ${pending} en cours` : ""}
+              {`Studio IA (Kie) · Nano Banana Pro 2K · photos candid façon iPhone 15 · ${filled}/${BANK_IMAGE_SLOTS.length} posées${pending ? ` · ${pending} en cours` : ""}`}
             </p>
           </div>
           <a href={`/p/${page.slug}`} target="_blank" rel="noreferrer" className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-100 px-3 text-[12px] font-semibold hover:bg-slate-200 dark:bg-slate-800">
@@ -246,7 +245,7 @@ export function ImagesPanel({ page: initial, onChange, onClose }: { page: BankPa
               {starting && starting.length > 1 ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               {filled ? "Régénérer les 6 photos" : "Générer les 6 photos"}
             </button>
-            <p className="text-center text-[10.5px] text-slate-400">≈ {CREDITS_PER_IMAGE * BANK_IMAGE_SLOTS.length} crédits Kie les 6 · {CREDITS_PER_IMAGE} par photo</p>
+            <p className="text-center text-[10.5px] text-slate-400">{`≈ ${CREDITS_PER_IMAGE * BANK_IMAGE_SLOTS.length} crédits Kie les 6 · ${CREDITS_PER_IMAGE} par photo`}</p>
           </div>
 
           <div className="grid content-start items-start gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">

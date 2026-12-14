@@ -1745,7 +1745,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
         {preview ? (
           <div className="mt-3 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
             <p className="mb-1.5 text-[11px] font-semibold">
-              Catalogue source · {preview.domain} · {preview.products.length} produits
+              {`Catalogue source · ${preview.domain} · ${preview.products.length} produits`}
             </p>
             {/* Choisir avant de copier, plutôt que d'importer vingt références
                 pour en supprimer quinze ensuite. Rien de coché = tout. */}
@@ -1945,7 +1945,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
             right={
               score ? (
                 <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-bold", score.ready ? "bg-emerald-100 text-emerald-700" : "bg-rose-100 text-rose-700")}>
-                  {score.ok}/{score.total} · {score.fails} bloquant(s) · {score.warns} avertissement(s)
+                  {`${score.ok}/${score.total} · ${score.fails} bloquant(s) · ${score.warns} avertissement(s)`}
                 </span>
               ) : null
             }
@@ -1955,8 +1955,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
             {checklist.some((item) => item.status !== "ok") ? (
               <div className="mb-2 rounded-xl bg-amber-50 p-2.5 dark:bg-amber-500/10">
                 <p className="mb-1.5 text-[12px] font-semibold text-amber-800 dark:text-amber-300">
-                  {checklist.filter((item) => item.status === "fail").length} bloquant(s) ·{" "}
-                  {checklist.filter((item) => item.status === "warn").length} à vérifier
+                  {`${checklist.filter((item) => item.status === "fail").length} bloquant(s) · ${checklist.filter((item) => item.status === "warn").length} à vérifier`}
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {checklist

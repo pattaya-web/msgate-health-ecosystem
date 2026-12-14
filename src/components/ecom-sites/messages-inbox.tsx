@@ -42,7 +42,7 @@ export function MessagesInbox({ slug }: { slug: string }) {
     <div className="mt-3 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
       <div className="flex items-center justify-between">
         <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-          Messages reçus{messages ? ` · ${messages.length}` : ""}
+          {`Messages reçus${messages ? ` · ${messages.length}` : ""}`}
         </span>
         <button type="button" onClick={() => void load()} title="Rafraîchir" className="rounded-md p-1 text-slate-400 hover:bg-white hover:text-slate-700 dark:hover:bg-slate-900">
           {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}

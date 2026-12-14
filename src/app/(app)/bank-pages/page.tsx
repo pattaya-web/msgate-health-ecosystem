@@ -421,8 +421,7 @@ function BankPagesTab() {
             <div key={page.id} className="rounded-xl bg-white p-2.5 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
               <p className="truncate text-[13px] font-semibold">{page.brandName}</p>
               <p className="text-[11px] text-slate-400">
-                /p/{page.slug} · {BANK_TEMPLATES.find((t) => t.id === templateOf(page))?.label} · {BANK_IMAGE_SLOTS.filter((slot) => page.images?.[slot.id]).length}/{BANK_IMAGE_SLOTS.length} photos
-                {Object.keys(page.imageTasks ?? {}).length ? " · génération en cours" : ""}
+                {`/p/${page.slug} · ${BANK_TEMPLATES.find((t) => t.id === templateOf(page))?.label ?? ""} · ${BANK_IMAGE_SLOTS.filter((slot) => page.images?.[slot.id]).length}/${BANK_IMAGE_SLOTS.length} photos${Object.keys(page.imageTasks ?? {}).length ? " · génération en cours" : ""}`}
               </p>
               <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                 <select

@@ -123,9 +123,9 @@ export function ProductFactsPanel({
           {missing.map((item) => (
             <li key={item.field}>• Manque : {item.label}</li>
           ))}
-          {issue ? <li className={issue.level === "fail" ? "font-semibold text-rose-700 dark:text-rose-300" : ""}>• Photo : {issue.text}</li> : null}
+          {issue ? <li className={issue.level === "fail" ? "font-semibold text-rose-700 dark:text-rose-300" : ""}>{`• Photo : ${issue.text}`}</li> : null}
           {product.aiFields?.length && state !== "validated" ? (
-            <li>• Rédigé par l&apos;IA, pas repris de la source : {product.aiFields.map((key) => AI_FIELD_LABELS[key] ?? key).join(", ")} — à vérifier avant de valider.</li>
+            <li>{`• Rédigé par l'IA, pas repris de la source : ${product.aiFields.map((key) => AI_FIELD_LABELS[key] ?? key).join(", ")} — à vérifier avant de valider.`}</li>
           ) : null}
         </ul>
       ) : null}
@@ -299,9 +299,7 @@ export function OperationsPanel({ site, onPatch }: { site: EcomSite; onPatch: (p
           className="mt-0.5"
         />
         <span>
-          Je confirme que les délais ({site.handlingTimeDays} j de préparation, {site.deliveryMinDays}–{site.deliveryMaxDays} j de livraison), les retours (
-          {site.returnWindowDays} jours), le lieu d&apos;expédition ({site.shipsFrom}) et le descripteur de facturation (« {site.billingDescriptor || "—"} »)
-          correspondent au fonctionnement réel.
+          {`Je confirme que les délais (${site.handlingTimeDays} j de préparation, ${site.deliveryMinDays}–${site.deliveryMaxDays} j de livraison), les retours (${site.returnWindowDays} jours), le lieu d'expédition (${site.shipsFrom}) et le descripteur de facturation (« ${site.billingDescriptor || "—"} ») correspondent au fonctionnement réel.`}
         </span>
       </label>
     </div>
@@ -344,7 +342,7 @@ export function ClaimsPanel({ site, onPatch }: { site: EcomSite; onPatch: (patch
         </div>
       ))}
       {proven.length ? (
-        <p className="text-[11px] text-slate-400">Justifiées : {proven.map(([key, value]) => `${key} (${value})`).join(" · ")}</p>
+        <p className="text-[11px] text-slate-400">{`Justifiées : ${proven.map(([key, value]) => `${key} (${value})`).join(" · ")}`}</p>
       ) : null}
     </div>
   );
@@ -449,8 +447,7 @@ export function PublishPanel({
       </div>
       {site.publishApproval?.overrides.length ? (
         <p className="text-[11px] text-amber-700">
-          Publiée avec {site.publishApproval.overrides.length} point(s) bloquant(s) accepté(s)
-          {site.publishApproval.by ? ` par ${site.publishApproval.by}` : ""} : {site.publishApproval.overrides.join(", ")}.
+          {`Publiée avec ${site.publishApproval.overrides.length} point(s) bloquant(s) accepté(s)${site.publishApproval.by ? ` par ${site.publishApproval.by}` : ""} : ${site.publishApproval.overrides.join(", ")}.`}
         </p>
       ) : null}
 
@@ -481,7 +478,7 @@ export function PublishPanel({
             onClick={() => void send("publish", accepted)}
             className="rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40"
           >
-            Publier malgré ces {blocking.length} point(s)
+            {`Publier malgré ces ${blocking.length} point(s)`}
           </button>
         </div>
       ) : null}
