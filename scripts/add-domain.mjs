@@ -16,7 +16,8 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
-const COOLIFY = "http://srv1998631.hstgr.cloud:8000/api/v1";
+// COOLIFY_URL=http://185.97.146.171:8000/api/v1 quand le nom d hôte ne se résout plus depuis le PC.
+const COOLIFY = process.env.COOLIFY_URL || "http://srv1998631.hstgr.cloud:8000/api/v1";
 const APP_UUID = "mruzxrpvi1pzpeucwalktgsr";
 const TOKEN_FILE = path.join(os.homedir(), ".msgate-coolify-token");
 
