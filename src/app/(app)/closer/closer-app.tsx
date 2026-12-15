@@ -447,7 +447,7 @@ export default function CloserApp({ tab }: { tab: CloserTab }) {
 
       {tab === "leads" && (
         <>
-          <LeadsCard leads={leads} now={now} tz={tz} onOpen={setLeadId} onAct={act} showOwner={isAdmin ? (lead) => (lead.ownerId && closerNames.get(lead.ownerId)) || "sans closer" : undefined} showKinds={isAdmin} />
+          <LeadsCard leads={leads} now={now} tz={tz} onOpen={setLeadId} onAct={act} showOwner={isAdmin ? (lead) => (lead.ownerId && closerNames.get(lead.ownerId)) || "sans closer" : undefined} showKinds canSendReport={isAdmin} />
         </>
       )}
 

@@ -180,6 +180,7 @@ export function LeadsCard({
   onAct,
   showOwner,
   showKinds,
+  canSendReport,
 }: {
   leads: LeadView[];
   now: number;
@@ -188,8 +189,10 @@ export function LeadsCard({
   onOpen: (id: string) => void;
   onAct: Act;
   showOwner?: (lead: LeadView) => string;
-  /** Admin : onglets Qualifiés / Tous / Disqualifiés et rapport du jour (tous les leads du formulaire). */
+  /** Onglets Qualifiés / Tous / Disqualifiés et rapport du jour (tous les leads du formulaire), pour l'admin et les closers. */
   showKinds?: boolean;
+  /** Bouton « Envoyer sur Telegram » du rapport : admin seulement (le bilan part tout seul à 23 h). */
+  canSendReport?: boolean;
 }) {
   const [filter, setFilter] = useState<Filter | null>(null);
   const [kind, setKind] = useState<Kind>("qualified");
@@ -211,7 +214,7 @@ export function LeadsCard({
 
   return (
     <div className="space-y-4">
-    {showKinds && <LeadsReport leads={sorted} now={now} tz={tz} onAct={onAct} />}
+    {showKinds && <LeadsReport leads={sorted} now={now} tz={tz} onAct={onAct} canSend={canSendReport} />}
     <div className={card}>
       {showKinds && (
         <div className="mb-3 flex flex-wrap gap-1.5">
@@ -333,8 +336,8 @@ function PlainLeadRow({ lead, tz, onOpen }: { lead: LeadView; tz: string; onOpen
   );
 }
 
-/** Le rapport du jour, en haut des leads de l'admin : combien de leads, combien de qualifiés, et les 7 derniers jours. */
-function LeadsReport({ leads, now, tz, onAct }: { leads: LeadView[]; now: number; tz: string; onAct: Act }) {
+/** Le rapport du jour, en haut des leads (admin et closers) : combien de leads, combien de qualifiés, et les 7 derniers jours. */
+function LeadsReport({ leads, now, tz, onAct, canSend }: { leads: LeadView[]; now: number; tz: string; onAct: Act; canSend?: boolean }) {
   const [sending, setSending] = useState(false);
   const byDay = new Map<string, { total: number; qualified: number; disqualified: number }>();
   for (const lead of leads) {
@@ -359,6 +362,7 @@ function LeadsReport({ leads, now, tz, onAct }: { leads: LeadView[]; now: number
     <div className={card}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[13px] font-semibold text-slate-500">Rapport du jour · {dayHeading(dayOf(now, tz), now, tz)}</p>
+        {canSend && (
         <button
           type="button"
           disabled={sending}
@@ -372,6 +376,7 @@ function LeadsReport({ leads, now, tz, onAct }: { leads: LeadView[]; now: number
         >
           {sending ? "Envoi…" : "Envoyer sur Telegram"}
         </button>
+        )}
       </div>
       <p className="mt-1 text-[22px] font-bold leading-snug">
         {today.total === 0 ? (

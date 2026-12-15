@@ -119,8 +119,9 @@ function payloadFor(request: Request, store: CloserStore, role: "admin" | "close
       mail: me ? (store.mail ?? null) : null,
       closers: [],
       calls: me ? viewOf(store, store.calls.filter((call) => call.closerId === me.id)) : [],
-      // Ses leads à appeler : qualifiés, à vérifier, et non qualifiés à 550–599 seulement.
-      leads: me ? leadViews(store, store.leads.filter((lead) => leadReason(lead) && leadOwner(store, lead) === me.id)) : [],
+      // Tous ses leads, qualifiés ou non, comme l'admin (rapport du jour, onglets Tous / Disqualifiés).
+      // Sa liste de travail reste filtrée à l'écran : qualifiés, à vérifier, et non qualifiés à 550–599.
+      leads: me ? leadViews(store, store.leads.filter((lead) => leadOwner(store, lead) === me.id)) : [],
       ingestReady: true,
     };
   }
