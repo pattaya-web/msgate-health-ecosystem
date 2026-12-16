@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cachedMessage, dropCached, patchCached, readFolder, unreadOf } from "@/lib/relais/inbox";
+import { cachedMessage, dropCached, isRefreshing, openMessage, patchCached, readFolder, unreadOf } from "@/lib/relais/inbox";
 import { deleteMessage, sendMail, setFlag, humanError } from "@/lib/relais/mail";
 import { contactStats, getAccount, listAccounts, logSent } from "@/lib/relais/store";
 import type { RelaisAttachment } from "@/lib/relais/types";
@@ -18,7 +18,7 @@ export async function GET(request: Request) {
   const account = accounts.find((item) => item.id === accountId) ?? accounts[0];
 
   if (messageId) {
-    const message = cachedMessage(account.id, messageId);
+    const message = await openMessage(account.id, messageId);
     if (!message) return NextResponse.json({ error: "Message introuvable — relève la boîte." }, { status: 404 });
     return NextResponse.json({ message });
   }
@@ -44,6 +44,7 @@ export async function GET(request: Request) {
     folder: result.folder,
     folders: result.folders,
     error: result.error ?? null,
+    refreshing: isRefreshing(account.id, result.folder ?? ""),
     // Les compteurs au-dessus de la boîte : non lus, envoyés, en attente de réponse, ont répondu.
     counts: { unread: unreadOf(account.id), sent: stats.sent, awaiting: stats.awaiting, replied: stats.replied },
     // La liste n'a pas besoin du corps des mails : on l'allège.
@@ -108,7 +109,7 @@ export async function POST(request: Request) {
     const to = String(body.to ?? "").trim();
     if (!to) return NextResponse.json({ error: "Destinataire manquant." }, { status: 400 });
 
-    const source = body.replyToId ? cachedMessage(account.id, body.replyToId) : null;
+    const source = body.replyToId ? await openMessage(account.id, body.replyToId) : null;
     await sendMail(account, {
       to,
       subject: String(body.subject ?? "").trim() || "(sans objet)",

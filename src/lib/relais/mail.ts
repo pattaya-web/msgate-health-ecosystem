@@ -104,18 +104,58 @@ export async function testAccount(account: RelaisAccount): Promise<{ ok: boolean
   return { ok: true };
 }
 
-export type SyncResult = { folders: RelaisFolder[]; messages: RelaisMessage[]; error?: string };
+export type SyncResult = { folders: RelaisFolder[]; messages: RelaisMessage[]; uidValidity?: string; error?: string };
+
+/** Le petit bout de texte montré sous l'objet, tiré du début du message. */
+async function snippetOf(source?: Buffer) {
+  if (!source?.length) return "";
+  try {
+    const parsed = await simpleParser(source);
+    return (parsed.text || htmlToText(String(parsed.html || "")) || "").replace(/\s+/g, " ").trim().slice(0, 200);
+  } catch {
+    return "";
+  }
+}
+
+type Structure = {
+  type?: string;
+  size?: number;
+  disposition?: string;
+  dispositionParameters?: Record<string, string>;
+  parameters?: Record<string, string>;
+  childNodes?: Structure[];
+};
+
+/** Les pièces jointes d'après la structure du message, sans le télécharger. */
+function attachmentsOf(node?: Structure, found: { filename: string; size: number }[] = []) {
+  if (!node) return found;
+  if (node.childNodes?.length) {
+    for (const child of node.childNodes) attachmentsOf(child, found);
+    return found;
+  }
+  const filename = node.dispositionParameters?.filename || node.parameters?.name;
+  const isText = /^text\//i.test(node.type ?? "");
+  if (node.disposition === "attachment" || (filename && !isText && node.disposition !== "inline")) {
+    found.push({ filename: filename || "pièce jointe", size: node.size ?? 0 });
+  }
+  return found;
+}
 
 /**
  * Relève une boîte : les dossiers, puis les derniers messages de celui qu'on
- * regarde. On ne descend que `limit` messages — l'écran n'en montre pas plus,
- * et le courrier des clients n'est pas posé sur le disque de toute façon.
+ * regarde. Rapide : on ne descend que les en-têtes et le début de chaque
+ * nouveau message (le corps complet vient à l'ouverture, cf. fetchBody), et les
+ * messages déjà connus (`known`) ne sont pas relus — seuls leurs drapeaux.
  */
-export async function syncAccount(account: RelaisAccount, options: { folder?: string; limit?: number } = {}): Promise<SyncResult> {
+export async function syncAccount(
+  account: RelaisAccount,
+  options: { folder?: string; limit?: number; known?: RelaisMessage[]; uidValidity?: string } = {},
+): Promise<SyncResult> {
   const limit = options.limit ?? 120;
   let client: ImapFlow | null = null;
   const messages: RelaisMessage[] = [];
   let folders: RelaisFolder[] = [];
+  let uidValidity: string | undefined;
 
   try {
     client = imapOf(account);
@@ -130,41 +170,54 @@ export async function syncAccount(account: RelaisAccount, options: { folder?: st
     try {
       const mailbox = client.mailbox;
       const exists = mailbox && typeof mailbox === "object" ? mailbox.exists : 0;
+      uidValidity = mailbox && typeof mailbox === "object" ? String(mailbox.uidValidity ?? "") : undefined;
+      const known = new Map<number, RelaisMessage>();
+      if (options.known && uidValidity && options.uidValidity === uidValidity) {
+        for (const message of options.known) known.set(message.uid, message);
+      }
+
       if (exists) {
+        // 1. Les drapeaux des derniers messages : une ligne par message, très léger.
         const first = Math.max(1, exists - limit + 1);
-        for await (const item of client.fetch(
-          `${first}:*`,
-          { uid: true, flags: true, source: true, internalDate: true },
-          { uid: false },
-        )) {
-          let parsed;
-          try {
-            parsed = await simpleParser(item.source as Buffer);
-          } catch {
-            continue;
-          }
-          const from = parsed.from?.value?.[0];
+        const fresh: number[] = [];
+        for await (const item of client.fetch(`${first}:*`, { uid: true, flags: true }, { uid: false })) {
           const flags: Set<string> = item.flags ?? new Set<string>();
-          const text = (parsed.text || htmlToText(String(parsed.html || "")) || "").replace(/\s+/g, " ").trim();
-          messages.push({
-            id: `${account.id}:${wanted}:${item.uid}`,
-            accountId: account.id,
-            folder: wanted,
-            uid: item.uid,
-            messageId: parsed.messageId ?? undefined,
-            fromName: from?.name || undefined,
-            fromEmail: from?.address?.toLowerCase() || undefined,
-            to: Array.isArray(parsed.to) ? [] : (parsed.to?.value ?? []).map((entry) => entry.address ?? "").filter(Boolean),
-            subject: parsed.subject || "(sans objet)",
-            snippet: text.slice(0, 200),
-            bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
-            bodyText: parsed.text ?? undefined,
-            attachments: (parsed.attachments ?? []).map((file) => ({ filename: file.filename || "pièce jointe", size: file.size })),
-            date: new Date(parsed.date ?? item.internalDate ?? Date.now()).toISOString(),
-            seen: flags.has("\\Seen"),
-            flagged: flags.has("\\Flagged"),
-            answered: flags.has("\\Answered"),
-          });
+          const old = known.get(item.uid);
+          if (old) {
+            messages.push({ ...old, seen: flags.has("\\Seen"), flagged: flags.has("\\Flagged"), answered: flags.has("\\Answered") });
+          } else {
+            fresh.push(item.uid);
+          }
+        }
+
+        // 2. Les nouveaux seulement : en-tête, structure et début du message.
+        if (fresh.length) {
+          for await (const item of client.fetch(
+            fresh.join(","),
+            { uid: true, flags: true, envelope: true, internalDate: true, bodyStructure: true, source: { start: 0, maxLength: 16_384 } },
+            { uid: true },
+          )) {
+            const envelope = item.envelope;
+            const from = envelope?.from?.[0];
+            const flags: Set<string> = item.flags ?? new Set<string>();
+            messages.push({
+              id: `${account.id}:${wanted}:${item.uid}`,
+              accountId: account.id,
+              folder: wanted,
+              uid: item.uid,
+              messageId: envelope?.messageId ?? undefined,
+              fromName: from?.name || undefined,
+              fromEmail: from?.address?.toLowerCase() || undefined,
+              to: (envelope?.to ?? []).map((entry) => entry.address ?? "").filter(Boolean),
+              subject: envelope?.subject || "(sans objet)",
+              snippet: await snippetOf(item.source as Buffer | undefined),
+              attachments: attachmentsOf(item.bodyStructure as Structure | undefined),
+              date: new Date(envelope?.date ?? item.internalDate ?? Date.now()).toISOString(),
+              seen: flags.has("\\Seen"),
+              flagged: flags.has("\\Flagged"),
+              answered: flags.has("\\Answered"),
+            });
+          }
         }
       }
     } finally {
@@ -172,9 +225,36 @@ export async function syncAccount(account: RelaisAccount, options: { folder?: st
     }
 
     messages.sort((a, b) => b.date.localeCompare(a.date));
-    return { folders, messages };
+    return { folders, messages, uidValidity };
   } catch (error) {
-    return { folders, messages, error: humanError(error) };
+    return { folders, messages, uidValidity, error: humanError(error) };
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}
+
+/** Le corps complet d'un message, lu quand on l'ouvre. */
+export async function fetchBody(account: RelaisAccount, folder: string, uid: number) {
+  let client: ImapFlow | null = null;
+  try {
+    client = imapOf(account);
+    await client.connect();
+    const lock = await client.getMailboxLock(folder);
+    try {
+      const item = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+      if (!item || !item.source) return { ok: false as const, error: "Message introuvable sur le serveur." };
+      const parsed = await simpleParser(item.source as Buffer);
+      return {
+        ok: true as const,
+        bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
+        bodyText: parsed.text ?? undefined,
+        attachments: (parsed.attachments ?? []).map((file) => ({ filename: file.filename || "pièce jointe", size: file.size })),
+      };
+    } finally {
+      lock.release();
+    }
+  } catch (error) {
+    return { ok: false as const, error: humanError(error) };
   } finally {
     await client?.logout().catch(() => client?.close());
   }

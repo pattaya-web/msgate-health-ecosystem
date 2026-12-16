@@ -61,6 +61,8 @@ export function RelaisInbox({
   const [syncing, setSyncing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
+  const [bodyLoading, setBodyLoading] = useState(false);
+  const [again, setAgain] = useState(0);
 
   const load = useCallback(
     async (options: { force?: boolean } = {}) => {
@@ -70,7 +72,7 @@ export function RelaisInbox({
         if (search.trim()) params.set("q", search.trim());
         if (unreadOnly) params.set("unread", "1");
         if (options.force) params.set("force", "1");
-        const data = await api<{ folders: RelaisFolder[]; folder?: string; messages: ListMessage[]; counts?: Counts; error: string | null }>(
+        const data = await api<{ folders: RelaisFolder[]; folder?: string; messages: ListMessage[]; counts?: Counts; error: string | null; refreshing?: boolean }>(
           `/api/relais/messages?${params}`,
         );
         setFolders(data.folders);
@@ -78,6 +80,8 @@ export function RelaisInbox({
         if (data.counts) setCounts(data.counts);
         if (!folder && data.folder) setFolder(data.folder);
         if (data.error) toast.error(data.error);
+        // Une relève tourne derrière : on repasse prendre les nouveautés dans quelques secondes.
+        if (data.refreshing) setAgain((value) => value + 1);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Lecture impossible");
       } finally {
@@ -93,6 +97,13 @@ export function RelaisInbox({
     return () => clearTimeout(timer);
   }, [load]);
 
+  useEffect(() => {
+    if (!again) return;
+    const timer = setTimeout(() => void load(), 4_000);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [again]);
+
   // Les nouveaux mails arrivent sans recharger la page.
   useEffect(() => {
     const timer = setInterval(() => void load(), 60_000);
@@ -101,19 +112,27 @@ export function RelaisInbox({
 
   useEffect(() => {
     if (!openId) return;
+    let cancelled = false;
     void (async () => {
+      setBodyLoading(true);
       try {
         const data = await api<{ message: RelaisMessage }>(`/api/relais/messages?account=${accountId}&id=${encodeURIComponent(openId)}`);
+        if (cancelled) return;
         setOpened(data.message);
+        setBodyLoading(false);
         if (!data.message.seen) {
           await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: openId, seen: true }) });
           setMessages((list) => list.map((item) => (item.id === openId ? { ...item, seen: true } : item)));
           setCounts((current) => (current ? { ...current, unread: Math.max(0, current.unread - 1) } : current));
         }
       } catch (error) {
+        if (!cancelled) setBodyLoading(false);
         toast.error(error instanceof Error ? error.message : "Message illisible");
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [openId, accountId]);
 
   // Le menu du clic droit se ferme au clic ailleurs, au défilement ou avec Échap.
@@ -206,7 +225,8 @@ export function RelaisInbox({
       role="button"
       tabIndex={0}
       onClick={() => {
-        setOpened(null);
+        // L'en-tête s'affiche tout de suite ; le corps suit dès qu'il est lu.
+        setOpened({ ...message, bodyHtml: undefined, bodyText: undefined });
         setOpenId(message.id);
       }}
       onKeyDown={(event) => event.key === "Enter" && setOpenId(message.id)}
@@ -398,10 +418,16 @@ export function RelaisInbox({
                 ) : null}
               </header>
 
-              <div
-                className="relais-body max-h-[calc(100vh-30rem)] overflow-y-auto p-4 text-[14px] leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: opened.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(opened.bodyText ?? "")}</pre>` }}
-              />
+              {bodyLoading ? (
+                <p className="flex items-center gap-2 p-4 text-[13px] text-slate-500">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Chargement du message…
+                </p>
+              ) : (
+                <div
+                  className="relais-body max-h-[calc(100vh-30rem)] overflow-y-auto p-4 text-[14px] leading-relaxed"
+                  dangerouslySetInnerHTML={{ __html: opened.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(opened.bodyText ?? "")}</pre>` }}
+                />
+              )}
             </article>
           )}
         </div>
