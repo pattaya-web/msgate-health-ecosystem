@@ -1,0 +1,282 @@
+import { ImapFlow, type ListResponse } from "imapflow";
+import { simpleParser } from "mailparser";
+import nodemailer from "nodemailer";
+import MailComposer from "nodemailer/lib/mail-composer";
+import path from "path";
+import { existsSync } from "fs";
+import { htmlToText } from "@/lib/sav/imap";
+import { decryptSecret } from "@/lib/relais/secret";
+import { RELAIS_FILES } from "@/lib/relais/store";
+import type { RelaisAccount, RelaisAttachment, RelaisFolder, RelaisMessage } from "@/lib/relais/types";
+
+/**
+ * La couche IMAP / SMTP de Relais, une boîte à la fois.
+ *
+ * Le SAV lit une seule boîte réglée par variables d'environnement, le closer
+ * envoie depuis une seule boîte notée dans son fichier : ni l'un ni l'autre ne
+ * sait travailler sur plusieurs comptes. On reprend donc leurs gestes — la
+ * danse connect / logout, la recherche du dossier « Envoyés », la copie du
+ * message envoyé — avec les identifiants portés par chaque compte.
+ */
+
+function imapOf(account: RelaisAccount) {
+  return new ImapFlow({
+    host: account.imapHost,
+    port: account.imapPort,
+    secure: account.imapSecure,
+    auth: { user: account.address, pass: decryptSecret(account.secret) },
+    logger: false,
+    // Certaines boîtes mutualisées servent un certificat au nom de l'hébergeur.
+    tls: { rejectUnauthorized: false },
+    socketTimeout: 60_000,
+    greetingTimeout: 20_000,
+  });
+}
+
+function smtpOf(account: RelaisAccount) {
+  return nodemailer.createTransport({
+    host: account.smtpHost,
+    port: account.smtpPort,
+    secure: account.smtpSecure,
+    auth: { user: account.address, pass: decryptSecret(account.secret) },
+    tls: { rejectUnauthorized: false },
+    connectionTimeout: 30_000,
+    greetingTimeout: 20_000,
+  });
+}
+
+/** L'erreur d'un serveur mail, dite en français à l'opérateur. */
+export function humanError(error: unknown): string {
+  const raw = String(
+    (error as { responseText?: string; message?: string })?.responseText ??
+      (error as { message?: string })?.message ??
+      error,
+  );
+  if (/invalid credentials|auth.*fail|login failed|535|AUTHENTICATIONFAILED/i.test(raw)) {
+    return "identifiants refusés — pour Gmail, Outlook ou iCloud il faut un mot de passe d'application, pas celui du compte.";
+  }
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(raw)) return "serveur introuvable, vérifie son adresse.";
+  if (/ETIMEDOUT|timeout/i.test(raw)) return "délai dépassé, vérifie le port et le chiffrement (SSL/TLS).";
+  if (/ECONNREFUSED/i.test(raw)) return "connexion refusée par le serveur sur ce port.";
+  if (/certificate/i.test(raw)) return "certificat TLS refusé.";
+  return raw.slice(0, 300);
+}
+
+const ROLE_BY_SPECIAL: Record<string, RelaisFolder["role"]> = {
+  "\\Inbox": "inbox",
+  "\\Sent": "sent",
+  "\\Drafts": "drafts",
+  "\\Trash": "trash",
+  "\\Junk": "spam",
+  "\\All": "all",
+};
+
+function roleOf(box: ListResponse): RelaisFolder["role"] {
+  if (box.path.toUpperCase() === "INBOX") return "inbox";
+  const special = box.specialUse ? ROLE_BY_SPECIAL[box.specialUse] : undefined;
+  if (special) return special;
+  const name = box.path.toLowerCase();
+  if (/(^|[./])(sent|envoy)/.test(name)) return "sent";
+  if (/(^|[./])(draft|brouillon)/.test(name)) return "drafts";
+  if (/(^|[./])(trash|corbeille|deleted)/.test(name)) return "trash";
+  if (/(^|[./])(spam|junk|ind[ée]sirable)/.test(name)) return "spam";
+  return null;
+}
+
+/** Teste la boîte dans les deux sens : lire, puis envoyer. */
+export async function testAccount(account: RelaisAccount): Promise<{ ok: boolean; error?: string }> {
+  let client: ImapFlow | null = null;
+  try {
+    client = imapOf(account);
+    await client.connect();
+    await client.list();
+  } catch (error) {
+    return { ok: false, error: `IMAP : ${humanError(error)}` };
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+
+  try {
+    await smtpOf(account).verify();
+  } catch (error) {
+    return { ok: false, error: `SMTP : ${humanError(error)}` };
+  }
+  return { ok: true };
+}
+
+export type SyncResult = { folders: RelaisFolder[]; messages: RelaisMessage[]; error?: string };
+
+/**
+ * Relève une boîte : les dossiers, puis les derniers messages de celui qu'on
+ * regarde. On ne descend que `limit` messages — l'écran n'en montre pas plus,
+ * et le courrier des clients n'est pas posé sur le disque de toute façon.
+ */
+export async function syncAccount(account: RelaisAccount, options: { folder?: string; limit?: number } = {}): Promise<SyncResult> {
+  const limit = options.limit ?? 120;
+  let client: ImapFlow | null = null;
+  const messages: RelaisMessage[] = [];
+  let folders: RelaisFolder[] = [];
+
+  try {
+    client = imapOf(account);
+    await client.connect();
+    const boxes = await client.list();
+    folders = boxes
+      .map((box) => ({ path: box.path, name: box.name || box.path, role: roleOf(box) }))
+      .sort((a, b) => Number(b.role === "inbox") - Number(a.role === "inbox") || a.name.localeCompare(b.name));
+
+    const wanted = options.folder || folders.find((folder) => folder.role === "inbox")?.path || "INBOX";
+    const lock = await client.getMailboxLock(wanted);
+    try {
+      const mailbox = client.mailbox;
+      const exists = mailbox && typeof mailbox === "object" ? mailbox.exists : 0;
+      if (exists) {
+        const first = Math.max(1, exists - limit + 1);
+        for await (const item of client.fetch(
+          `${first}:*`,
+          { uid: true, flags: true, source: true, internalDate: true },
+          { uid: false },
+        )) {
+          let parsed;
+          try {
+            parsed = await simpleParser(item.source as Buffer);
+          } catch {
+            continue;
+          }
+          const from = parsed.from?.value?.[0];
+          const flags: Set<string> = item.flags ?? new Set<string>();
+          const text = (parsed.text || htmlToText(String(parsed.html || "")) || "").replace(/\s+/g, " ").trim();
+          messages.push({
+            id: `${account.id}:${wanted}:${item.uid}`,
+            accountId: account.id,
+            folder: wanted,
+            uid: item.uid,
+            messageId: parsed.messageId ?? undefined,
+            fromName: from?.name || undefined,
+            fromEmail: from?.address?.toLowerCase() || undefined,
+            to: Array.isArray(parsed.to) ? [] : (parsed.to?.value ?? []).map((entry) => entry.address ?? "").filter(Boolean),
+            subject: parsed.subject || "(sans objet)",
+            snippet: text.slice(0, 200),
+            bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
+            bodyText: parsed.text ?? undefined,
+            attachments: (parsed.attachments ?? []).map((file) => ({ filename: file.filename || "pièce jointe", size: file.size })),
+            date: new Date(parsed.date ?? item.internalDate ?? Date.now()).toISOString(),
+            seen: flags.has("\\Seen"),
+            flagged: flags.has("\\Flagged"),
+            answered: flags.has("\\Answered"),
+          });
+        }
+      }
+    } finally {
+      lock.release();
+    }
+
+    messages.sort((a, b) => b.date.localeCompare(a.date));
+    return { folders, messages };
+  } catch (error) {
+    return { folders, messages, error: humanError(error) };
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}
+
+/** Pose ou retire un drapeau sur le serveur (lu, suivi). */
+export async function setFlag(account: RelaisAccount, folder: string, uid: number, flag: "\\Seen" | "\\Flagged", value: boolean) {
+  let client: ImapFlow | null = null;
+  try {
+    client = imapOf(account);
+    await client.connect();
+    const lock = await client.getMailboxLock(folder);
+    try {
+      const target = { uid: String(uid) };
+      if (value) await client.messageFlagsAdd(target, [flag], { uid: true });
+      else await client.messageFlagsRemove(target, [flag], { uid: true });
+    } finally {
+      lock.release();
+    }
+    return { ok: true as const };
+  } catch (error) {
+    return { ok: false as const, error: humanError(error) };
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}
+
+/** Met un message à la corbeille de la boîte. */
+export async function deleteMessage(account: RelaisAccount, folder: string, uid: number) {
+  let client: ImapFlow | null = null;
+  try {
+    client = imapOf(account);
+    await client.connect();
+    const lock = await client.getMailboxLock(folder);
+    try {
+      await client.messageDelete({ uid: String(uid) }, { uid: true });
+    } finally {
+      lock.release();
+    }
+    return { ok: true as const };
+  } catch (error) {
+    return { ok: false as const, error: humanError(error) };
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}
+
+function filesOf(attachments: RelaisAttachment[]) {
+  return attachments
+    .map((file) => ({ filename: file.filename, full: path.join(RELAIS_FILES, file.stored), contentType: file.contentType }))
+    .filter((file) => existsSync(file.full))
+    .map((file) => ({ filename: file.filename, path: file.full, contentType: file.contentType }));
+}
+
+export type SendInput = {
+  to: string;
+  subject: string;
+  html: string;
+  attachments?: RelaisAttachment[];
+  inReplyTo?: string | null;
+  references?: string | null;
+};
+
+/**
+ * Envoie un mail depuis la boîte, puis en pose une copie dans ses « Envoyés ».
+ *
+ * Le SMTP ne laisse aucune trace côté boîte (c'est ce qui manquait aux messages
+ * auto du closer) : on recompose le message et on l'ajoute en IMAP. Gmail le
+ * fait tout seul, on ne double pas.
+ */
+export async function sendMail(account: RelaisAccount, input: SendInput) {
+  const messageId = `<${Date.now().toString(36)}.${Math.random().toString(36).slice(2)}@${account.address.split("@")[1]}>`;
+  const payload = {
+    from: { name: account.fromName || account.name, address: account.address },
+    to: input.to,
+    subject: input.subject,
+    html: input.html,
+    text: htmlToText(input.html),
+    attachments: filesOf(input.attachments ?? []),
+    inReplyTo: input.inReplyTo || undefined,
+    references: input.references || undefined,
+    messageId,
+  };
+
+  await smtpOf(account).sendMail(payload);
+  if (!/gmail|googlemail/i.test(account.smtpHost)) void copyToSent(account, payload);
+  return { messageId };
+}
+
+async function copyToSent(account: RelaisAccount, payload: ConstructorParameters<typeof MailComposer>[0]) {
+  let client: ImapFlow | null = null;
+  try {
+    const raw = await new MailComposer(payload).compile().build();
+    client = imapOf(account);
+    await client.connect();
+    const boxes = await client.list();
+    const sent = boxes.find((box) => roleOf(box) === "sent")?.path ?? "Sent";
+    await client.append(sent, raw, ["\\Seen"]);
+  } catch (error) {
+    // Une copie ratée ne doit jamais faire échouer un envoi parti.
+    console.error("[relais] copie dans Envoyés impossible", error instanceof Error ? error.message : error);
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}
