@@ -1419,3 +1419,26 @@ summary {
     }
   }
 }
+
+/* Relais : le corps d'un mail reçu ou composé. Les mails arrivent avec leur
+   propre mise en forme ; on borne seulement ce qui déborderait de la colonne. */
+.relais-body img {
+  max-width: 100%;
+  height: auto;
+}
+.relais-body a {
+  color: #4f46e5;
+  text-decoration: underline;
+}
+.dark .relais-body a {
+  color: #a5b4fc;
+}
+.relais-body blockquote {
+  border-left: 3px solid var(--r-card-border, #e2e8f0);
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  color: #64748b;
+}
+.relais-body table {
+  max-width: 100%;
+}

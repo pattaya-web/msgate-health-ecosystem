@@ -18,5 +18,8 @@ export async function register() {
     // Rappels du journal d'équipe dans le groupe Telegram (9 h et 19 h, heure de Dubaï).
     const { startTeamReminders } = await import("@/lib/team-journal/telegram");
     startTeamReminders();
+    // Relais : la file d'envoi des boîtes de prospection et la relève IMAP.
+    const { startRelais } = await import("@/lib/relais/sender");
+    startRelais();
   }
 }

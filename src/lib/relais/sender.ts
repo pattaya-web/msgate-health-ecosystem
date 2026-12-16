@@ -1,0 +1,215 @@
+import { humanError, sendMail } from "@/lib/relais/mail";
+import {
+  activeRecipients,
+  getAccount,
+  listCampaigns,
+  saveCampaign,
+  sentToday,
+  settingsFor,
+  uid,
+} from "@/lib/relais/store";
+import type { RelaisAccount, RelaisCampaign, RelaisRecipient } from "@/lib/relais/types";
+
+/**
+ * Le moteur d'envoi.
+ *
+ * Une file par boîte, un mail à la fois, avec une attente tirée au hasard
+ * entre le délai mini et le délai maxi : c'est ce qui évite de ressembler à
+ * un robot. Les files tournent en parallèle, chacune à son rythme.
+ *
+ * Tout l'état est dans le fichier du store : un redémarrage du serveur en
+ * plein envoi ne perd rien, la boucle reprend au premier destinataire encore
+ * en attente. Le quota du jour atteint, la file attend vingt minutes et
+ * repart toute seule au lieu de tomber en erreur.
+ */
+
+/** Remplace les variables du message pour un destinataire. */
+export function fill(template: string, recipient: Pick<RelaisRecipient, "email" | "name" | "company">, account: RelaisAccount) {
+  const full = (recipient.name ?? "").trim();
+  const firstName = full ? full.split(/\s+/)[0] : (recipient.email.split("@")[0] || "").replace(/[._-]+/g, " ");
+  const lastName = full.split(/\s+/).slice(1).join(" ");
+  return template
+    .replace(/\{\{\s*prenom\s*\}\}/gi, firstName)
+    .replace(/\{\{\s*nom_complet\s*\}\}/gi, full || firstName)
+    .replace(/\{\{\s*nom\s*\}\}/gi, lastName || firstName)
+    .replace(/\{\{\s*email\s*\}\}/gi, recipient.email)
+    .replace(/\{\{\s*entreprise\s*\}\}/gi, recipient.company ?? "")
+    .replace(/\{\{\s*expediteur\s*\}\}/gi, account.fromName || account.name)
+    .replace(/\{\{\s*boite\s*\}\}/gi, account.address);
+}
+
+/** Le temps que met une boîte à parcourir toute la liste, en minutes. */
+export function estimateMinutes(count: number, delayMin: number, delayMax: number) {
+  return Math.round((Math.max(0, count - 1) * ((delayMin + delayMax) / 2)) / 60);
+}
+
+function randomDelay(min: number, max: number) {
+  const low = Math.max(1, Math.min(min, max));
+  const high = Math.max(low, max);
+  return Math.round(low + Math.random() * (high - low));
+}
+
+export type StartInput = {
+  accountId: string;
+  subject: string;
+  bodyHtml: string;
+  attachments?: RelaisCampaign["attachments"];
+  recipientIds?: string[];
+};
+
+/** Prépare la file d'une boîte et la lance. */
+export async function startCampaign(input: StartInput): Promise<{ ok: boolean; campaign?: RelaisCampaign; error?: string }> {
+  const account = await getAccount(input.accountId);
+  if (!account) return { ok: false, error: "Boîte introuvable." };
+  if (!account.active) return { ok: false, error: `${account.name} est en pause.` };
+
+  const running = (await listCampaigns()).find(
+    (campaign) => campaign.accountId === account.id && (campaign.status === "en_cours" || campaign.status === "en_pause"),
+  );
+  if (running) return { ok: false, error: `${account.name} a déjà un envoi en cours.` };
+
+  let targets = await activeRecipients();
+  if (input.recipientIds?.length) {
+    const wanted = new Set(input.recipientIds);
+    targets = targets.filter((recipient) => wanted.has(recipient.id));
+  }
+  if (!targets.length) return { ok: false, error: "Aucun destinataire actif." };
+
+  const campaign: RelaisCampaign = {
+    id: uid("env"),
+    accountId: account.id,
+    subject: input.subject,
+    bodyHtml: input.bodyHtml,
+    attachments: input.attachments ?? [],
+    status: "en_cours",
+    sends: targets.map((recipient) => ({ recipientId: recipient.id, email: recipient.email, status: "en_attente" })),
+    nextAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+  };
+
+  const { createCampaign } = await import("@/lib/relais/store");
+  await createCampaign(campaign);
+  return { ok: true, campaign };
+}
+
+export function campaignCounts(campaign: RelaisCampaign) {
+  let sent = 0;
+  let failed = 0;
+  let pending = 0;
+  for (const send of campaign.sends) {
+    if (send.status === "envoye") sent += 1;
+    else if (send.status === "echec") failed += 1;
+    else if (send.status === "en_attente") pending += 1;
+  }
+  return { sent, failed, pending, total: campaign.sends.length };
+}
+
+let working = false;
+
+/** Un tour de boucle : au plus un mail par file due. */
+async function tick() {
+  if (working) return;
+  working = true;
+  try {
+    const now = Date.now();
+    for (const campaign of await listCampaigns()) {
+      if (campaign.status !== "en_cours") continue;
+      if (campaign.nextAt && new Date(campaign.nextAt).getTime() > now) continue;
+
+      const account = await getAccount(campaign.accountId);
+      if (!account) {
+        campaign.status = "erreur";
+        campaign.lastError = "Boîte supprimée.";
+        await saveCampaign(campaign);
+        continue;
+      }
+
+      const settings = await settingsFor(account);
+      if ((await sentToday(account.id)) >= settings.dailyCap) {
+        campaign.nextAt = new Date(now + 20 * 60_000).toISOString();
+        campaign.lastError = `Quota du jour atteint (${settings.dailyCap}). Reprise automatique.`;
+        await saveCampaign(campaign);
+        continue;
+      }
+
+      const next = campaign.sends.find((send) => send.status === "en_attente");
+      if (!next) {
+        campaign.status = "termine";
+        campaign.finishedAt = new Date().toISOString();
+        campaign.nextAt = null;
+        await saveCampaign(campaign);
+        continue;
+      }
+
+      const { listRecipients } = await import("@/lib/relais/store");
+      const recipient = (await listRecipients()).find((item) => item.id === next.recipientId) ?? {
+        email: next.email,
+        name: undefined,
+        company: undefined,
+      };
+
+      try {
+        await sendMail(account, {
+          to: next.email,
+          subject: fill(campaign.subject, recipient, account),
+          html: fill(campaign.bodyHtml, recipient, account) + (account.signature ?? ""),
+          attachments: campaign.attachments,
+        });
+        next.status = "envoye";
+        next.sentAt = new Date().toISOString();
+        campaign.lastError = null;
+      } catch (error) {
+        const message = humanError(error);
+        next.status = "echec";
+        next.error = message;
+        campaign.lastError = message;
+        // Identifiants refusés : inutile de marteler le serveur avec toute la liste.
+        if (/identifiants refusés/.test(message)) {
+          campaign.status = "erreur";
+          const { updateAccount } = await import("@/lib/relais/store");
+          await updateAccount(account.id, { status: "erreur", lastError: message });
+          await saveCampaign(campaign);
+          continue;
+        }
+      }
+
+      campaign.nextAt = new Date(Date.now() + randomDelay(settings.delayMin, settings.delayMax) * 1000).toISOString();
+      await saveCampaign(campaign);
+    }
+  } catch (error) {
+    console.error("[relais] tour d'envoi", error instanceof Error ? error.message : error);
+  } finally {
+    working = false;
+  }
+}
+
+type SchedulerState = { send?: ReturnType<typeof setInterval>; sync?: ReturnType<typeof setInterval> };
+const state = ((globalThis as typeof globalThis & { __msgateRelaisTimers?: SchedulerState }).__msgateRelaisTimers ??= {});
+
+/**
+ * Lancé au démarrage du serveur (src/instrumentation.ts).
+ *
+ * Comme les messages auto du closer : une seule boucle par process, pas de
+ * tour en développement sauf `RELAIS_TICK=1`, et `RELAIS_TICK=0` l'éteint
+ * partout. La relève IMAP est séparée : elle est lente, elle ne doit pas
+ * retarder un envoi.
+ */
+export function startRelais() {
+  if (process.env.RELAIS_TICK === "0") return;
+  if (process.env.NODE_ENV !== "production" && process.env.RELAIS_TICK !== "1") return;
+
+  if (!state.send) {
+    state.send = setInterval(() => void tick(), 5_000);
+    setTimeout(() => void tick(), 15_000);
+  }
+
+  if (!state.sync) {
+    const loop = async () => {
+      const { syncAllAccounts } = await import("@/lib/relais/inbox");
+      await syncAllAccounts().catch(() => undefined);
+    };
+    // Toutes les deux minutes par défaut ; le réglage fin se fait à l'écran.
+    state.sync = setInterval(() => void loop(), 120_000);
+    setTimeout(() => void loop(), 30_000);
+  }
+}
