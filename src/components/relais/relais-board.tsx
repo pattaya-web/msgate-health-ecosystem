@@ -18,13 +18,13 @@ import { api, type AccountView, type Overview } from "@/components/relais/shared
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { id: "boite", label: "Boîte mail", icon: Inbox, tint: "bg-blue-600 text-white shadow-blue-600/25" },
-  { id: "mass", label: "Mass mail", icon: Megaphone, tint: "bg-violet-600 text-white shadow-violet-600/25" },
-  { id: "comptes", label: "Ajouter mail IBO", icon: Plus, tint: "bg-emerald-600 text-white shadow-emerald-600/25" },
-  { id: "destinataires", label: "Destinataires", icon: Users, tint: "bg-sky-600 text-white shadow-sky-600/25" },
-  { id: "message", label: "Message prédéfini", icon: FileText, tint: "bg-amber-500 text-white shadow-amber-500/25" },
-  { id: "signature", label: "Signature", icon: Signature, tint: "bg-pink-600 text-white shadow-pink-600/25" },
-  { id: "reglages", label: "Réglages", icon: Settings2, tint: "bg-slate-800 text-white shadow-slate-800/25" },
+  { id: "boite", label: "Boîte mail", icon: Inbox, tint: "bg-blue-50 text-blue-700 ring-blue-200" },
+  { id: "mass", label: "Mass mail", icon: Megaphone, tint: "bg-violet-50 text-violet-700 ring-violet-200" },
+  { id: "comptes", label: "Ajouter mail IBO", icon: Plus, tint: "bg-green-50 text-green-700 ring-green-200" },
+  { id: "destinataires", label: "Destinataires", icon: Users, tint: "bg-sky-50 text-sky-700 ring-sky-200" },
+  { id: "message", label: "Message prédéfini", icon: FileText, tint: "bg-amber-50 text-amber-700 ring-amber-200" },
+  { id: "signature", label: "Signature", icon: Signature, tint: "bg-pink-50 text-pink-700 ring-pink-200" },
+  { id: "reglages", label: "Réglages", icon: Settings2, tint: "bg-slate-100 text-slate-800 ring-slate-300" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -88,7 +88,7 @@ export function RelaisBoard() {
               onClick={() => setTab(item.id)}
               className={cn(
                 "inline-flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-medium transition",
-                active ? cn("shadow-md", item.tint) : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700",
+                active ? cn("ring-1", item.tint) : "bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700",
               )}
             >
               <Icon className="h-4 w-4" />

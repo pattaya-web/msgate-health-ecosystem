@@ -25,8 +25,7 @@ export function MailboxSelect({
         >
           {accounts.map((account) => (
             <option key={account.id} value={account.id}>
-              {account.name}
-              {account.unread > 0 ? ` (${account.unread})` : ""}
+              {labelOf(account.name)}
               {account.status === "erreur" ? " — erreur de connexion" : ""}
             </option>
           ))}
@@ -34,4 +33,11 @@ export function MailboxSelect({
       </span>
     </label>
   );
+}
+
+/** Le nom tel qu'il a été tapé, parenthèse refermée si elle a été oubliée. */
+function labelOf(name: string) {
+  const open = (name.match(/\(/g) ?? []).length;
+  const close = (name.match(/\)/g) ?? []).length;
+  return open > close ? `${name.trim()}${")".repeat(open - close)}` : name;
 }

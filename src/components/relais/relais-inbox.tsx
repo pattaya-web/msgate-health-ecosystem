@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Forward, Inbox, Loader2, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, Send, Star, Trash2, X, Hourglass, CheckCheck } from "lucide-react";
+import { Forward, Loader2, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, Send, Star, Trash2, X, Hourglass, CheckCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -54,6 +54,7 @@ export function RelaisInbox({
   const [counts, setCounts] = useState<Counts | null>(null);
   const [search, setSearch] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [repliesOnly, setRepliesOnly] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [opened, setOpened] = useState<RelaisMessage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -138,6 +139,7 @@ export function RelaisInbox({
   }
 
   function goFolder(path: string) {
+    setRepliesOnly(false);
     setFolder(path);
     setOpened(null);
     setOpenId(null);
@@ -195,8 +197,8 @@ export function RelaisInbox({
 
   const inboxPath = folders.find((item) => item.role === "inbox")?.path;
   const sentPath = folders.find((item) => item.role === "sent")?.path;
-  const toAnswer = messages.filter((message) => message.toAnswer);
-  const others = messages.filter((message) => !message.toAnswer);
+  // « Ont répondu » : les mails reçus des personnes contactées.
+  const shown = repliesOnly ? messages.filter((message) => message.fromContact) : messages;
 
   const row = (message: ListMessage) => (
     <div
@@ -215,30 +217,23 @@ export function RelaisInbox({
       className={cn(
         "group relative w-full cursor-pointer rounded-xl border px-3.5 py-3 text-left transition",
         openId === message.id
-          ? "border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40"
-          : message.toAnswer
-            ? "border-blue-100 bg-white hover:border-blue-200 hover:bg-blue-50/50 dark:border-blue-950 dark:bg-slate-950 dark:hover:bg-blue-950/30"
-            : "border-transparent hover:border-slate-200 hover:bg-slate-50/70 dark:hover:border-slate-800 dark:hover:bg-slate-900/50",
+          ? "border-slate-200 bg-slate-100/80 dark:border-slate-700 dark:bg-slate-900"
+          : "border-transparent hover:border-slate-200 hover:bg-slate-50/70 dark:hover:border-slate-800 dark:hover:bg-slate-900/50",
       )}
     >
-      {message.toAnswer ? (
-        <span className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-white">
-          Nouvel e-mail à répondre
-        </span>
-      ) : null}
       <div className="flex items-center gap-2">
-        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", message.seen ? "bg-transparent" : "bg-blue-600")} title={message.seen ? undefined : "Non lu"} />
+        <span className={cn("h-2 w-2 shrink-0 rounded-full", message.seen ? "bg-transparent" : "bg-blue-500")} title={message.seen ? undefined : "Non lu"} />
         <span className={cn("min-w-0 flex-1 truncate text-[13.5px]", message.seen ? "text-slate-600 dark:text-slate-300" : "font-semibold text-slate-900 dark:text-slate-50")}>
           {message.fromName || message.fromEmail || "(inconnu)"}
         </span>
         {message.flagged ? <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" /> : null}
         {message.answered ? <Reply className="h-3.5 w-3.5 shrink-0 text-green-600" aria-label="Répondu" /> : null}
-        <span className={cn("shrink-0 text-[11px]", message.seen ? "text-slate-400" : "font-semibold text-blue-600")}>{shortDate(message.date)}</span>
+        <span className={cn("shrink-0 text-[11px]", message.seen ? "text-slate-400" : "font-medium text-slate-600 dark:text-slate-300")}>{shortDate(message.date)}</span>
       </div>
-      <p className={cn("mt-0.5 truncate pl-[18px] text-[13px]", message.seen ? "text-slate-600 dark:text-slate-400" : "font-medium text-slate-900 dark:text-slate-100")}>
+      <p className={cn("mt-0.5 truncate pl-4 text-[13px]", message.seen ? "text-slate-600 dark:text-slate-400" : "font-medium text-slate-900 dark:text-slate-100")}>
         {message.subject}
       </p>
-      <div className="flex items-center gap-2 pl-[18px] pr-9">
+      <div className="flex items-center gap-2 pl-4 pr-8">
         <p className="mt-0.5 min-w-0 flex-1 truncate text-[12px] text-slate-400">{message.snippet}</p>
         {message.attachments.length ? <Paperclip className="h-3 w-3 shrink-0 text-slate-400" /> : null}
       </div>
@@ -249,12 +244,9 @@ export function RelaisInbox({
           event.stopPropagation();
           reply(message);
         }}
-        className={cn(
-          "absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-white shadow-md transition hover:bg-blue-700",
-          message.toAnswer ? "opacity-100" : "opacity-0 group-hover:opacity-100",
-        )}
+        className="absolute bottom-2 right-2 flex h-7 w-7 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 opacity-0 transition hover:text-slate-900 group-hover:opacity-100 dark:border-slate-700 dark:bg-slate-900"
       >
-        <Reply className="h-4 w-4" />
+        <Reply className="h-3.5 w-3.5" />
       </button>
     </div>
   );
@@ -268,25 +260,35 @@ export function RelaisInbox({
             {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             <span className="ml-1.5">Relever</span>
           </Button>
-          <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setDraft({ to: "", subject: "", html: "", attachments: [] })}>
+          <Button onClick={() => setDraft({ to: "", subject: "", html: "", attachments: [] })}>
             <PenSquare className="mr-1.5 h-4 w-4" /> Écrire
           </Button>
         </div>
       </div>
 
-      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="flex flex-wrap gap-2">
         <Counter
-          icon={Inbox}
-          label="Boîte de réception"
-          value={counts?.unread}
-          sub="non lus"
-          className="from-blue-600 to-blue-500"
-          active={folder === inboxPath}
-          onClick={() => inboxPath && goFolder(inboxPath)}
+          icon={Send}
+          label="Envoyés"
+          value={counts?.sent}
+          tone="text-violet-600"
+          active={Boolean(sentPath) && folder === sentPath}
+          onClick={() => sentPath && goFolder(sentPath)}
         />
-        <Counter icon={Send} label="Envoyés" value={counts?.sent} sub="mails partis" className="from-violet-600 to-violet-500" active={folder === sentPath} onClick={() => sentPath && goFolder(sentPath)} />
-        <Counter icon={Hourglass} label="En attente de réponse" value={counts?.awaiting} sub="personnes" className="from-amber-500 to-orange-500" />
-        <Counter icon={CheckCheck} label="Ont répondu" value={counts?.replied} sub="personnes" className="from-green-600 to-green-500" />
+        <Counter icon={Hourglass} label="En attente de réponse" value={counts?.awaiting} tone="text-amber-500" />
+        <Counter
+          icon={CheckCheck}
+          label="Ont répondu"
+          value={counts?.replied}
+          tone="text-green-600"
+          active={repliesOnly}
+          onClick={() => {
+            if (repliesOnly) return setRepliesOnly(false);
+            if (inboxPath && folder !== inboxPath) goFolder(inboxPath);
+            setUnreadOnly(false);
+            setRepliesOnly(true);
+          }}
+        />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[170px_360px_1fr]">
@@ -297,13 +299,11 @@ export function RelaisInbox({
               onClick={() => goFolder(item.path)}
               className={cn(
                 "flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition",
-                folder === item.path ? "bg-blue-600 font-medium text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900",
+                folder === item.path ? "bg-slate-100 font-medium text-slate-900 dark:bg-slate-800 dark:text-slate-100" : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-900",
               )}
             >
               <span className="min-w-0 flex-1 truncate">{(item.role && FOLDER_LABEL[item.role]) || item.name}</span>
-              {item.role === "inbox" && counts?.unread ? (
-                <span className={cn("rounded-full px-1.5 text-[11px] font-semibold", folder === item.path ? "bg-white/25" : "bg-blue-600 text-white")}>{counts.unread}</span>
-              ) : null}
+              {item.role === "inbox" && counts?.unread ? <span className="text-[12px] font-semibold text-blue-600">{counts.unread}</span> : null}
             </button>
           ))}
           {!folders.length ? <p className="px-3 text-[12px] text-slate-400">Relève la boîte pour voir les dossiers.</p> : null}
@@ -313,13 +313,19 @@ export function RelaisInbox({
           <div className="mb-2.5 flex items-center gap-2">
             <Input className="h-9 text-[13px]" placeholder="Rechercher…" value={search} onChange={(event) => setSearch(event.target.value)} />
             <button
-              onClick={() => setUnreadOnly((value) => !value)}
-              title="Non lus seulement"
+              onClick={() => {
+                setRepliesOnly(false);
+                setUnreadOnly((value) => !value);
+              }}
+              title={unreadOnly ? "Revoir tous les mails" : "Voir uniquement les non lus"}
               className={cn(
-                "shrink-0 rounded-lg border px-3 py-2 text-[12px]",
-                unreadOnly ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300",
+                "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12px] transition",
+                unreadOnly
+                  ? "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300"
+                  : "border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400",
               )}
             >
+              <span className="h-2 w-2 rounded-full bg-blue-500" />
               Non lus
             </button>
           </div>
@@ -327,19 +333,12 @@ export function RelaisInbox({
           <div className="max-h-[calc(100vh-22rem)] space-y-1 overflow-y-auto pr-1">
             {loading ? (
               <p className="px-2 text-[13px] text-slate-500">Chargement…</p>
-            ) : !messages.length ? (
+            ) : !shown.length ? (
               <p className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center text-[13px] text-slate-500 dark:border-slate-700">
-                {search || unreadOnly ? "Rien ne correspond." : "Aucun message ici."}
+                {repliesOnly ? "Pas encore de réponse." : search || unreadOnly ? "Rien ne correspond." : "Aucun message ici."}
               </p>
             ) : (
-              <>
-                {toAnswer.length ? (
-                  <p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-blue-600">À répondre · {toAnswer.length}</p>
-                ) : null}
-                {toAnswer.map(row)}
-                {toAnswer.length && others.length ? <p className="px-1 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Tous les e-mails</p> : null}
-                {others.map(row)}
-              </>
+              shown.map(row)
             )}
           </div>
         </div>
@@ -355,7 +354,7 @@ export function RelaisInbox({
             <article className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
               <header className="border-b border-slate-100 p-4 dark:border-slate-800">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700" onClick={() => reply(opened)}>
+                  <Button size="sm" onClick={() => reply(opened)}>
                     <Reply className="mr-1.5 h-3.5 w-3.5" /> Répondre
                   </Button>
                   <Button
@@ -448,20 +447,19 @@ export function RelaisInbox({
   );
 }
 
+/** Un petit compteur cliquable (Envoyés, En attente de réponse, Ont répondu). */
 function Counter({
   icon: Icon,
   label,
   value,
-  sub,
-  className,
+  tone,
   active,
   onClick,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
   value?: number;
-  sub: string;
-  className: string;
+  tone: string;
   active?: boolean;
   onClick?: () => void;
 }) {
@@ -471,21 +469,16 @@ function Counter({
       onClick={onClick}
       disabled={!onClick}
       className={cn(
-        "flex items-center gap-3 rounded-2xl bg-gradient-to-br px-4 py-3 text-left text-white shadow-md transition disabled:cursor-default",
-        className,
-        onClick && "hover:brightness-110",
-        active && "ring-4 ring-offset-2 ring-blue-200 dark:ring-blue-900 dark:ring-offset-slate-950",
+        "inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] transition disabled:cursor-default",
+        active
+          ? "border-slate-300 bg-slate-100 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          : "border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300",
+        onClick && !active && "hover:bg-slate-50 dark:hover:bg-slate-900",
       )}
     >
-      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
-        <Icon className="h-4.5 w-4.5" />
-      </span>
-      <span className="min-w-0">
-        <span className="block text-[12px] font-medium text-white/85">{label}</span>
-        <span className="block text-[22px] font-semibold leading-tight tabular-nums">
-          {value ?? "–"} <span className="text-[12px] font-normal text-white/75">{sub}</span>
-        </span>
-      </span>
+      <Icon className={cn("h-3.5 w-3.5", tone)} />
+      {label}
+      <span className="font-semibold tabular-nums text-slate-900 dark:text-slate-100">{value ?? "–"}</span>
     </button>
   );
 }
@@ -654,7 +647,7 @@ function Compose({
             <Button variant="outline" onClick={onClose}>
               Annuler
             </Button>
-            <Button className="bg-blue-600 hover:bg-blue-700" disabled={busy || !form.to} onClick={send}>
+            <Button disabled={busy || !form.to} onClick={send}>
               <Send className="mr-1.5 h-4 w-4" /> {busy ? "Envoi…" : "Envoyer"}
             </Button>
           </div>
