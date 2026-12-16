@@ -25,6 +25,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { AssociateScopeCard } from "@/components/settings/associate-scope-card";
+import { restrictedAccount } from "@/lib/auth/restricted";
 
 const thresholdsSchema = z.object({
   min_active_banks: z.number().int().min(0),
@@ -54,7 +55,7 @@ const TIMEZONES = [
 ];
 
 export default function SettingsPage() {
-  const { canWrite, isAdmin } = useAuth();
+  const { canWrite, isAdmin, viewEmail } = useAuth();
   const [settings, setSettings] = useState<AppSettings | null>(null);
   const [healthRules, setHealthRules] = useState<SystemHealthRule[]>([]);
   const [loading, setLoading] = useState(true);
@@ -374,7 +375,8 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
-        <AssociateScopeCard isAdmin={isAdmin} icon={<Handshake className="h-4 w-4 text-indigo-600" />} />
+        {/* Le périmètre Venom de l'associé touche aux ventes : fermé aux comptes à périmètre réduit (Blair). */}
+        {!restrictedAccount(viewEmail) && <AssociateScopeCard isAdmin={isAdmin} icon={<Handshake className="h-4 w-4 text-indigo-600" />} />}
 
         <Card>
           <CardHeader>

@@ -13,6 +13,7 @@ import { EnvBadge } from "@/components/layout/env-badge";
 import { ThemeToggle } from "@/components/layout/theme-toggle";
 import { TimezoneClocks } from "@/components/layout/timezone-clocks";
 import { useAuth } from "@/lib/auth/auth-context";
+import { RESTRICTED_ACCOUNTS, restrictedAccount } from "@/lib/auth/restricted";
 import { ShellSkeleton } from "@/components/shared/page-states";
 import { cn } from "@/lib/utils";
 
@@ -54,7 +55,10 @@ function initials(name: string | undefined) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user, loading, isAdmin, isAssociate, isAssistant, isCloser, previewAssociate, setPreviewAssociate } = useAuth();
+  const { user, loading, isAdmin, isAssociate, isAssistant, isCloser, previewAssociate, setPreviewAssociate, viewAs, setViewAs, viewEmail } = useAuth();
+  // Un compte à périmètre réduit (Blair), ou l'admin dans sa vue : sa page d'accueil quand une page lui est fermée.
+  const restrictedHome = restrictedAccount(viewEmail)?.home;
+  const viewing = viewAs ? restrictedAccount(viewAs) : null;
   const router = useRouter();
   const pathname = usePathname();
   // L'assistante (Noah) : sa page de tâches et l'espace Moosha, rien d'autre.
@@ -65,7 +69,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     (isCloser && !(pathname === CLOSER_HOME || pathname?.startsWith(`${CLOSER_HOME}/`) || pathname === "/journal")) ||
     (isAssistant && !assistantAllowed) ||
     // Les pages retirées à ce compte (Process, Ecosystem pour Alexander) : retour à l'accueil.
-    isHiddenFor(user?.email, pathname ?? "") ||
+    isHiddenFor(viewEmail, pathname ?? "") ||
     (isAssociate &&
       !(pathname === ASSOCIATE_HOME || pathname?.startsWith(`${ASSOCIATE_HOME}/`) || ASSOCIATE_EXTRA.some((path) => pathname === path || pathname?.startsWith(`${path}/`))));
   // Le pipeline produits est un tableau façon Airtable : il prend toute la largeur de l'écran.
@@ -99,8 +103,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [loading, user, router]);
 
   useEffect(() => {
-    if (confined) router.replace(isCloser ? CLOSER_HOME : isAssistant ? ASSISTANT_HOME : ASSOCIATE_HOME);
-  }, [confined, router, isCloser, isAssistant]);
+    if (confined) router.replace(isCloser ? CLOSER_HOME : isAssistant ? ASSISTANT_HOME : restrictedHome ?? ASSOCIATE_HOME);
+  }, [confined, router, isCloser, isAssistant, restrictedHome]);
 
   useEffect(() => {
     try {
@@ -150,7 +154,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           style={{ viewTransitionName: "app-sidebar" } as React.CSSProperties}
         >
           {/* Remontée à chaque changement de vue (admin ↔ Vue Alison) : ses sections dépliées repartent de la bonne barre. */}
-          <Sidebar key={menu} onCollapse={() => setDesktopOpen(false)} />
+          <Sidebar key={`${menu}:${viewEmail ?? ""}`} onCollapse={() => setDesktopOpen(false)} />
         </div>
       </div>
 
@@ -161,7 +165,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClick={() => setMobileOpen(false)}
           />
           <div className="animate-drawer-in safe-drawer absolute left-0 top-0 h-full">
-            <Sidebar key={menu} onNavigate={() => setMobileOpen(false)} />
+            <Sidebar key={`${menu}:${viewEmail ?? ""}`} onNavigate={() => setMobileOpen(false)} />
           </div>
         </div>
       ) : null}
@@ -227,6 +231,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </>
             )}
 
+            {/* L'admin : voir le CRM comme Blair (son menu, ses pages), et revenir à sa vue. */}
+            {isAdmin &&
+              Object.entries(RESTRICTED_ACCOUNTS).map(([email, account]) => (
+                <button
+                  key={email}
+                  type="button"
+                  onClick={() => {
+                    const on = viewAs !== email;
+                    setViewAs(on ? email : null);
+                    if (on) router.push(account.home);
+                  }}
+                  className={cn("pill-btn shrink-0 px-2.5 text-[12px] font-semibold", viewAs === email && "!bg-amber-400 !text-slate-900")}
+                  title={viewAs === email ? "Revenir à ma vue admin" : `Voir le CRM comme ${account.label}`}
+                >
+                  {viewAs === email ? "Ma vue" : `Vue ${account.label}`}
+                </button>
+              ))}
+
             <RefreshButton />
 
             <ThemeToggle />
@@ -245,6 +267,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavProgress />
           </header>
         </div>
+
+        {viewing ? (
+          <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-2xl bg-amber-400 px-3 py-2 text-[12px] text-slate-900 shadow-sm sm:mx-4">
+            <span className="font-bold">Vue {viewing.label}</span>
+            <span>Tu vois le menu et les pages de {viewing.label}. Les ventes, profits, Meta Ads, trésorerie, profit calculator, grille fournisseur et Shop & clients lui sont fermés.</span>
+            <button
+              type="button"
+              onClick={() => setViewAs(null)}
+              className="ml-auto rounded-full bg-slate-900/10 px-3 py-1 text-[11px] font-semibold hover:bg-slate-900/20"
+            >
+              Revenir à ma vue
+            </button>
+          </div>
+        ) : null}
 
         {previewAssociate ? (
           <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-2xl bg-indigo-600 px-3 py-2 text-[12px] text-white shadow-sm sm:mx-4" data-preview-banner>

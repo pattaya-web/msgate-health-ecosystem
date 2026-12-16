@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, ExternalLink, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, NotebookPen, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
+import { RESTRICTED_ACCOUNTS } from "@/lib/auth/restricted";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { KieCredit } from "@/components/layout/kie-credit";
 import { setUiLang, useUiLang } from "@/components/i18n/dom-translator";
@@ -266,7 +267,11 @@ const ADMIN_SECTIONS: NavSection[] = [
 ];
 
 /** Pages retirées du menu et fermées pour certains comptes (identifiant de connexion) : Alexander n'a ni Process ni Ecosystem. */
-const HIDDEN_PAGES: Record<string, string[]> = { alexander: ["/process", "/ecosystem"] };
+const HIDDEN_PAGES: Record<string, string[]> = {
+  alexander: ["/process", "/ecosystem"],
+  // Les comptes à périmètre réduit (Blair) : leurs pages fermées, aussi refusées côté API.
+  ...Object.fromEntries(Object.entries(RESTRICTED_ACCOUNTS).map(([email, account]) => [email, account.pages])),
+};
 
 /** Vrai si cette adresse fait partie des pages retirées à ce compte (Process couvre aussi les SOP). */
 export function isHiddenFor(email: string | undefined, pathname: string) {
@@ -458,7 +463,7 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout, isAssociate, isAssistant, isCloser, isAdmin } = useAuth();
+  const { user, logout, isAssociate, isAssistant, isCloser, isAdmin, viewEmail } = useAuth();
   const realAssociate = user?.role === "associate";
   // Associé : le menu de l'associé ; l'admin : le sien, rangé pareil. Ni l'un ni l'autre ne se réordonne.
   const kind: MenuKind = isCloser ? "closer" : isAssistant ? "assistant" : isAssociate ? "associate" : isAdmin ? "admin" : "default";
@@ -467,7 +472,7 @@ export function Sidebar({
   const [sections, setSections] = useState<NavSection[]>(() => (realAssociate ? ASSOCIATE_SECTIONS : applyOrder(loadOrder())));
   const visible = withoutHidden(
     kind === "closer" ? CLOSER_SECTIONS : kind === "assistant" ? ASSISTANT_SECTIONS : kind === "associate" ? ASSOCIATE_SECTIONS : kind === "admin" ? ADMIN_SECTIONS : sections,
-    user?.email
+    viewEmail
   );
   const [custom, setCustom] = useState<boolean>(() => !realAssociate && loadOrder() !== null);
   // La barre est remontée à chaque changement de vue (clé posée dans AppShell) : les sections dépliées repartent de la bonne liste.

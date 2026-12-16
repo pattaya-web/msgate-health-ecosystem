@@ -55,6 +55,7 @@ export async function proxy(request: NextRequest) {
       cookieValue: request.cookies.get(SESSION_COOKIE)?.value ?? null,
       secret: getAuthSecret(),
       fallbackProtocol: request.nextUrl.protocol.replace(/:$/, ""),
+      search: request.nextUrl.search,
     });
     if (decision.kind === "deny") return NextResponse.json({ error: decision.message }, { status: decision.status });
     // L'assistante travaille toujours dans l'espace Moosha : imposé ici, pas laissé au navigateur.

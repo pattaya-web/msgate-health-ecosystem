@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { restrictedAccount } from "@/lib/auth/restricted";
 import type { AppUser } from "@/types";
 
 interface AuthContextValue {
@@ -18,11 +19,17 @@ interface AuthContextValue {
   /** L'admin regarde l'application comme l'associé la voit. */
   previewAssociate: boolean;
   setPreviewAssociate: (on: boolean) => void;
+  /** L'admin regarde le CRM comme un compte à périmètre réduit (« Vue Blair ») : son identifiant, ou null. */
+  viewAs: string | null;
+  setViewAs: (email: string | null) => void;
+  /** Le compte dont on montre le menu et les pages : celui regardé par l'admin, sinon le sien. */
+  viewEmail: string | undefined;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 const STORAGE_KEY = "msgate_auth_user";
 const PREVIEW_KEY = "msgate-preview-associate";
+const VIEW_AS_KEY = "msgate-view-as";
 
 /**
  * L'état de connexion côté interface.
@@ -43,6 +50,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return localStorage.getItem(PREVIEW_KEY) === "1";
     } catch {
       return false;
+    }
+  });
+
+  const [viewAs, setViewAsState] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return localStorage.getItem(VIEW_AS_KEY);
+    } catch {
+      return null;
     }
   });
 
@@ -98,6 +114,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isAssistant: user?.role === "assistant",
       isCloser: user?.role === "closer",
       previewAssociate: false,
+      // Seul l'admin peut regarder par les yeux d'un autre compte, et seulement un compte à périmètre réduit connu.
+      viewAs: user?.role === "admin" && restrictedAccount(viewAs) ? viewAs : null,
+      setViewAs(email) {
+        setViewAsState(email);
+        try {
+          if (email) localStorage.setItem(VIEW_AS_KEY, email);
+          else localStorage.removeItem(VIEW_AS_KEY);
+        } catch {
+          // la vue tient pour la session
+        }
+      },
+      viewEmail: user?.role === "admin" && restrictedAccount(viewAs) ? (viewAs ?? undefined) : user?.email,
       setPreviewAssociate(on) {
         void on;
         setPreview(false);
@@ -138,7 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         void fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
       },
     }),
-    [user, loading, preview]
+    [user, loading, preview, viewAs]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,3 +1,4 @@
+import { isApiClosedFor } from "@/lib/auth/restricted";
 import { verifySession, type SessionUser } from "@/lib/auth/session";
 
 /**
@@ -28,6 +29,8 @@ export type GuardInput = {
   secret: string | null;
   /** Le schéma vu par Next quand aucun en-tête x-forwarded-proto n'est posé (« http » ou « https »). */
   fallbackProtocol: string;
+  /** La chaîne de requête (« ?ws=moosha »), pour l'espace demandé. */
+  search?: string;
 };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -161,6 +164,12 @@ export function apiGuard(input: GuardInput): GuardDecision {
 
   if (user.role === "assistant" && !isAssistantApi(input.pathname)) {
     return { kind: "deny", status: 403, message: "Accès limité à l'espace Moosha" };
+  }
+
+  // Les comptes admin à périmètre réduit (Blair) : ventes, profits, Meta Ads, trésorerie… fermés (src/lib/auth/restricted.ts).
+  const workspace = (input.headers.get("x-msgate-workspace") ?? new URLSearchParams(input.search ?? "").get("ws") ?? "").trim().toLowerCase() || null;
+  if (isApiClosedFor(user.email, input.pathname, workspace)) {
+    return { kind: "deny", status: 403, message: "Cette partie n'est pas ouverte à ton compte" };
   }
 
   if (user.role === "associate" && !isAssociateApi(method, input.pathname)) {
