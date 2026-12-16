@@ -61,8 +61,8 @@ export function RelaisBoard() {
   return (
     <div className="mx-auto w-full max-w-[1400px] px-4 py-6 sm:px-6">
       <PageHeader
-        title="Relais"
-        description="Les boîtes de prospection, la liste de destinataires et les envois, au même endroit."
+        title="Boîte mail IBOs"
+        description="Les boîtes mail des IBOs, la liste de destinataires et les envois, au même endroit."
         actions={
           tab === "envois" ? (
             <Button onClick={() => setSendOpen(true)} disabled={!usable.length || !data.recipients}>
@@ -134,7 +134,7 @@ function Envois({ data, running, onChange }: { data: Overview; running: Campaign
       {!data.accounts.length ? (
         <Surface plain className="p-10 text-center">
           <p className="font-medium text-slate-900 dark:text-slate-100">Commence par connecter une boîte mail</p>
-          <p className="mt-1 text-[13px] text-slate-500">Onglet « Boîtes mail » : adresse et mot de passe, Relais trouve le reste.</p>
+          <p className="mt-1 text-[13px] text-slate-500">Onglet « Boîtes mail » : adresse et mot de passe, le reste est trouvé tout seul.</p>
         </Surface>
       ) : null}
 

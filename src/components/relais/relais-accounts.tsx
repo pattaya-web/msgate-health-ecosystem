@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Loader2, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -51,7 +51,7 @@ export function RelaisAccounts({ accounts, onChange }: { accounts: AccountView[]
   }
 
   async function remove(account: AccountView) {
-    if (!window.confirm(`Retirer ${account.address} de Relais ? La boîte mail elle-même n'est pas touchée.`)) return;
+    if (!window.confirm(`Retirer ${account.address} de la liste ? La boîte mail elle-même n'est pas touchée.`)) return;
     try {
       await api("/api/relais/accounts", { method: "DELETE", body: JSON.stringify({ id: account.id }) });
       toast.success("Boîte retirée.");
@@ -63,87 +63,173 @@ export function RelaisAccounts({ accounts, onChange }: { accounts: AccountView[]
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] text-slate-500 dark:text-slate-400">
-          Adresse et mot de passe suffisent : les serveurs sont trouvés d&apos;après les MX du domaine.
-        </p>
-        <Button onClick={() => setAdding(true)}>
-          <Plus className="mr-1.5 h-4 w-4" /> Ajouter une boîte
-        </Button>
-      </div>
+      <QuickAdd onDone={onChange} onAdvanced={() => setAdding(true)} />
 
       {!accounts.length ? (
         <Surface plain className="p-10 text-center">
           <p className="font-medium text-slate-900 dark:text-slate-100">Aucune boîte pour l&apos;instant</p>
-          <p className="mt-1 text-[13px] text-slate-500">Ajoute la première adresse : Relais la lit en IMAP et envoie en SMTP.</p>
+          <p className="mt-1 text-[13px] text-slate-500">Ajoute la première ligne au-dessus : nom de l&apos;IBO, adresse, mot de passe, Entrée.</p>
         </Surface>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {accounts.map((account) => {
-            const status = STATUS[account.status] ?? STATUS.inconnu;
-            return (
-              <Surface key={account.id} plain className="p-4">
-                <div className="flex items-start gap-3">
-                  <span
-                    className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white"
-                    style={{ background: account.color }}
-                  >
-                    {account.name.slice(0, 2).toUpperCase()}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-slate-900 dark:text-slate-100">{account.name}</p>
-                    <p className="truncate text-[13px] text-slate-500">{account.address}</p>
-                  </div>
-                  {!account.active ? (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-500 dark:bg-slate-800">En pause</span>
-                  ) : null}
-                </div>
-
-                <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-slate-500">
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className={`h-2 w-2 rounded-full ${status.dot}`} /> {status.label}
-                  </span>
-                  <span>
-                    {account.sentToday} / {account.effective.dailyCap} envoyés aujourd&apos;hui
-                  </span>
-                  {account.unread > 0 ? <span className="font-medium text-slate-700 dark:text-slate-300">{account.unread} non lus</span> : null}
-                </div>
-
-                {account.lastError ? (
-                  <p className="mt-2.5 rounded-lg bg-rose-50 px-2.5 py-2 text-[12px] leading-relaxed text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
-                    {account.lastError}
-                  </p>
-                ) : account.lastSyncAt ? (
-                  <p className="mt-2.5 text-[11px] text-slate-400">Relevée à {shortDate(account.lastSyncAt)}</p>
-                ) : null}
-
-                <div className="mt-3.5 flex flex-wrap gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
-                  <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => act(account, "sync")}>
-                    {busy === account.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
-                    <span className="ml-1.5">Relever</span>
-                  </Button>
-                  <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => act(account, "test")}>
-                    Tester
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => setEditing(account)}>
-                    Modifier
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => toggle(account)}>
-                    {account.active ? "Mettre en pause" : "Réactiver"}
-                  </Button>
-                  <Button size="sm" variant="ghost" className="ml-auto text-rose-600" onClick={() => remove(account)}>
-                    Retirer
-                  </Button>
-                </div>
-              </Surface>
-            );
-          })}
-        </div>
+        <Surface plain className="overflow-x-auto p-0">
+          <table className="w-full min-w-[860px] text-[13px]">
+            <thead>
+              <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
+                <th className="px-4 py-2.5 font-medium">IBO</th>
+                <th className="px-3 py-2.5 font-medium">Boîte mail</th>
+                <th className="px-3 py-2.5 font-medium">Statut</th>
+                <th className="px-3 py-2.5 font-medium">Envoyés aujourd&apos;hui</th>
+                <th className="px-3 py-2.5 font-medium">Non lus</th>
+                <th className="px-4 py-2.5" />
+              </tr>
+            </thead>
+            <tbody>
+              {accounts.map((account) => {
+                const status = STATUS[account.status] ?? STATUS.inconnu;
+                return (
+                  <tr key={account.id} className="border-b border-slate-100 align-top last:border-0 dark:border-slate-800">
+                    <td className="px-4 py-3">
+                      <span className="flex items-center gap-2 font-medium text-slate-900 dark:text-slate-100">
+                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: account.color }} />
+                        {account.name}
+                        {!account.active ? (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-normal text-slate-500 dark:bg-slate-800">En pause</span>
+                        ) : null}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className="text-slate-600 dark:text-slate-300">{account.address}</span>
+                      {account.lastError ? (
+                        <p className="mt-1.5 max-w-md rounded-lg bg-rose-50 px-2.5 py-1.5 text-[12px] leading-relaxed text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+                          {account.lastError}
+                        </p>
+                      ) : account.lastSyncAt ? (
+                        <p className="mt-1 text-[11px] text-slate-400">Relevée à {shortDate(account.lastSyncAt)}</p>
+                      ) : null}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                        <span className={`h-2 w-2 rounded-full ${status.dot}`} /> {status.label}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
+                      {account.sentToday} / {account.effective.dailyCap}
+                    </td>
+                    <td className="px-3 py-3">
+                      {account.unread > 0 ? <span className="font-medium text-slate-900 dark:text-slate-100">{account.unread}</span> : <span className="text-slate-400">0</span>}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <div className="flex justify-end gap-1.5">
+                        <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => act(account, "sync")} title="Relever les messages">
+                          {busy === account.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                        </Button>
+                        <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => act(account, "test")}>
+                          Tester
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => setEditing(account)}>
+                          Modifier
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => toggle(account)}>
+                          {account.active ? "Pause" : "Réactiver"}
+                        </Button>
+                        <Button size="sm" variant="ghost" className="text-rose-600" onClick={() => remove(account)}>
+                          Retirer
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </Surface>
       )}
 
       {adding ? <AddAccount onClose={() => setAdding(false)} onDone={onChange} /> : null}
       {editing ? <EditAccount key={editing.id} account={editing} onClose={() => setEditing(null)} onDone={onChange} /> : null}
     </div>
+  );
+}
+
+/**
+ * Ajout rapide, une ligne par IBO : nom, adresse, mot de passe, Entrée.
+ * La ligne se vide tout de suite pour enchaîner le compte suivant ; le test de
+ * connexion (IMAP puis SMTP) tourne derrière et son résultat arrive en notification.
+ */
+function QuickAdd({ onDone, onAdvanced }: { onDone: () => void; onAdvanced: () => void }) {
+  const [name, setName] = useState("");
+  const [address, setAddress] = useState("");
+  const [password, setPassword] = useState("");
+  const [pending, setPending] = useState<string[]>([]);
+  const nameRef = useRef<HTMLInputElement>(null);
+
+  async function add(event: React.FormEvent) {
+    event.preventDefault();
+    const entry = { name: name.trim(), address: address.trim().toLowerCase(), password };
+    if (!entry.address.includes("@") || !entry.password) {
+      toast.error("Il faut l'adresse et le mot de passe.");
+      return;
+    }
+    setName("");
+    setAddress("");
+    setPassword("");
+    nameRef.current?.focus();
+    setPending((list) => [...list, entry.address]);
+    try {
+      const result = await api<{ connected: boolean; error?: string | null }>("/api/relais/accounts", {
+        method: "POST",
+        body: JSON.stringify({ address: entry.address, password: entry.password, name: entry.name || undefined }),
+      });
+      if (result.connected) toast.success(`${entry.name || entry.address} : boîte connectée.`);
+      else toast.error(`${entry.address} : ${result.error ?? "ajoutée, mais la connexion a échoué."}`);
+    } catch (error) {
+      toast.error(`${entry.address} : ${error instanceof Error ? error.message : "ajout impossible"}`);
+    } finally {
+      setPending((list) => list.filter((item) => item !== entry.address));
+      onDone();
+    }
+  }
+
+  return (
+    <Surface plain className="p-4">
+      <form onSubmit={add} className="grid gap-2 md:grid-cols-[1fr_1.3fr_1fr_auto]">
+        <Input ref={nameRef} value={name} onChange={(event) => setName(event.target.value)} placeholder="Nom de l'IBO" aria-label="Nom de l'IBO" />
+        <Input
+          type="email"
+          value={address}
+          onChange={(event) => setAddress(event.target.value)}
+          placeholder="Adresse e-mail"
+          aria-label="Adresse e-mail"
+          autoComplete="off"
+        />
+        <Input
+          type="password"
+          value={password}
+          onChange={(event) => setPassword(event.target.value)}
+          placeholder="Mot de passe"
+          aria-label="Mot de passe"
+          autoComplete="new-password"
+        />
+        <Button type="submit">
+          <Plus className="mr-1.5 h-4 w-4" /> Ajouter un compte
+        </Button>
+      </form>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-500">
+        <span>Entrée pour valider : la ligne se vide, tu enchaînes le compte suivant. Les serveurs sont trouvés tout seuls.</span>
+        <button type="button" onClick={onAdvanced} className="underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-300">
+          Serveurs à la main
+        </button>
+      </div>
+      {pending.length ? (
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          {pending.map((item) => (
+            <span key={item} className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[12px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <Loader2 className="h-3 w-3 animate-spin" /> {item} · connexion…
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </Surface>
   );
 }
 
@@ -192,7 +278,7 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
     <Dialog open onOpenChange={(value) => !value && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Ajouter une boîte</DialogTitle>
+          <DialogTitle>Ajouter un compte (serveurs à la main)</DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           <div>

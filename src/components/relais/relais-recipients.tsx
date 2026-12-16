@@ -157,7 +157,7 @@ export function RelaisRecipients({ onChange }: { onChange: () => void }) {
       ) : !shown.length ? (
         <Surface plain className="p-10 text-center">
           <p className="font-medium text-slate-900 dark:text-slate-100">{search || filter ? "Rien ne correspond" : "Aucun destinataire"}</p>
-          {!search && !filter ? <p className="mt-1 text-[13px] text-slate-500">Colle ta liste d&apos;un coup : Relais repère les adresses tout seul.</p> : null}
+          {!search && !filter ? <p className="mt-1 text-[13px] text-slate-500">Colle ta liste d&apos;un coup : les adresses sont repérées toutes seules.</p> : null}
         </Surface>
       ) : (
         <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
@@ -258,7 +258,7 @@ function AddRecipients({ onClose, onDone }: { onClose: () => void; onDone: () =>
               placeholder={'jean@exemple.com\nmarie@boite.fr;Marie Dupont;Boîte SARL\n"Paul Durand" <paul@societe.com>'}
             />
             <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
-              Une adresse par ligne. Relais la trouve où qu&apos;elle soit, puis le nom et la société s&apos;ils suivent, séparés
+              Une adresse par ligne, trouvée où qu&apos;elle soit, puis le nom et la société s&apos;ils suivent, séparés
               par <code>;</code> ou <code>,</code>. Les doublons sont ignorés.
             </p>
           </div>

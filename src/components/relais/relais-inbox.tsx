@@ -143,32 +143,28 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex flex-wrap gap-1.5">
-          {accounts.map((account) => (
-            <button
-              key={account.id}
-              onClick={() => {
-                setAccountId(account.id);
-                setFolder("");
-                setOpened(null);
-                setOpenId(null);
-                setLoading(true);
-              }}
-              className={cn(
-                "flex items-center gap-2 rounded-full py-1.5 pl-2.5 pr-3.5 text-[13px] transition",
-                accountId === account.id ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300",
-              )}
-            >
-              <span className="h-2 w-2 rounded-full" style={{ background: account.color }} />
-              {account.name}
-              {account.unread > 0 ? (
-                <span className={cn("rounded-full px-1.5 text-[11px] font-semibold", accountId === account.id ? "bg-white/20" : "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900")}>
-                  {account.unread}
-                </span>
-              ) : null}
-            </button>
-          ))}
-        </div>
+        <label className="flex items-center gap-2 text-[13px] text-slate-500">
+          <span className="font-medium text-slate-700 dark:text-slate-300">Boîte mail IBO</span>
+          <select
+            value={accountId}
+            onChange={(event) => {
+              setAccountId(event.target.value);
+              setFolder("");
+              setOpened(null);
+              setOpenId(null);
+              setLoading(true);
+            }}
+            className="h-9 min-w-[260px] rounded-xl border border-slate-200 bg-white px-3 text-[13px] text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+          >
+            {accounts.map((account) => (
+              <option key={account.id} value={account.id}>
+                {account.name} · {account.address}
+                {account.status === "erreur" ? " (erreur de connexion)" : ""}
+                {account.unread > 0 ? ` · ${account.unread} non lu${account.unread > 1 ? "s" : ""}` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="ml-auto flex gap-2">
           <Button size="sm" variant="outline" onClick={sync} disabled={syncing}>
             {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}

@@ -78,7 +78,6 @@ export const SECTIONS: NavSection[] = [
     label: "Clients & risque",
     items: [
       { href: "/sav", label: "SAV", icon: Mail },
-      { href: "/relais", label: "Relais · prospection", icon: Send },
       { href: "/alerts-rdr", label: "Alertes RDR · Ethoca", icon: ShieldAlert },
     ],
   },
@@ -216,6 +215,7 @@ const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: "/closer", label: "Closer Agenda", icon: CalendarClock },
       { href: "/closer/leads", label: "Leads IBO", icon: Phone },
+      { href: "/relais", label: "Boîte mail IBOs", icon: Send },
     ],
   },
   {
