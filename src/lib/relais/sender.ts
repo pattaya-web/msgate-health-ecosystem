@@ -158,6 +158,8 @@ async function tick() {
         next.status = "envoye";
         next.sentAt = new Date().toISOString();
         campaign.lastError = null;
+        const { logSent } = await import("@/lib/relais/store");
+        await logSent(account.id, [next.email]);
       } catch (error) {
         const message = humanError(error);
         next.status = "echec";

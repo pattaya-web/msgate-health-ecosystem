@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Loader2, Paperclip, PenSquare, RefreshCw, Star, Trash2 } from "lucide-react";
+import { Forward, Inbox, Loader2, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, Send, Star, Trash2, X, Hourglass, CheckCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,7 +12,8 @@ import { api, shortDate, type AccountView } from "@/components/relais/shared";
 import { cn } from "@/lib/utils";
 import type { RelaisAttachment, RelaisFolder, RelaisMessage, RelaisTemplate } from "@/lib/relais/types";
 
-type ListMessage = Omit<RelaisMessage, "bodyHtml" | "bodyText">;
+type ListMessage = Omit<RelaisMessage, "bodyHtml" | "bodyText"> & { toAnswer?: boolean; fromContact?: boolean };
+type Counts = { unread: number; sent: number; awaiting: number; replied: number };
 
 const FOLDER_LABEL: Record<string, string> = {
   inbox: "Boîte de réception",
@@ -28,15 +29,29 @@ type Draft = {
   html: string;
   attachments: RelaisAttachment[];
   replyToId?: string;
-  quote?: string;
 };
 
-/** L'onglet « Boîte » : les mails de toutes les boîtes, une bascule par clic. */
-export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; templates: RelaisTemplate[] }) {
-  const [accountId, setAccountId] = useState<string>(accounts[0]?.id ?? "");
+type Menu = { x: number; y: number; message: ListMessage };
+
+/** La boîte mail d'un IBO : ses dossiers, ses mails, répondre en un clic. */
+export function RelaisInbox({
+  account,
+  accounts,
+  templates,
+  picker,
+  onChange,
+}: {
+  account: AccountView;
+  accounts: AccountView[];
+  templates: RelaisTemplate[];
+  picker: React.ReactNode;
+  onChange: () => void;
+}) {
+  const accountId = account.id;
   const [folder, setFolder] = useState("");
   const [folders, setFolders] = useState<RelaisFolder[]>([]);
   const [messages, setMessages] = useState<ListMessage[]>([]);
+  const [counts, setCounts] = useState<Counts | null>(null);
   const [search, setSearch] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -44,21 +59,22 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
 
   const load = useCallback(
     async (options: { force?: boolean } = {}) => {
-      if (!accountId) return;
       try {
         const params = new URLSearchParams({ account: accountId });
         if (folder) params.set("folder", folder);
         if (search.trim()) params.set("q", search.trim());
         if (unreadOnly) params.set("unread", "1");
         if (options.force) params.set("force", "1");
-        const data = await api<{ folders: RelaisFolder[]; folder?: string; messages: ListMessage[]; error: string | null }>(
+        const data = await api<{ folders: RelaisFolder[]; folder?: string; messages: ListMessage[]; counts?: Counts; error: string | null }>(
           `/api/relais/messages?${params}`,
         );
         setFolders(data.folders);
         setMessages(data.messages);
+        if (data.counts) setCounts(data.counts);
         if (!folder && data.folder) setFolder(data.folder);
         if (data.error) toast.error(data.error);
       } catch (error) {
@@ -76,8 +92,14 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
     return () => clearTimeout(timer);
   }, [load]);
 
+  // Les nouveaux mails arrivent sans recharger la page.
   useEffect(() => {
-    if (!openId || !accountId) return;
+    const timer = setInterval(() => void load(), 60_000);
+    return () => clearInterval(timer);
+  }, [load]);
+
+  useEffect(() => {
+    if (!openId) return;
     void (async () => {
       try {
         const data = await api<{ message: RelaisMessage }>(`/api/relais/messages?account=${accountId}&id=${encodeURIComponent(openId)}`);
@@ -85,6 +107,7 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
         if (!data.message.seen) {
           await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: openId, seen: true }) });
           setMessages((list) => list.map((item) => (item.id === openId ? { ...item, seen: true } : item)));
+          setCounts((current) => (current ? { ...current, unread: Math.max(0, current.unread - 1) } : current));
         }
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "Message illisible");
@@ -92,106 +115,195 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
     })();
   }, [openId, accountId]);
 
+  // Le menu du clic droit se ferme au clic ailleurs, au défilement ou avec Échap.
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && close();
+    window.addEventListener("click", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [menu]);
+
   async function sync() {
     setSyncing(true);
     await load({ force: true });
     setSyncing(false);
+    onChange();
   }
 
-  async function flag(message: RelaisMessage) {
+  function goFolder(path: string) {
+    setFolder(path);
+    setOpened(null);
+    setOpenId(null);
+  }
+
+  function reply(message: ListMessage) {
+    setDraft({
+      to: message.fromEmail ?? "",
+      subject: /^re\s*:/i.test(message.subject) ? message.subject : `Re: ${message.subject}`,
+      html: "",
+      attachments: [],
+      replyToId: message.id,
+    });
+  }
+
+  async function setSeen(message: ListMessage, seen: boolean) {
+    try {
+      await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: message.id, seen }) });
+      setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, seen, toAnswer: seen ? item.toAnswer && item.fromContact : !item.answered } : item)));
+      setCounts((current) => (current ? { ...current, unread: Math.max(0, current.unread + (seen ? -1 : 1)) } : current));
+      if (!seen && openId === message.id) {
+        setOpened(null);
+        setOpenId(null);
+      }
+      onChange();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Action impossible");
+    }
+  }
+
+  async function flag(message: ListMessage) {
     try {
       await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: message.id, flagged: !message.flagged }) });
-      setOpened({ ...message, flagged: !message.flagged });
       setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, flagged: !message.flagged } : item)));
+      if (opened?.id === message.id) setOpened({ ...opened, flagged: !message.flagged });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Action impossible");
     }
   }
 
-  async function markUnread(message: RelaisMessage) {
-    try {
-      await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: message.id, seen: false }) });
-      setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, seen: false } : item)));
-      setOpened(null);
-      setOpenId(null);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Action impossible");
-    }
-  }
-
-  async function remove(message: RelaisMessage) {
-    if (!window.confirm("Mettre ce message à la corbeille de la boîte ?")) return;
+  async function remove(message: ListMessage) {
+    if (!window.confirm("Mettre ce message à la corbeille ?")) return;
     try {
       await api("/api/relais/messages", { method: "DELETE", body: JSON.stringify({ accountId, id: message.id }) });
       setMessages((list) => list.filter((item) => item.id !== message.id));
-      setOpened(null);
-      setOpenId(null);
+      if (openId === message.id) {
+        setOpened(null);
+        setOpenId(null);
+      }
       toast.success("Message supprimé.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Suppression impossible");
     }
   }
 
-  if (!accounts.length) {
-    return (
-      <p className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center text-[13px] text-slate-500 dark:border-slate-700">
-        Ajoute une boîte dans l&apos;onglet « Boîtes mail » pour voir les messages ici.
+  const inboxPath = folders.find((item) => item.role === "inbox")?.path;
+  const sentPath = folders.find((item) => item.role === "sent")?.path;
+  const toAnswer = messages.filter((message) => message.toAnswer);
+  const others = messages.filter((message) => !message.toAnswer);
+
+  const row = (message: ListMessage) => (
+    <div
+      key={message.id}
+      role="button"
+      tabIndex={0}
+      onClick={() => {
+        setOpened(null);
+        setOpenId(message.id);
+      }}
+      onKeyDown={(event) => event.key === "Enter" && setOpenId(message.id)}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setMenu({ x: Math.min(event.clientX, window.innerWidth - 220), y: Math.min(event.clientY, window.innerHeight - 260), message });
+      }}
+      className={cn(
+        "group relative w-full cursor-pointer rounded-xl border px-3.5 py-3 text-left transition",
+        openId === message.id
+          ? "border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40"
+          : message.toAnswer
+            ? "border-blue-100 bg-white hover:border-blue-200 hover:bg-blue-50/50 dark:border-blue-950 dark:bg-slate-950 dark:hover:bg-blue-950/30"
+            : "border-transparent hover:border-slate-200 hover:bg-slate-50/70 dark:hover:border-slate-800 dark:hover:bg-slate-900/50",
+      )}
+    >
+      {message.toAnswer ? (
+        <span className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-blue-600 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-white">
+          Nouvel e-mail à répondre
+        </span>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", message.seen ? "bg-transparent" : "bg-blue-600")} title={message.seen ? undefined : "Non lu"} />
+        <span className={cn("min-w-0 flex-1 truncate text-[13.5px]", message.seen ? "text-slate-600 dark:text-slate-300" : "font-semibold text-slate-900 dark:text-slate-50")}>
+          {message.fromName || message.fromEmail || "(inconnu)"}
+        </span>
+        {message.flagged ? <Star className="h-3.5 w-3.5 shrink-0 fill-amber-400 text-amber-400" /> : null}
+        {message.answered ? <Reply className="h-3.5 w-3.5 shrink-0 text-green-600" aria-label="Répondu" /> : null}
+        <span className={cn("shrink-0 text-[11px]", message.seen ? "text-slate-400" : "font-semibold text-blue-600")}>{shortDate(message.date)}</span>
+      </div>
+      <p className={cn("mt-0.5 truncate pl-[18px] text-[13px]", message.seen ? "text-slate-600 dark:text-slate-400" : "font-medium text-slate-900 dark:text-slate-100")}>
+        {message.subject}
       </p>
-    );
-  }
+      <div className="flex items-center gap-2 pl-[18px] pr-9">
+        <p className="mt-0.5 min-w-0 flex-1 truncate text-[12px] text-slate-400">{message.snippet}</p>
+        {message.attachments.length ? <Paperclip className="h-3 w-3 shrink-0 text-slate-400" /> : null}
+      </div>
+      <button
+        type="button"
+        title="Répondre"
+        onClick={(event) => {
+          event.stopPropagation();
+          reply(message);
+        }}
+        className={cn(
+          "absolute bottom-2.5 right-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-blue-600 text-white shadow-md transition hover:bg-blue-700",
+          message.toAnswer ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+        )}
+      >
+        <Reply className="h-4 w-4" />
+      </button>
+    </div>
+  );
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2 text-[13px] text-slate-500">
-          <span className="font-medium text-slate-700 dark:text-slate-300">Boîte mail IBO</span>
-          <select
-            value={accountId}
-            onChange={(event) => {
-              setAccountId(event.target.value);
-              setFolder("");
-              setOpened(null);
-              setOpenId(null);
-              setLoading(true);
-            }}
-            className="h-9 min-w-[260px] rounded-xl border border-slate-200 bg-white px-3 text-[13px] text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-          >
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {account.name} · {account.address}
-                {account.status === "erreur" ? " (erreur de connexion)" : ""}
-                {account.unread > 0 ? ` · ${account.unread} non lu${account.unread > 1 ? "s" : ""}` : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="flex flex-wrap items-center gap-3">
+        {picker}
         <div className="ml-auto flex gap-2">
-          <Button size="sm" variant="outline" onClick={sync} disabled={syncing}>
-            {syncing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+          <Button variant="outline" onClick={sync} disabled={syncing}>
+            {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             <span className="ml-1.5">Relever</span>
           </Button>
-          <Button size="sm" onClick={() => setDraft({ to: "", subject: "", html: "", attachments: [] })}>
-            <PenSquare className="mr-1.5 h-3.5 w-3.5" /> Écrire
+          <Button className="bg-blue-600 hover:bg-blue-700" onClick={() => setDraft({ to: "", subject: "", html: "", attachments: [] })}>
+            <PenSquare className="mr-1.5 h-4 w-4" /> Écrire
           </Button>
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[180px_320px_1fr]">
+      <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+        <Counter
+          icon={Inbox}
+          label="Boîte de réception"
+          value={counts?.unread}
+          sub="non lus"
+          className="from-blue-600 to-blue-500"
+          active={folder === inboxPath}
+          onClick={() => inboxPath && goFolder(inboxPath)}
+        />
+        <Counter icon={Send} label="Envoyés" value={counts?.sent} sub="mails partis" className="from-violet-600 to-violet-500" active={folder === sentPath} onClick={() => sentPath && goFolder(sentPath)} />
+        <Counter icon={Hourglass} label="En attente de réponse" value={counts?.awaiting} sub="personnes" className="from-amber-500 to-orange-500" />
+        <Counter icon={CheckCheck} label="Ont répondu" value={counts?.replied} sub="personnes" className="from-green-600 to-green-500" />
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-[170px_360px_1fr]">
         <aside className="space-y-1">
           {folders.map((item) => (
             <button
               key={item.path}
-              onClick={() => {
-                setFolder(item.path);
-                setOpened(null);
-                setOpenId(null);
-              }}
+              onClick={() => goFolder(item.path)}
               className={cn(
                 "flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[13px] transition",
-                folder === item.path ? "bg-slate-100 font-medium dark:bg-slate-800" : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-900",
+                folder === item.path ? "bg-blue-600 font-medium text-white shadow-sm" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-900",
               )}
             >
-              <span className="truncate">{(item.role && FOLDER_LABEL[item.role]) || item.name}</span>
+              <span className="min-w-0 flex-1 truncate">{(item.role && FOLDER_LABEL[item.role]) || item.name}</span>
+              {item.role === "inbox" && counts?.unread ? (
+                <span className={cn("rounded-full px-1.5 text-[11px] font-semibold", folder === item.path ? "bg-white/25" : "bg-blue-600 text-white")}>{counts.unread}</span>
+              ) : null}
             </button>
           ))}
           {!folders.length ? <p className="px-3 text-[12px] text-slate-400">Relève la boîte pour voir les dossiers.</p> : null}
@@ -205,14 +317,14 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
               title="Non lus seulement"
               className={cn(
                 "shrink-0 rounded-lg border px-3 py-2 text-[12px]",
-                unreadOnly ? "border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300",
+                unreadOnly ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300",
               )}
             >
               Non lus
             </button>
           </div>
 
-          <div className="max-h-[calc(100vh-20rem)] space-y-1 overflow-y-auto pr-1">
+          <div className="max-h-[calc(100vh-22rem)] space-y-1 overflow-y-auto pr-1">
             {loading ? (
               <p className="px-2 text-[13px] text-slate-500">Chargement…</p>
             ) : !messages.length ? (
@@ -220,63 +332,64 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
                 {search || unreadOnly ? "Rien ne correspond." : "Aucun message ici."}
               </p>
             ) : (
-              messages.map((message) => (
-                <button
-                  key={message.id}
-                  onClick={() => {
-                    setOpened(null);
-                    setOpenId(message.id);
-                  }}
-                  className={cn(
-                    "w-full rounded-xl border px-3.5 py-3 text-left transition",
-                    openId === message.id ? "border-slate-300 bg-slate-50 dark:border-slate-700 dark:bg-slate-900" : "border-transparent hover:border-slate-200 hover:bg-slate-50/70 dark:hover:border-slate-800 dark:hover:bg-slate-900/50",
-                  )}
-                >
-                  <div className="flex items-baseline gap-2">
-                    <span className={cn("min-w-0 flex-1 truncate text-[13px]", message.seen ? "text-slate-600 dark:text-slate-300" : "font-semibold text-slate-900 dark:text-slate-100")}>
-                      {message.fromName || message.fromEmail || "(inconnu)"}
-                    </span>
-                    {message.flagged ? <Star className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400" /> : null}
-                    <span className="shrink-0 text-[11px] text-slate-400">{shortDate(message.date)}</span>
-                  </div>
-                  <p className={cn("mt-0.5 truncate text-[13px]", message.seen ? "text-slate-600 dark:text-slate-400" : "font-medium text-slate-900 dark:text-slate-100")}>
-                    {message.subject}
-                  </p>
-                  <p className="mt-0.5 truncate text-[12px] text-slate-400">{message.snippet}</p>
-                </button>
-              ))
+              <>
+                {toAnswer.length ? (
+                  <p className="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wide text-blue-600">À répondre · {toAnswer.length}</p>
+                ) : null}
+                {toAnswer.map(row)}
+                {toAnswer.length && others.length ? <p className="px-1 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Tous les e-mails</p> : null}
+                {others.map(row)}
+              </>
             )}
           </div>
         </div>
 
         <div className="min-w-0">
           {!opened ? (
-            <div className="flex h-full min-h-80 items-center justify-center rounded-xl border border-dashed border-slate-200 text-[13px] text-slate-400 dark:border-slate-700">
+            <div className="flex h-full min-h-80 flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-slate-200 text-[13px] text-slate-400 dark:border-slate-700">
+              <Mail className="h-6 w-6" />
               Choisis un message à lire.
+              <span className="text-[12px]">Clic droit sur un mail : répondre, lu / non lu, supprimer.</span>
             </div>
           ) : (
-            <article className="rounded-xl border border-slate-200 dark:border-slate-800">
+            <article className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
               <header className="border-b border-slate-100 p-4 dark:border-slate-800">
-                <div className="flex flex-wrap items-start gap-2">
-                  <h2 className="min-w-0 flex-1 text-[17px] font-semibold leading-snug text-slate-900 dark:text-slate-100">{opened.subject}</h2>
-                  <div className="flex gap-1.5">
-                    <Button size="sm" variant="outline" onClick={() => flag(opened)}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" className="bg-blue-600 hover:bg-blue-700" onClick={() => reply(opened)}>
+                    <Reply className="mr-1.5 h-3.5 w-3.5" /> Répondre
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      setDraft({
+                        to: "",
+                        subject: `Tr: ${opened.subject}`,
+                        html: `<br><br>---------- Message transféré ----------<br>${opened.bodyHtml || escapeHtml(opened.bodyText ?? "")}`,
+                        attachments: [],
+                      })
+                    }
+                  >
+                    <Forward className="mr-1.5 h-3.5 w-3.5" /> Transférer
+                  </Button>
+                  <div className="ml-auto flex gap-1.5">
+                    <Button size="sm" variant="outline" title="Suivi" onClick={() => flag(opened)}>
                       <Star className={cn("h-3.5 w-3.5", opened.flagged && "fill-amber-400 text-amber-400")} />
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => markUnread(opened)}>
+                    <Button size="sm" variant="outline" onClick={() => setSeen(opened, false)}>
                       Non lu
                     </Button>
-                    <Button size="sm" variant="ghost" className="text-rose-600" onClick={() => remove(opened)}>
+                    <Button size="sm" variant="ghost" className="text-rose-600" title="Supprimer" onClick={() => remove(opened)}>
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
                 </div>
+                <h2 className="mt-3 text-[18px] font-semibold leading-snug text-slate-900 dark:text-slate-100">{opened.subject}</h2>
                 <p className="mt-2 text-[13px] text-slate-700 dark:text-slate-300">
                   <strong>{opened.fromName || opened.fromEmail}</strong> <span className="text-slate-400">&lt;{opened.fromEmail}&gt;</span>
                 </p>
                 <p className="mt-0.5 text-[12px] text-slate-400">
-                  à {opened.to.join(", ") || accounts.find((item) => item.id === accountId)?.address} ·{" "}
-                  {new Date(opened.date).toLocaleString("fr-FR")}
+                  à {opened.to.join(", ") || account.address} · {new Date(opened.date).toLocaleString("fr-FR")}
                 </p>
                 {opened.attachments.length ? (
                   <p className="mt-2 inline-flex items-center gap-1.5 text-[12px] text-slate-500">
@@ -287,57 +400,47 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
               </header>
 
               <div
-                className="relais-body max-h-[calc(100vh-28rem)] overflow-y-auto p-4 text-[14px] leading-relaxed"
+                className="relais-body max-h-[calc(100vh-30rem)] overflow-y-auto p-4 text-[14px] leading-relaxed"
                 dangerouslySetInnerHTML={{ __html: opened.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(opened.bodyText ?? "")}</pre>` }}
               />
-
-              <footer className="flex gap-2 border-t border-slate-100 p-4 dark:border-slate-800">
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    setDraft({
-                      to: opened.fromEmail ?? "",
-                      subject: opened.subject.startsWith("Re:") ? opened.subject : `Re: ${opened.subject}`,
-                      html: "",
-                      attachments: [],
-                      replyToId: opened.id,
-                      quote: opened.bodyHtml || escapeHtml(opened.bodyText ?? ""),
-                    })
-                  }
-                >
-                  Répondre
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setDraft({
-                      to: "",
-                      subject: `Tr: ${opened.subject}`,
-                      html: `<br><br>---------- Message transféré ----------<br>${opened.bodyHtml || escapeHtml(opened.bodyText ?? "")}`,
-                      attachments: [],
-                    })
-                  }
-                >
-                  Transférer
-                </Button>
-              </footer>
             </article>
           )}
         </div>
       </div>
 
+      {menu ? (
+        <div
+          className="fixed z-50 w-52 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 text-[13px] shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          style={{ left: menu.x, top: menu.y }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <MenuItem icon={Reply} label="Répondre" onClick={() => (reply(menu.message), setMenu(null))} />
+          {menu.message.seen ? (
+            <MenuItem icon={Mail} label="Marquer comme non lu" onClick={() => (void setSeen(menu.message, false), setMenu(null))} />
+          ) : (
+            <MenuItem icon={MailOpen} label="Marquer comme lu" onClick={() => (void setSeen(menu.message, true), setMenu(null))} />
+          )}
+          <MenuItem icon={Star} label={menu.message.flagged ? "Retirer le suivi" : "Suivre"} onClick={() => (void flag(menu.message), setMenu(null))} />
+          <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+          <MenuItem icon={Trash2} label="Supprimer" danger onClick={() => (void remove(menu.message), setMenu(null))} />
+        </div>
+      ) : null}
+
       {draft ? (
         <Compose
           draft={draft}
-          accountId={accountId}
+          account={account}
           accounts={accounts}
           templates={templates}
           onClose={() => setDraft(null)}
-          onSent={() => {
+          onSent={(replyToId) => {
             setDraft(null);
             toast.success("Message envoyé.");
+            if (replyToId) {
+              setMessages((list) => list.map((item) => (item.id === replyToId ? { ...item, seen: true, answered: true, toAnswer: false } : item)));
+            }
             void load({ force: true });
+            onChange();
           }}
         />
       ) : null}
@@ -345,42 +448,111 @@ export function RelaisInbox({ accounts, templates }: { accounts: AccountView[]; 
   );
 }
 
+function Counter({
+  icon: Icon,
+  label,
+  value,
+  sub,
+  className,
+  active,
+  onClick,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  value?: number;
+  sub: string;
+  className: string;
+  active?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!onClick}
+      className={cn(
+        "flex items-center gap-3 rounded-2xl bg-gradient-to-br px-4 py-3 text-left text-white shadow-md transition disabled:cursor-default",
+        className,
+        onClick && "hover:brightness-110",
+        active && "ring-4 ring-offset-2 ring-blue-200 dark:ring-blue-900 dark:ring-offset-slate-950",
+      )}
+    >
+      <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
+        <Icon className="h-4.5 w-4.5" />
+      </span>
+      <span className="min-w-0">
+        <span className="block text-[12px] font-medium text-white/85">{label}</span>
+        <span className="block text-[22px] font-semibold leading-tight tabular-nums">
+          {value ?? "–"} <span className="text-[12px] font-normal text-white/75">{sub}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function MenuItem({
+  icon: Icon,
+  label,
+  onClick,
+  danger,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center gap-2.5 px-3.5 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800",
+        danger ? "text-rose-600" : "text-slate-700 dark:text-slate-200",
+      )}
+    >
+      <Icon className="h-4 w-4" />
+      {label}
+    </button>
+  );
+}
+
 /* Monté avec le brouillon : réponse, transfert ou message neuf partent
    directement des bonnes valeurs. */
 function Compose({
   draft,
-  accountId,
+  account,
   accounts,
   templates,
   onClose,
   onSent,
 }: {
   draft: Draft;
-  accountId: string;
+  account: AccountView;
   accounts: AccountView[];
   templates: RelaisTemplate[];
   onClose: () => void;
-  onSent: () => void;
+  onSent: (replyToId?: string) => void;
 }) {
-  const [form, setForm] = useState<Draft & { accountId: string }>(() => ({ ...draft, accountId }));
+  const [form, setForm] = useState<Draft & { accountId: string }>(() => ({ ...draft, accountId: account.id }));
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const isReply = Boolean(form.replyToId);
 
   const patch = (changes: Partial<Draft & { accountId: string }>) => setForm((current) => ({ ...current, ...changes }));
 
   async function upload(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    const body = new FormData();
-    body.append("file", file);
-    try {
-      const result = await api<{ attachment: RelaisAttachment }>("/api/relais/upload", { method: "POST", body });
-      patch({ attachments: [...form.attachments, result.attachment] });
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Envoi du fichier impossible");
-    } finally {
-      if (fileRef.current) fileRef.current.value = "";
+    const files = Array.from(event.target.files ?? []);
+    for (const file of files) {
+      const body = new FormData();
+      body.append("file", file);
+      try {
+        const result = await api<{ attachment: RelaisAttachment }>("/api/relais/upload", { method: "POST", body });
+        setForm((current) => ({ ...current, attachments: [...current.attachments, result.attachment] }));
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Envoi du fichier impossible");
+      }
     }
+    if (fileRef.current) fileRef.current.value = "";
   }
 
   async function send() {
@@ -392,12 +564,13 @@ function Compose({
           accountId: form.accountId,
           to: form.to,
           subject: form.subject,
-          html: form.html + (form.quote ? `<br><br><blockquote>${form.quote}</blockquote>` : ""),
+          html: form.html,
           attachments: form.attachments,
           replyToId: form.replyToId,
+          quote: isReply,
         }),
       });
-      onSent();
+      onSent(form.replyToId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Envoi impossible");
     } finally {
@@ -409,7 +582,7 @@ function Compose({
     <Dialog open onOpenChange={(value) => !value && onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{form.replyToId ? "Répondre" : "Nouveau message"}</DialogTitle>
+          <DialogTitle>{isReply ? `Répondre à ${form.to}` : "Nouveau message"}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3.5">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -418,11 +591,12 @@ function Compose({
               <select
                 className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-950"
                 value={form.accountId}
+                disabled={isReply}
                 onChange={(event) => patch({ accountId: event.target.value })}
               >
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {account.address}
+                {accounts.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
                   </option>
                 ))}
               </select>
@@ -444,8 +618,9 @@ function Compose({
               {templates.map((template) => (
                 <button
                   key={template.id}
-                  onClick={() => patch({ subject: form.subject || template.subject, html: template.bodyHtml })}
-                  className="rounded-full bg-slate-100 px-2.5 py-1 text-[12px] text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                  type="button"
+                  onClick={() => patch({ subject: isReply ? form.subject : form.subject || template.subject, html: template.bodyHtml })}
+                  className="rounded-full bg-amber-50 px-2.5 py-1 text-[12px] text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:ring-amber-900"
                 >
                   {template.name}
                 </button>
@@ -460,22 +635,27 @@ function Compose({
               <span key={file.stored} className="inline-flex items-center gap-2 rounded-full bg-slate-100 py-1.5 pl-3 pr-2 text-[13px] dark:bg-slate-800">
                 <Paperclip className="h-3.5 w-3.5" />
                 {file.filename}
+                <button type="button" onClick={() => patch({ attachments: form.attachments.filter((item) => item.stored !== file.stored) })} className="text-slate-400 hover:text-rose-600">
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </span>
             ))}
-            <label className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-xs hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900">
-              Joindre un fichier
-              <input ref={fileRef} type="file" className="hidden" onChange={upload} />
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900">
+              <Paperclip className="h-3.5 w-3.5" /> Joindre des fichiers
+              <input ref={fileRef} type="file" multiple className="hidden" onChange={upload} />
             </label>
           </div>
 
-          {form.quote ? <p className="text-[12px] text-slate-400">Le message d&apos;origine sera cité en dessous.</p> : null}
+          <p className="text-[12px] text-slate-400">
+            La signature de la boîte est ajoutée en bas{isReply ? ", et le message d'origine cité en dessous" : ""}.
+          </p>
 
           <div className="flex justify-end gap-2">
             <Button variant="outline" onClick={onClose}>
               Annuler
             </Button>
-            <Button disabled={busy || !form.to} onClick={send}>
-              {busy ? "Envoi…" : "Envoyer"}
+            <Button className="bg-blue-600 hover:bg-blue-700" disabled={busy || !form.to} onClick={send}>
+              <Send className="mr-1.5 h-4 w-4" /> {busy ? "Envoi…" : "Envoyer"}
             </Button>
           </div>
         </div>

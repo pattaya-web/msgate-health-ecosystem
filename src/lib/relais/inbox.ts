@@ -1,5 +1,5 @@
 import { syncAccount } from "@/lib/relais/mail";
-import { getAccount, listAccounts, updateAccount } from "@/lib/relais/store";
+import { getAccount, listAccounts, noteReplies, updateAccount } from "@/lib/relais/store";
 import type { RelaisFolder, RelaisMessage } from "@/lib/relais/types";
 
 /**
@@ -57,6 +57,10 @@ export async function readFolder(accountId: string, folder?: string, options: { 
 
   const landed = result.folders.find((item) => item.path === wanted)?.path || entry.folders.find((item) => item.role === "inbox")?.path || wanted;
   if (!result.error) entry.byFolder.set(landed, result.messages);
+  // Les réponses reçues font baisser « En attente de réponse ».
+  if (!result.error && entry.folders.find((item) => item.path === landed)?.role === "inbox") {
+    await noteReplies(account.id, result.messages);
+  }
 
   await updateAccount(account.id, {
     status: result.error ? "erreur" : "ok",

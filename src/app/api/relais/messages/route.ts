@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { cachedMessage, dropCached, patchCached, readFolder } from "@/lib/relais/inbox";
+import { cachedMessage, dropCached, patchCached, readFolder, unreadOf } from "@/lib/relais/inbox";
 import { deleteMessage, sendMail, setFlag, humanError } from "@/lib/relais/mail";
-import { getAccount, listAccounts } from "@/lib/relais/store";
+import { contactStats, getAccount, listAccounts, logSent } from "@/lib/relais/store";
 import type { RelaisAttachment } from "@/lib/relais/types";
 
 export const dynamic = "force-dynamic";
@@ -36,16 +36,23 @@ export async function GET(request: Request) {
   }
   if (unreadOnly) messages = messages.filter((message) => !message.seen);
 
+  const stats = await contactStats(account.id);
+  const inInbox = result.folders.find((item) => item.path === result.folder)?.role === "inbox";
+
   return NextResponse.json({
     accountId: account.id,
     folder: result.folder,
     folders: result.folders,
     error: result.error ?? null,
+    // Les compteurs au-dessus de la boîte : non lus, envoyés, en attente de réponse, ont répondu.
+    counts: { unread: unreadOf(account.id), sent: stats.sent, awaiting: stats.awaiting, replied: stats.replied },
     // La liste n'a pas besoin du corps des mails : on l'allège.
     messages: messages.map(({ bodyHtml: _html, bodyText: _text, ...rest }) => {
       void _html;
       void _text;
-      return rest;
+      const fromContact = Boolean(rest.fromEmail && stats.contacted.has(rest.fromEmail.trim().toLowerCase()));
+      // « Nouvel e-mail à répondre » : dans la boîte de réception, pas encore répondu, et nouveau ou venu de quelqu'un qu'on a contacté.
+      return { ...rest, fromContact, toAnswer: inInbox && !rest.answered && (!rest.seen || fromContact) };
     }),
   });
 }
@@ -92,6 +99,8 @@ export async function POST(request: Request) {
       html?: string;
       attachments?: RelaisAttachment[];
       replyToId?: string;
+      /** Réponse : cite le message d'origine sous le texte. */
+      quote?: boolean;
     };
 
     const account = body.accountId ? await getAccount(body.accountId) : null;
@@ -103,18 +112,29 @@ export async function POST(request: Request) {
     await sendMail(account, {
       to,
       subject: String(body.subject ?? "").trim() || "(sans objet)",
-      html: String(body.html ?? "") + (account.signature ?? ""),
+      html: String(body.html ?? "") + (account.signature ?? "") + (source && body.quote ? quoteOf(source) : ""),
       attachments: body.attachments ?? [],
       inReplyTo: source?.messageId ?? null,
       references: source?.messageId ?? null,
     });
 
-    if (source && !source.seen) {
-      await setFlag(account, source.folder, source.uid, "\\Seen", true);
+    if (source) {
+      if (!source.seen) await setFlag(account, source.folder, source.uid, "\\Seen", true);
       patchCached(account.id, source.id, { seen: true, answered: true });
+    } else {
+      // Un mail écrit à la main compte dans « Envoyés » et « En attente de réponse ».
+      await logSent(account.id, to.split(/[,;\s]+/).filter((item) => item.includes("@")));
     }
     return NextResponse.json({ ok: true });
   } catch (error) {
     return NextResponse.json({ error: `Envoi impossible — ${humanError(error)}` }, { status: 502 });
   }
+}
+
+/** Le message d'origine cité sous la réponse, comme dans une vraie boîte mail. */
+function quoteOf(source: { fromName?: string; fromEmail?: string; date: string; bodyHtml?: string; bodyText?: string }) {
+  const who = source.fromName ? `${source.fromName} &lt;${source.fromEmail ?? ""}&gt;` : (source.fromEmail ?? "");
+  const when = new Date(source.date).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+  const body = source.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit">${(source.bodyText ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</pre>`;
+  return `<br><div>Le ${when}, ${who} a écrit :</div><blockquote style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex">${body}</blockquote>`;
 }

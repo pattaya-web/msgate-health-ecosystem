@@ -25,10 +25,18 @@ type Store = {
   templates: RelaisTemplate[];
   campaigns: RelaisCampaign[];
   settings: RelaisSettings;
+  /**
+   * Qui chaque boîte a contacté, et s'il a répondu : boîte → adresse → suivi.
+   * Sert aux compteurs « Envoyés » et « En attente de réponse » (les files
+   * d'envoi, elles, ne gardent que les quarante dernières).
+   */
+  contacts: Record<string, Record<string, ContactTrack>>;
 };
 
+export type ContactTrack = { first: string; last: string; count: number; repliedAt?: string | null };
+
 function empty(): Store {
-  return { accounts: [], recipients: [], templates: [], campaigns: [], settings: { ...DEFAULT_SETTINGS } };
+  return { accounts: [], recipients: [], templates: [], campaigns: [], settings: { ...DEFAULT_SETTINGS }, contacts: {} };
 }
 
 const mem = ((globalThis as typeof globalThis & { __msgateRelais?: Store }).__msgateRelais ??= empty());
@@ -89,6 +97,29 @@ function apply(parsed: Partial<Store>) {
   mem.templates = Array.isArray(parsed.templates) ? parsed.templates : [];
   mem.campaigns = Array.isArray(parsed.campaigns) ? parsed.campaigns : [];
   mem.settings = { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) };
+  mem.contacts = parsed.contacts && typeof parsed.contacts === "object" ? parsed.contacts : {};
+  // Premier chargement après l'ajout du suivi : on repart des envois déjà faits.
+  if (!parsed.contacts) {
+    for (const campaign of mem.campaigns) {
+      for (const send of campaign.sends) {
+        if (send.status === "envoye" && send.sentAt) track(campaign.accountId, send.email, send.sentAt);
+      }
+    }
+  }
+}
+
+function track(accountId: string, email: string, at: string) {
+  const key = email.trim().toLowerCase();
+  if (!key.includes("@")) return;
+  const book = (mem.contacts[accountId] ??= {});
+  const found = book[key];
+  if (found) {
+    found.count += 1;
+    if (at > found.last) found.last = at;
+    if (at < found.first) found.first = at;
+  } else {
+    book[key] = { first: at, last: at, count: 1, repliedAt: null };
+  }
 }
 
 /** Le fichier d'avant chaque écriture est gardé, au cas où. */
@@ -159,6 +190,7 @@ export async function deleteAccount(id: string) {
   const before = store.accounts.length;
   store.accounts = store.accounts.filter((account) => account.id !== id);
   store.campaigns = store.campaigns.filter((campaign) => campaign.accountId !== id);
+  delete store.contacts[id];
   if (store.accounts.length !== before) await persist();
   return store.accounts.length !== before;
 }
@@ -327,6 +359,49 @@ export async function sentToday(accountId: string) {
     }
   }
   return count;
+}
+
+/* ------------------------------------------------- Envoyés et réponses */
+
+/** Un mail parti de cette boîte vers ces adresses (envoi en masse ou mail écrit à la main). */
+export async function logSent(accountId: string, emails: string[]) {
+  await load();
+  const at = new Date().toISOString();
+  for (const email of emails) track(accountId, email, at);
+  await persist();
+}
+
+/**
+ * La relève de la boîte de réception : un mail reçu d'une adresse contactée,
+ * daté après le premier envoi, compte comme une réponse.
+ */
+export async function noteReplies(accountId: string, messages: { fromEmail?: string; date: string }[]) {
+  const store = await load();
+  const book = store.contacts[accountId];
+  if (!book) return;
+  let changed = false;
+  for (const message of messages) {
+    const found = message.fromEmail ? book[message.fromEmail.trim().toLowerCase()] : undefined;
+    if (!found || found.repliedAt || message.date < found.first) continue;
+    found.repliedAt = message.date;
+    changed = true;
+  }
+  if (changed) await persist();
+}
+
+/** Les compteurs d'une boîte : mails envoyés, adresses en attente de réponse, adresses qui ont répondu. */
+export async function contactStats(accountId: string) {
+  const store = await load();
+  const book = store.contacts[accountId] ?? {};
+  let sent = 0;
+  let awaiting = 0;
+  let replied = 0;
+  for (const entry of Object.values(book)) {
+    sent += entry.count;
+    if (entry.repliedAt) replied += 1;
+    else awaiting += 1;
+  }
+  return { sent, awaiting, replied, contacted: new Set(Object.keys(book)) };
 }
 
 /* ---------------------------------------------------------------- Réglages */

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { campaignCounts, startCampaign } from "@/lib/relais/sender";
 import { getCampaign, getTemplate, listCampaigns, saveCampaign, setCampaignStatus } from "@/lib/relais/store";
+import type { RelaisAttachment } from "@/lib/relais/types";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
       accountIds?: string[];
       templateId?: string;
       recipientIds?: string[];
+      subject?: string;
+      bodyHtml?: string;
+      attachments?: RelaisAttachment[];
     };
 
     if (body.action) {
@@ -55,7 +59,12 @@ export async function POST(request: Request) {
     const accountIds = (body.accountIds ?? []).filter(Boolean);
     if (!accountIds.length) return NextResponse.json({ error: "Choisis au moins une boîte expéditrice." }, { status: 400 });
 
-    const template = body.templateId ? await getTemplate(body.templateId) : null;
+    // Mass mail : l'objet et le texte écrits à l'écran ; sinon un message prédéfini.
+    const written =
+      body.subject !== undefined || body.bodyHtml !== undefined
+        ? { subject: String(body.subject ?? ""), bodyHtml: String(body.bodyHtml ?? ""), attachments: body.attachments ?? [] }
+        : null;
+    const template = written ?? (body.templateId ? await getTemplate(body.templateId) : null);
     if (!template) return NextResponse.json({ error: "Choisis le message à envoyer." }, { status: 400 });
     if (!template.subject.trim()) return NextResponse.json({ error: "L'objet du message est vide." }, { status: 400 });
     if (!template.bodyHtml.trim()) return NextResponse.json({ error: "Le message est vide." }, { status: 400 });
