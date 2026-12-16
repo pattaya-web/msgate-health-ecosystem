@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
 import { ingestBooking, ingestBookingRefs, ingestLead } from "@/lib/closer/ingest";
+import { readClosers } from "@/lib/closer/store";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,21 @@ function keyOk(given: string | null) {
   const a = Buffer.from(given.trim());
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
+ * Créneaux déjà pris, pour que la page de réservation d'IBOState ne propose
+ * pas deux fois la même heure. Seulement les heures (début + durée), jamais
+ * qui a réservé. Tous les calls à venir qui ne sont pas annulés comptent.
+ */
+export async function GET(request: Request) {
+  if (!keyOk(request.headers.get("x-closer-key"))) return NextResponse.json({ error: "Clé refusée" }, { status: 401 });
+  const store = await readClosers();
+  const since = Date.now() - 4 * 3600_000;
+  const busy = store.calls
+    .filter((call) => call.status !== "cancelled" && new Date(call.startAt).getTime() >= since)
+    .map((call) => ({ start: call.startAt, min: call.durationMin || 15 }));
+  return NextResponse.json({ busy }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function POST(request: Request) {

@@ -41,7 +41,8 @@ export function isPublicApi(method: string, pathname: string) {
   if (pathname === "/api/sav/digest") return true;
   // Le lien personnel d'un closer (sa clé fait foi) et la réception des calls d'IBOState (clé partagée).
   if (pathname === "/api/closer/acces" && method === "GET") return true;
-  if (pathname === "/api/closer/ingest" && method === "POST") return true;
+  // GET : heures déjà réservées, pour que la page de réservation ne propose pas deux fois le même créneau.
+  if (pathname === "/api/closer/ingest" && (method === "POST" || method === "GET")) return true;
   // IBOState vérifie qu'un call tient toujours avant un rappel Telegram (clé partagée).
   if (pathname === "/api/closer/reminder-check" && method === "POST") return true;
   // Hermes n'a pas de session : ses routes (API et MCP) vérifient elles-mêmes HERMES_API_KEY (src/hermes/auth.ts).
