@@ -269,6 +269,8 @@ export type EcomFooter = {
   hideContact?: boolean;
   /** Moyens de paiement affichés ; vide = VISA / MASTERCARD / AMEX. */
   payments?: string[];
+  /** Visa / Mastercard en logos officiels au lieu du texte (demande des banques). */
+  paymentLogos?: boolean;
   /** Ligne de copyright ; vide = celle déduite de la marque. */
   copyright?: string;
   /** Un dernier mot, sous le copyright. */

@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { ApplyTextEdits } from "@/components/ecom-sites/apply-text-edits";
 import { AddToCartButton, CartLink, CartProvider } from "@/components/ecom-sites/cart";
 import { ContactForm } from "@/components/ecom-sites/contact-form";
+import { PaymentMark } from "@/components/ecom-sites/payment-marks";
 import { type PolicyDoc } from "@/lib/ecom-sites/policies";
 import {
   defaultCopyright,
@@ -439,11 +440,19 @@ function Footer({ site }: { site: EcomSite }) {
         <div className="mt-8 flex flex-col gap-3 border-t border-[color:var(--line)] pt-6 text-[12px] text-[color:var(--muted)] sm:flex-row sm:items-center sm:justify-between">
           <p>{site.footer?.copyright?.trim() || defaultCopyright(site, year)}</p>
           {payments.length ? (
-            <p className="flex flex-wrap items-center gap-2 font-semibold tracking-wide">
-              {payments.map((label) => (
-                <span key={label}>{label}</span>
-              ))}
-            </p>
+            site.footer?.paymentLogos ? (
+              <p className="flex flex-wrap items-center gap-2" aria-label="Accepted payment methods">
+                {payments.map((label) => (
+                  <PaymentMark key={label} label={label} />
+                ))}
+              </p>
+            ) : (
+              <p className="flex flex-wrap items-center gap-2 font-semibold tracking-wide">
+                {payments.map((label) => (
+                  <span key={label}>{label}</span>
+                ))}
+              </p>
+            )
           ) : null}
         </div>
 
