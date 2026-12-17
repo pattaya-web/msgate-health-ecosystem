@@ -5,6 +5,8 @@
  * (base « MGate - Mid Logistic A », table LLCs).
  *
  * Oakmont Digital (17/12/2026) : OAKMONT COMMERCE LLC, Oregon.
+ * Evermont Growth (18/12/2026) : EVERMONT COMMERCE LLC, West Virginia. Thème
+ * à part (src/app/agency/evermont, qui passe avant [site]).
  */
 export type AgencySite = {
   slug: string;
@@ -40,6 +42,22 @@ export const AGENCY_SITES: Record<string, AgencySite> = {
     tagline: "Performance marketing for e-commerce brands that want to grow.",
     description:
       "Oakmont Digital is a US performance marketing agency. We plan, launch and manage Meta, TikTok and Google Ads campaigns, manage ad spend and help e-commerce brands scale profitably.",
+  },
+  evermont: {
+    slug: "evermont",
+    brand: "Evermont",
+    brandSuffix: "Growth",
+    legalName: "Evermont Commerce LLC",
+    state: "West Virginia",
+    domains: ["evermont-commerce.com"],
+    email: "admin@evermont-commerce.com",
+    phone: "+1 (681) 257-2720",
+    address: { line1: "110 Main St", city: "Beckley", region: "WV", zip: "25801", country: "United States" },
+    hours: "Monday – Friday, 9:00 AM – 5:00 PM (Eastern Time)",
+    timezone: "America/New_York",
+    tagline: "Paid media and creative for e-commerce brands ready to scale.",
+    description:
+      "Evermont Growth is a US paid media agency for e-commerce brands. We plan and manage Meta, TikTok and Google Ads campaigns, produce ad creative and help online stores scale with clear, weekly reporting.",
   },
 };
 

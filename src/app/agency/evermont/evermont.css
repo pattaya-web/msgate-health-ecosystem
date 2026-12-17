@@ -1,0 +1,416 @@
+/* Evermont Growth : blanc, rouge cramoisi en dégradé, typo éditoriale. Tout est rangé sous .ev. */
+.ev {
+  --ev-red: #e11d2e;
+  --ev-deep: #9b0a1d;
+  --ev-coral: #ff6b5e;
+  --ev-blush: #fff2f2;
+  --ev-ink: #17090c;
+  --ev-muted: #6d5f62;
+  --ev-line: #f1e4e5;
+  --ev-grad: linear-gradient(118deg, #8f0719 0%, #d3132a 34%, #f0283d 62%, #ff6b5e 100%);
+  color: var(--ev-ink);
+  background: #fff;
+  color-scheme: light;
+  font-family: var(--ev-body), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+.ev ::selection {
+  background: #ffd3d6;
+  color: var(--ev-ink);
+}
+.ev h1,
+.ev h2,
+.ev h3,
+.ev .ev-display {
+  font-family: var(--ev-display), system-ui, sans-serif;
+  font-variation-settings: "wdth" 92;
+  letter-spacing: -0.045em;
+}
+.ev-serif {
+  font-family: var(--ev-serif), Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  font-variation-settings: normal;
+}
+.ev-grad-text {
+  background: var(--ev-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 0.06em;
+}
+.ev-grad-bg {
+  background: var(--ev-grad);
+}
+.ev-wrap {
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding-inline: 20px;
+}
+@media (min-width: 768px) {
+  .ev-wrap {
+    padding-inline: 40px;
+  }
+}
+
+.ev-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ev-red);
+}
+.ev-kicker::before {
+  content: "";
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ev-grad);
+}
+
+/* Boutons */
+.ev-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 14px;
+  padding: 15px 24px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.35s,
+    background-color 0.35s,
+    color 0.35s;
+  isolation: isolate;
+  overflow: hidden;
+}
+.ev-btn-red {
+  color: #fff;
+  background: var(--ev-grad);
+  background-size: 160% 100%;
+  box-shadow: 0 14px 34px -16px rgba(211, 19, 42, 0.85);
+}
+.ev-btn-red:hover {
+  transform: translateY(-2px);
+  background-position: 100% 0;
+  box-shadow: 0 20px 44px -16px rgba(211, 19, 42, 0.9);
+}
+.ev-btn-ink {
+  color: #fff;
+  background: var(--ev-ink);
+}
+.ev-btn-ink:hover {
+  transform: translateY(-2px);
+  background: #2a1217;
+}
+.ev-btn-line {
+  color: var(--ev-ink);
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--ev-line);
+}
+.ev-btn-line:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ev-red);
+  color: var(--ev-red);
+}
+.ev-btn .ev-arrow {
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ev-btn:hover .ev-arrow {
+  transform: translateX(4px);
+}
+.ev-link {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 100% 1.5px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  transition: background-size 0.4s;
+  padding-bottom: 2px;
+}
+.ev-link:hover {
+  background-size: 0% 1.5px;
+  background-position: 100% 100%;
+}
+
+/* Apparition au défilement */
+.ev-reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) var(--ev-delay, 0ms),
+    transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) var(--ev-delay, 0ms);
+}
+.ev-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+/* Photo qui se dévoile de haut en bas. Le clip est posé sur l'image et pas sur le bloc
+   observé : Chrome compte le clip-path de la cible dans IntersectionObserver. */
+.ev-clip img {
+  clip-path: inset(0 0 100% 0);
+  transform: scale(1.08);
+  transition:
+    clip-path 1.2s cubic-bezier(0.7, 0, 0.2, 1) var(--ev-delay, 0ms),
+    transform 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) var(--ev-delay, 0ms);
+}
+.ev-clip.is-in img {
+  clip-path: inset(0 0 0 0);
+  transform: scale(1);
+}
+
+/* Bande rouge défilante */
+@keyframes ev-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.ev-marquee {
+  display: flex;
+  width: max-content;
+  animation: ev-marquee 38s linear infinite;
+}
+.ev-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Le badge rond qui tourne */
+@keyframes ev-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.ev-spin {
+  animation: ev-spin 18s linear infinite;
+}
+@keyframes ev-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+.ev-float {
+  animation: ev-float 6s ease-in-out infinite;
+}
+@keyframes ev-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(225, 29, 46, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(225, 29, 46, 0);
+  }
+}
+.ev-live {
+  animation: ev-pulse 1.8s ease-out infinite;
+}
+
+/* Fond pointillé discret */
+.ev-dots {
+  background-image: radial-gradient(rgba(155, 10, 29, 0.14) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 70% 60% at 70% 20%, #000 30%, transparent 75%);
+}
+.ev-glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Cartes */
+.ev-card {
+  border-radius: 24px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--ev-line),
+    0 24px 60px -40px rgba(23, 9, 12, 0.35);
+  transition:
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.5s;
+}
+.ev-card-hover:hover {
+  transform: translateY(-6px);
+  box-shadow:
+    0 0 0 1px #f6c9cd,
+    0 34px 70px -40px rgba(211, 19, 42, 0.45);
+}
+.ev-img {
+  overflow: hidden;
+  border-radius: 28px;
+}
+.ev-img img {
+  transition: transform 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ev-img:hover img {
+  transform: scale(1.04);
+}
+
+/* FAQ */
+.ev-faq summary {
+  list-style: none;
+  cursor: pointer;
+}
+.ev-faq summary::-webkit-details-marker {
+  display: none;
+}
+.ev-faq .ev-faq-icon {
+  transition:
+    transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.3s,
+    color 0.3s;
+}
+.ev-faq[open] .ev-faq-icon {
+  transform: rotate(45deg);
+  background: var(--ev-red);
+  color: #fff;
+}
+.ev-faq[open] .ev-faq-body {
+  animation: ev-faq-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes ev-faq-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Formulaires */
+.ev-input {
+  width: 100%;
+  border-radius: 12px;
+  border: 1.5px solid var(--ev-line);
+  background: #fff;
+  padding: 13px 15px;
+  font-size: 15.5px;
+  color: var(--ev-ink);
+  outline: none;
+  transition:
+    border-color 0.25s,
+    box-shadow 0.25s;
+}
+.ev-input::placeholder {
+  color: #a8999b;
+}
+.ev-input:focus {
+  border-color: var(--ev-red);
+  box-shadow: 0 0 0 4px rgba(225, 29, 46, 0.12);
+}
+
+/* Textes légaux */
+.ev-prose h2 {
+  margin-top: 44px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.ev-prose h3 {
+  margin-top: 24px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.ev-prose p,
+.ev-prose li {
+  margin-top: 14px;
+  font-size: 16.5px;
+  line-height: 1.75;
+  color: #3d3033;
+}
+.ev-prose ul {
+  padding-left: 20px;
+  list-style: none;
+}
+.ev-prose ul li {
+  position: relative;
+  margin-top: 10px;
+}
+.ev-prose ul li::before {
+  content: "";
+  position: absolute;
+  left: -18px;
+  top: 0.72em;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--ev-grad);
+}
+.ev-prose a {
+  color: var(--ev-red);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ev-prose table {
+  width: 100%;
+  margin-top: 18px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.ev-prose th,
+.ev-prose td {
+  border-bottom: 1px solid var(--ev-line);
+  padding: 12px 10px 12px 0;
+  text-align: left;
+  vertical-align: top;
+  color: #3d3033;
+}
+.ev-prose th {
+  font-weight: 700;
+  color: var(--ev-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ev-reveal,
+  .ev-clip img {
+    opacity: 1;
+    transform: none;
+    clip-path: none;
+    transition: none;
+  }
+  .ev-marquee,
+  .ev-spin,
+  .ev-float,
+  .ev-live {
+    animation: none;
+  }
+}
+
+/* Le haut de page s'anime en CSS pur, sans attendre le JavaScript. */
+@keyframes ev-rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+@keyframes ev-unveil {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: scale(1.08);
+  }
+}
+.ev-in {
+  animation: ev-rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--ev-delay, 0ms);
+}
+.ev-in-clip img {
+  animation: ev-unveil 1.3s cubic-bezier(0.7, 0, 0.2, 1) both;
+  animation-delay: var(--ev-delay, 150ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ev-in,
+  .ev-in-clip img {
+    animation: none;
+  }
+}
