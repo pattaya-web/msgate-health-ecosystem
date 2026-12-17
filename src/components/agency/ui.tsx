@@ -64,7 +64,6 @@ export function Cursor() {
 export function Effects() {
   const pathname = usePathname();
   useEffect(() => {
-    const items = Array.from(document.querySelectorAll<HTMLElement>(".ag-reveal:not(.is-in)"));
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
@@ -75,7 +74,18 @@ export function Effects() {
       },
       { rootMargin: "0px 0px -8% 0px", threshold: 0.08 },
     );
-    items.forEach((item) => observer.observe(item));
+    // Les pages arrivent en flux : on surveille aussi les blocs ajoutés après le premier rendu.
+    const watched = new WeakSet<Element>();
+    const scan = () => {
+      document.querySelectorAll<HTMLElement>(".ag-reveal:not(.is-in)").forEach((item) => {
+        if (watched.has(item)) return;
+        watched.add(item);
+        observer.observe(item);
+      });
+    };
+    scan();
+    const mutations = new MutationObserver(scan);
+    mutations.observe(document.body, { childList: true, subtree: true });
     const glow = (event: PointerEvent) => {
       const card = (event.target as HTMLElement | null)?.closest<HTMLElement>(".ag-card-dark");
       if (!card) return;
@@ -86,6 +96,7 @@ export function Effects() {
     window.addEventListener("pointermove", glow, { passive: true });
     return () => {
       observer.disconnect();
+      mutations.disconnect();
       window.removeEventListener("pointermove", glow);
     };
   }, [pathname]);
@@ -145,9 +156,11 @@ export function Header({ base, links, brand, suffix }: { base: string; links: Na
           ))}
         </nav>
         <div className="flex items-center gap-2">
-          <Link href={`${base}/book`} className="ag-btn ag-btn-primary hidden !px-5 !py-3 !text-[15px] sm:inline-flex">
-            Book a call <ArrowUpRight className="ag-arrow h-4 w-4" />
-          </Link>
+          <span className="hidden sm:block">
+            <Link href={`${base}/book`} className="ag-btn ag-btn-primary !px-5 !py-3 !text-[15px]">
+              Book a call <ArrowUpRight className="ag-arrow h-4 w-4" />
+            </Link>
+          </span>
           <button
             type="button"
             onClick={() => setOpen(!open)}
