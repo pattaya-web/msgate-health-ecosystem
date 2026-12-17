@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { id: "boite", label: "Boîte mail", icon: Inbox, tint: "bg-blue-50 text-blue-700 ring-blue-200" },
   { id: "mass", label: "Mass mail", icon: Megaphone, tint: "bg-violet-50 text-violet-700 ring-violet-200" },
-  { id: "comptes", label: "Ajouter mail IBO", icon: Plus, tint: "bg-green-50 text-green-700 ring-green-200" },
+  { id: "comptes", label: "Ajouter mail LLC", icon: Plus, tint: "bg-green-50 text-green-700 ring-green-200" },
   { id: "destinataires", label: "Destinataires", icon: Users, tint: "bg-sky-50 text-sky-700 ring-sky-200" },
   { id: "message", label: "Message prédéfini", icon: FileText, tint: "bg-amber-50 text-amber-700 ring-amber-200" },
   { id: "signature", label: "Signature", icon: Signature, tint: "bg-pink-50 text-pink-700 ring-pink-200" },
@@ -101,9 +101,9 @@ export function RelaisBoard() {
       {needsBox && !current ? (
         <Surface plain className="p-10 text-center">
           <p className="font-medium text-slate-900 dark:text-slate-100">Aucune boîte mail IBO connectée</p>
-          <p className="mt-1 text-[13px] text-slate-500">Ajoute-la dans l&apos;onglet « Ajouter mail IBO ».</p>
+          <p className="mt-1 text-[13px] text-slate-500">Ajoute-la dans l&apos;onglet « Ajouter mail LLC ».</p>
           <Button className="mt-4" onClick={() => setTab("comptes")}>
-            <Plus className="mr-1.5 h-4 w-4" /> Ajouter mail IBO
+            <Plus className="mr-1.5 h-4 w-4" /> Ajouter mail LLC
           </Button>
         </Surface>
       ) : null}

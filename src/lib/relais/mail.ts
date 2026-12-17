@@ -53,7 +53,8 @@ export function humanError(error: unknown): string {
       error,
   );
   if (/invalid credentials|auth.*fail|login failed|535|AUTHENTICATIONFAILED/i.test(raw)) {
-    return "identifiants refusés — pour Gmail, Outlook ou iCloud il faut un mot de passe d'application, pas celui du compte.";
+    // « identifiants refusés » en tête : sender.ts reconnaît l'erreur par ces mots.
+    return "identifiants refusés : le serveur dit que le mot de passe ne correspond pas à cette adresse. Private Email (Namecheap) : c'est le mot de passe de la boîte elle-même, testable sur privateemail.com. Gmail, Outlook, iCloud : il faut un mot de passe d'application.";
   }
   if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(raw)) return "serveur introuvable, vérifie son adresse.";
   if (/ETIMEDOUT|timeout/i.test(raw)) return "délai dépassé, vérifie le port et le chiffrement (SSL/TLS).";

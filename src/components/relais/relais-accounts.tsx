@@ -193,7 +193,7 @@ function QuickAdd({ onDone, onAdvanced }: { onDone: () => void; onAdvanced: () =
   return (
     <Surface plain className="p-4">
       <form onSubmit={add} className="grid gap-2 md:grid-cols-[1fr_1.3fr_1fr_auto]">
-        <Input ref={nameRef} value={name} onChange={(event) => setName(event.target.value)} placeholder="Nom de l'IBO" aria-label="Nom de l'IBO" />
+        <Input ref={nameRef} value={name} onChange={(event) => setName(event.target.value)} placeholder="Nom de la LLC" aria-label="Nom de la LLC" />
         <Input
           type="email"
           value={address}
@@ -211,7 +211,7 @@ function QuickAdd({ onDone, onAdvanced }: { onDone: () => void; onAdvanced: () =
           autoComplete="new-password"
         />
         <Button type="submit">
-          <Plus className="mr-1.5 h-4 w-4" /> Ajouter mail IBO
+          <Plus className="mr-1.5 h-4 w-4" /> Ajouter mail LLC
         </Button>
       </form>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-slate-500">
