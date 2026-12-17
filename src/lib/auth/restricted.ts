@@ -48,12 +48,23 @@ export const RESTRICTED_ACCOUNTS: Record<string, RestrictedAccount> = {
   },
 };
 
+/**
+ * Fermetures ponctuelles pour des comptes admin complets (ils restent admin
+ * partout ailleurs). Alexander (17/12/2026) : pas de « Boîte mail LLC »,
+ * réservée à Mady et Blair.
+ */
+export const CLOSED_FOR: Record<string, { pages: string[]; api: string[] }> = {
+  alexander: { pages: ["/relais"], api: ["/api/relais"] },
+};
+
 export function restrictedAccount(email: string | null | undefined): RestrictedAccount | null {
   return RESTRICTED_ACCOUNTS[(email ?? "").trim().toLowerCase()] ?? null;
 }
 
 /** Vrai si ce compte n'a pas le droit d'appeler cette route. */
 export function isApiClosedFor(email: string, pathname: string, workspace: string | null) {
+  const closed = CLOSED_FOR[(email ?? "").trim().toLowerCase()];
+  if (closed?.api.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return true;
   const account = restrictedAccount(email);
   if (!account) return false;
   if (account.api.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return true;

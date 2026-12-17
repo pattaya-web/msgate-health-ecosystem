@@ -104,7 +104,7 @@ export function RelaisAccounts({ accounts, onChange }: { accounts: AccountView[]
                           {account.lastError}
                         </p>
                       ) : account.lastSyncAt ? (
-                        <p className="mt-1 text-[11px] text-slate-400">Relevée à {shortDate(account.lastSyncAt)}</p>
+                        <p className="mt-1 text-[11px] text-slate-400">Synchronisée {sinceLabel(account.lastSyncAt)}</p>
                       ) : null}
                     </td>
                     <td className="px-3 py-3">
@@ -120,7 +120,7 @@ export function RelaisAccounts({ accounts, onChange }: { accounts: AccountView[]
                     </td>
                     <td className="px-4 py-2.5">
                       <div className="flex justify-end gap-1.5">
-                        <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => act(account, "sync")} title="Relever les messages">
+                        <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => act(account, "sync")} title="Actualiser maintenant">
                           {busy === account.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                         </Button>
                         <Button size="sm" variant="outline" disabled={busy === account.id} onClick={() => act(account, "test")}>
@@ -514,4 +514,13 @@ function EditAccount({ account, onClose, onDone }: { account: AccountView; onClo
       </DialogContent>
     </Dialog>
   );
+}
+
+/** « à l'instant », « il y a 12 s », « il y a 3 min », sinon l'heure. */
+function sinceLabel(iso: string) {
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (seconds < 5) return "à l'instant";
+  if (seconds < 60) return `il y a ${seconds} s`;
+  if (seconds < 3600) return `il y a ${Math.round(seconds / 60)} min`;
+  return `à ${shortDate(iso)}`;
 }

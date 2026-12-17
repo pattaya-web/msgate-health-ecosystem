@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { cachedMessage, dropCached, isRefreshing, openMessage, patchCached, readFolder, unreadOf } from "@/lib/relais/inbox";
+import { cachedMessage, dropCached, isRefreshing, openMessage, patchCached, readFolder, syncedAt, unreadOf } from "@/lib/relais/inbox";
 import { deleteMessage, sendMail, setFlag, humanError } from "@/lib/relais/mail";
 import { contactStats, getAccount, listAccounts, logSent } from "@/lib/relais/store";
 import type { RelaisAttachment } from "@/lib/relais/types";
@@ -45,6 +45,7 @@ export async function GET(request: Request) {
     folders: result.folders,
     error: result.error ?? null,
     refreshing: isRefreshing(account.id, result.folder ?? ""),
+    syncedAt: syncedAt(account.id, result.folder ?? ""),
     // Les compteurs au-dessus de la boîte : non lus, envoyés, en attente de réponse, ont répondu.
     counts: { unread: unreadOf(account.id), sent: stats.sent, awaiting: stats.awaiting, replied: stats.replied },
     // La liste n'a pas besoin du corps des mails : on l'allège.

@@ -1,4 +1,4 @@
-import { fetchBody, syncAccount } from "@/lib/relais/mail";
+import { fetchBodies, fetchBody, syncAccount, watchInbox } from "@/lib/relais/mail";
 import { getAccount, listAccounts, noteReplies, updateAccount } from "@/lib/relais/store";
 import type { RelaisFolder, RelaisMessage } from "@/lib/relais/types";
 
@@ -32,7 +32,9 @@ const running = ((globalThis as typeof globalThis & { __msgateRelaisRunning?: Ma
   Promise<unknown>
 >());
 
-const FRESH_MS = 45_000;
+const FRESH_MS = 10_000;
+/** Les plus récents dont on lit le corps d'avance, pour une ouverture instantanée. */
+const PREFETCH = 40;
 
 function entryOf(accountId: string): Entry {
   const found = cache.get(accountId);
@@ -67,6 +69,7 @@ async function refresh(accountId: string, wanted: string) {
       entry.fetchedAt.set(landed, Date.now());
       // Les réponses reçues font baisser « En attente de réponse ».
       if (entry.folders.find((item) => item.path === landed)?.role === "inbox") await noteReplies(account.id, result.messages);
+      void prefetch(accountId, landed).catch(() => undefined);
     }
 
     await updateAccount(account.id, {
@@ -79,6 +82,37 @@ async function refresh(accountId: string, wanted: string) {
 
   running.set(key, job);
   return job;
+}
+
+/** Lit d'avance le corps des derniers messages du dossier, en une connexion. */
+async function prefetch(accountId: string, folder: string) {
+  const key = `${accountId}|${folder}|bodies`;
+  if (running.has(key)) return;
+  const job = (async () => {
+    const account = await getAccount(accountId);
+    const list = cache.get(accountId)?.byFolder.get(folder) ?? [];
+    if (!account) return;
+    const missing = [...list]
+      .sort((a, b) => (b.date || "").localeCompare(a.date || ""))
+      .slice(0, PREFETCH)
+      .filter((message) => message.bodyHtml === undefined && message.bodyText === undefined);
+    if (!missing.length) return;
+    const bodies = await fetchBodies(account, folder, missing.map((message) => message.uid));
+    for (const message of missing) {
+      const body = bodies.get(message.uid);
+      if (!body) continue;
+      message.bodyHtml = body.bodyHtml;
+      message.bodyText = body.bodyText ?? "";
+      if (body.attachments.length) message.attachments = body.attachments;
+    }
+  })().finally(() => running.delete(key));
+  running.set(key, job);
+  await job;
+}
+
+/** Quand a eu lieu la dernière relève réussie de ce dossier (ms). */
+export function syncedAt(accountId: string, folder: string) {
+  return cache.get(accountId)?.fetchedAt.get(folder) ?? null;
 }
 
 /**
@@ -168,10 +202,52 @@ export function unreadOf(accountId: string) {
   return (entry.byFolder.get(inbox) ?? []).filter((message) => !message.seen).length;
 }
 
-/** La relève de fond : toutes les boîtes actives, l'une après l'autre. */
+/** La relève de fond : toutes les boîtes actives en même temps. */
 export async function syncAllAccounts() {
-  for (const account of await listAccounts()) {
-    if (!account.active) continue;
-    await readFolder(account.id, undefined, { force: true }).catch(() => undefined);
+  const accounts = (await listAccounts()).filter((account) => account.active);
+  await Promise.all(accounts.map((account) => readFolder(account.id, undefined, { force: true }).catch(() => undefined)));
+}
+
+/* Les connexions qui restent ouvertes sur chaque boîte de réception. */
+type Watcher = { stop: () => void; signature: string; timer?: ReturnType<typeof setTimeout>; again?: boolean };
+const watchers = ((globalThis as typeof globalThis & { __msgateRelaisWatchers?: Map<string, Watcher> }).__msgateRelaisWatchers ??= new Map<
+  string,
+  Watcher
+>());
+
+/** Un changement signalé par le serveur : on relève la boîte de réception, une fois les signaux calmés. */
+function onInboxChange(accountId: string) {
+  const watcher = watchers.get(accountId);
+  if (!watcher) return;
+  if (watcher.timer) clearTimeout(watcher.timer);
+  watcher.timer = setTimeout(() => {
+    watcher.timer = undefined;
+    const inbox = cache.get(accountId)?.folders.find((item) => item.role === "inbox")?.path || "";
+    const pending = running.get(`${accountId}|${inbox}`);
+    // Une relève tourne déjà : elle a peut-être lu avant ce changement, on en refait une derrière.
+    const run = () => refresh(accountId, inbox).catch(() => undefined);
+    if (pending) void pending.finally(run);
+    else void run();
+  }, 700);
+}
+
+/**
+ * Ouvre (ou referme) la connexion permanente de chaque boîte active. Appelé
+ * par la boucle de fond : une boîte ajoutée, modifiée ou mise en pause suit.
+ */
+export async function syncWatchers() {
+  const accounts = (await listAccounts()).filter((account) => account.active && account.status !== "erreur");
+  const wanted = new Map(accounts.map((account) => [account.id, `${account.address}|${account.imapHost}|${account.imapPort}|${account.secret}`]));
+  for (const [id, watcher] of watchers) {
+    if (wanted.get(id) !== watcher.signature) {
+      watcher.stop();
+      if (watcher.timer) clearTimeout(watcher.timer);
+      watchers.delete(id);
+    }
+  }
+  for (const account of accounts) {
+    if (watchers.has(account.id)) continue;
+    const signature = wanted.get(account.id) ?? "";
+    watchers.set(account.id, { signature, stop: watchInbox(account, () => onInboxChange(account.id)) });
   }
 }

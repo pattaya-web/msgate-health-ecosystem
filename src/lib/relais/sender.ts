@@ -207,11 +207,13 @@ export function startRelais() {
 
   if (!state.sync) {
     const loop = async () => {
-      const { syncAllAccounts } = await import("@/lib/relais/inbox");
+      const { syncAllAccounts, syncWatchers } = await import("@/lib/relais/inbox");
       await syncAllAccounts().catch(() => undefined);
+      // Chaque boîte garde aussi une connexion ouverte : un mail reçu arrive à l'écran en quelques secondes.
+      await syncWatchers().catch(() => undefined);
     };
-    // Toutes les deux minutes par défaut ; le réglage fin se fait à l'écran.
-    state.sync = setInterval(() => void loop(), 120_000);
-    setTimeout(() => void loop(), 30_000);
+    // Filet de sécurité toutes les 30 s ; l'essentiel arrive par la connexion permanente.
+    state.sync = setInterval(() => void loop(), 30_000);
+    setTimeout(() => void loop(), 5_000);
   }
 }

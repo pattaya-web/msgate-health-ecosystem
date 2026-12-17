@@ -63,27 +63,43 @@ export function RelaisInbox({
   const [menu, setMenu] = useState<Menu | null>(null);
   const [bodyLoading, setBodyLoading] = useState(false);
   const [again, setAgain] = useState(0);
+  const [syncedAt, setSyncedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  /** Les corps déjà lus, pour rouvrir un mail sans attendre. */
+  const bodies = useRef(new Map<string, RelaisMessage>());
+  const lastError = useRef<string | null>(null);
 
   const load = useCallback(
-    async (options: { force?: boolean } = {}) => {
+    async (options: { force?: boolean; quiet?: boolean } = {}) => {
       try {
         const params = new URLSearchParams({ account: accountId });
         if (folder) params.set("folder", folder);
         if (search.trim()) params.set("q", search.trim());
         if (unreadOnly) params.set("unread", "1");
         if (options.force) params.set("force", "1");
-        const data = await api<{ folders: RelaisFolder[]; folder?: string; messages: ListMessage[]; counts?: Counts; error: string | null; refreshing?: boolean }>(
+        const data = await api<{
+          folders: RelaisFolder[];
+          folder?: string;
+          messages: ListMessage[];
+          counts?: Counts;
+          error: string | null;
+          refreshing?: boolean;
+          syncedAt?: number | null;
+        }>(
           `/api/relais/messages?${params}`,
         );
         setFolders(data.folders);
         setMessages(data.messages);
         if (data.counts) setCounts(data.counts);
         if (!folder && data.folder) setFolder(data.folder);
-        if (data.error) toast.error(data.error);
+        if (data.syncedAt) setSyncedAt(data.syncedAt);
+        // Une erreur de serveur ne s'affiche qu'une fois, pas à chaque passage automatique.
+        if (data.error && (data.error !== lastError.current || !options.quiet)) toast.error(data.error);
+        lastError.current = data.error;
         // Une relève tourne derrière : on repasse prendre les nouveautés dans quelques secondes.
         if (data.refreshing) setAgain((value) => value + 1);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Lecture impossible");
+        if (!options.quiet) toast.error(error instanceof Error ? error.message : "Lecture impossible");
       } finally {
         setLoading(false);
       }
@@ -99,32 +115,56 @@ export function RelaisInbox({
 
   useEffect(() => {
     if (!again) return;
-    const timer = setTimeout(() => void load(), 4_000);
+    const timer = setTimeout(() => void load({ quiet: true }), 1_500);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [again]);
 
-  // Les nouveaux mails arrivent sans recharger la page.
+  /*
+   * Synchronisé en continu : le serveur garde une connexion ouverte sur chaque
+   * boîte et relit tout seul ; l'écran repasse prendre la liste (en mémoire,
+   * instantané) toutes les 4 s tant que l'onglet est visible, et dès qu'on y revient.
+   */
   useEffect(() => {
-    const timer = setInterval(() => void load(), 60_000);
-    return () => clearInterval(timer);
+    const tick = () => document.visibilityState === "visible" && void load({ quiet: true });
+    const timer = setInterval(tick, 4_000);
+    window.addEventListener("focus", tick);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", tick);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [load]);
+
+  // « Synchronisé il y a 3 s » avance tout seul.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /** Lit le corps d'un mail en avance (survol de la ligne) : l'ouverture devient instantanée. */
+  const prefetchBody = useCallback(
+    async (id: string) => {
+      if (bodies.current.has(id)) return bodies.current.get(id)!;
+      const data = await api<{ message: RelaisMessage }>(`/api/relais/messages?account=${accountId}&id=${encodeURIComponent(id)}`);
+      if (data.message.bodyHtml !== undefined || data.message.bodyText !== undefined) bodies.current.set(id, data.message);
+      return data.message;
+    },
+    [accountId],
+  );
 
   useEffect(() => {
     if (!openId) return;
     let cancelled = false;
+    const cached = bodies.current.get(openId);
     void (async () => {
-      setBodyLoading(true);
+      setBodyLoading(!cached);
       try {
-        const data = await api<{ message: RelaisMessage }>(`/api/relais/messages?account=${accountId}&id=${encodeURIComponent(openId)}`);
+        const message = cached ?? (await prefetchBody(openId));
         if (cancelled) return;
-        setOpened(data.message);
+        setOpened((current) => (current && current.id === openId ? { ...message, seen: true, flagged: current.flagged } : current));
         setBodyLoading(false);
-        if (!data.message.seen) {
-          await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: openId, seen: true }) });
-          setMessages((list) => list.map((item) => (item.id === openId ? { ...item, seen: true } : item)));
-          setCounts((current) => (current ? { ...current, unread: Math.max(0, current.unread - 1) } : current));
-        }
       } catch (error) {
         if (!cancelled) setBodyLoading(false);
         toast.error(error instanceof Error ? error.message : "Message illisible");
@@ -133,7 +173,7 @@ export function RelaisInbox({
     return () => {
       cancelled = true;
     };
-  }, [openId, accountId]);
+  }, [openId, accountId, prefetchBody]);
 
   // Le menu du clic droit se ferme au clic ailleurs, au défilement ou avec Échap.
   useEffect(() => {
@@ -157,6 +197,14 @@ export function RelaisInbox({
     onChange();
   }
 
+  /** Ouvre un mail : tout s'affiche tout de suite, le « lu » part au serveur derrière. */
+  function open(message: ListMessage) {
+    const cached = bodies.current.get(message.id);
+    setOpened(cached ? { ...cached, seen: true, flagged: message.flagged } : { ...message, bodyHtml: undefined, bodyText: undefined });
+    setOpenId(message.id);
+    if (!message.seen) void setSeen(message, true, { quiet: true });
+  }
+
   function goFolder(path: string) {
     setRepliesOnly(false);
     setFolder(path);
@@ -174,45 +222,87 @@ export function RelaisInbox({
     });
   }
 
-  async function setSeen(message: ListMessage, seen: boolean) {
+  /* Les actions s'affichent tout de suite ; le serveur suit derrière, et on revient en arrière s'il refuse. */
+  async function setSeen(message: ListMessage, seen: boolean, options: { quiet?: boolean } = {}) {
+    const before = messages;
+    setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, seen, toAnswer: seen ? item.toAnswer && item.fromContact : !item.answered } : item)));
+    if (message.seen !== seen) setCounts((current) => (current ? { ...current, unread: Math.max(0, current.unread + (seen ? -1 : 1)) } : current));
+    if (!seen && openId === message.id) {
+      setOpened(null);
+      setOpenId(null);
+    }
     try {
       await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: message.id, seen }) });
-      setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, seen, toAnswer: seen ? item.toAnswer && item.fromContact : !item.answered } : item)));
-      setCounts((current) => (current ? { ...current, unread: Math.max(0, current.unread + (seen ? -1 : 1)) } : current));
-      if (!seen && openId === message.id) {
-        setOpened(null);
-        setOpenId(null);
-      }
       onChange();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Action impossible");
+      setMessages(before);
+      if (!options.quiet) toast.error(error instanceof Error ? error.message : "Action impossible");
     }
   }
 
   async function flag(message: ListMessage) {
+    const flagged = !message.flagged;
+    setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, flagged } : item)));
+    setOpened((current) => (current?.id === message.id ? { ...current, flagged } : current));
     try {
-      await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: message.id, flagged: !message.flagged }) });
-      setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, flagged: !message.flagged } : item)));
-      if (opened?.id === message.id) setOpened({ ...opened, flagged: !message.flagged });
+      await api("/api/relais/messages", { method: "PATCH", body: JSON.stringify({ accountId, id: message.id, flagged }) });
     } catch (error) {
+      setMessages((list) => list.map((item) => (item.id === message.id ? { ...item, flagged: !flagged } : item)));
       toast.error(error instanceof Error ? error.message : "Action impossible");
     }
   }
 
   async function remove(message: ListMessage) {
     if (!window.confirm("Mettre ce message à la corbeille ?")) return;
+    const before = messages;
+    setMessages((list) => list.filter((item) => item.id !== message.id));
+    if (openId === message.id) {
+      setOpened(null);
+      setOpenId(null);
+    }
     try {
       await api("/api/relais/messages", { method: "DELETE", body: JSON.stringify({ accountId, id: message.id }) });
-      setMessages((list) => list.filter((item) => item.id !== message.id));
-      if (openId === message.id) {
-        setOpened(null);
-        setOpenId(null);
-      }
       toast.success("Message supprimé.");
     } catch (error) {
+      setMessages(before);
       toast.error(error instanceof Error ? error.message : "Suppression impossible");
     }
   }
+
+  /** Envoi : la fenêtre se ferme tout de suite, l'envoi part derrière ; s'il échoue, le brouillon revient. */
+  async function sendDraft(form: Draft & { accountId: string }) {
+    setDraft(null);
+    const pending = toast.loading("Envoi…");
+    if (form.replyToId) {
+      setMessages((list) => list.map((item) => (item.id === form.replyToId ? { ...item, seen: true, answered: true, toAnswer: false } : item)));
+    }
+    try {
+      await api("/api/relais/messages", {
+        method: "POST",
+        body: JSON.stringify({
+          accountId: form.accountId,
+          to: form.to,
+          subject: form.subject,
+          html: form.html,
+          attachments: form.attachments,
+          replyToId: form.replyToId,
+          quote: Boolean(form.replyToId),
+        }),
+      });
+      toast.success("Message envoyé.", { id: pending });
+      void load({ quiet: true });
+      onChange();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Envoi impossible", {
+        id: pending,
+        action: { label: "Rouvrir", onClick: () => setDraft(form) },
+        duration: 15_000,
+      });
+    }
+  }
+
+  const ago = syncedAt ? Math.max(0, Math.round((now - syncedAt) / 1000)) : null;
+  const agoLabel = ago === null ? "Synchronisation…" : ago < 5 ? "Synchronisé à l'instant" : ago < 60 ? `Synchronisé il y a ${ago} s` : `Synchronisé il y a ${Math.round(ago / 60)} min`;
 
   const inboxPath = folders.find((item) => item.role === "inbox")?.path;
   const sentPath = folders.find((item) => item.role === "sent")?.path;
@@ -224,12 +314,9 @@ export function RelaisInbox({
       key={message.id}
       role="button"
       tabIndex={0}
-      onClick={() => {
-        // L'en-tête s'affiche tout de suite ; le corps suit dès qu'il est lu.
-        setOpened({ ...message, bodyHtml: undefined, bodyText: undefined });
-        setOpenId(message.id);
-      }}
-      onKeyDown={(event) => event.key === "Enter" && setOpenId(message.id)}
+      onClick={() => open(message)}
+      onMouseEnter={() => void prefetchBody(message.id).catch(() => undefined)}
+      onKeyDown={(event) => event.key === "Enter" && open(message)}
       onContextMenu={(event) => {
         event.preventDefault();
         setMenu({ x: Math.min(event.clientX, window.innerWidth - 220), y: Math.min(event.clientY, window.innerHeight - 260), message });
@@ -275,10 +362,14 @@ export function RelaisInbox({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         {picker}
-        <div className="ml-auto flex gap-2">
-          <Button variant="outline" onClick={sync} disabled={syncing}>
-            {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-            <span className="ml-1.5">Relever</span>
+        <div className="ml-auto flex items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-[12px] text-slate-500" title="La boîte se synchronise toute seule, en continu">
+            <span className={cn("h-2 w-2 rounded-full", ago !== null && ago < 90 ? "bg-green-500" : "bg-amber-400")} />
+            {agoLabel}
+          </span>
+          <Button variant="outline" onClick={sync} disabled={syncing} title="Actualiser maintenant">
+            <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} />
+            <span className="ml-1.5">Actualiser</span>
           </Button>
           <Button onClick={() => setDraft({ to: "", subject: "", html: "", attachments: [] })}>
             <PenSquare className="mr-1.5 h-4 w-4" /> Écrire
@@ -458,15 +549,7 @@ export function RelaisInbox({
           accounts={accounts}
           templates={templates}
           onClose={() => setDraft(null)}
-          onSent={(replyToId) => {
-            setDraft(null);
-            toast.success("Message envoyé.");
-            if (replyToId) {
-              setMessages((list) => list.map((item) => (item.id === replyToId ? { ...item, seen: true, answered: true, toAnswer: false } : item)));
-            }
-            void load({ force: true });
-            onChange();
-          }}
+          onSend={(form) => void sendDraft(form)}
         />
       ) : null}
     </div>
@@ -543,17 +626,16 @@ function Compose({
   accounts,
   templates,
   onClose,
-  onSent,
+  onSend,
 }: {
   draft: Draft;
   account: AccountView;
   accounts: AccountView[];
   templates: RelaisTemplate[];
   onClose: () => void;
-  onSent: (replyToId?: string) => void;
+  onSend: (form: Draft & { accountId: string }) => void;
 }) {
   const [form, setForm] = useState<Draft & { accountId: string }>(() => ({ ...draft, accountId: account.id }));
-  const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const isReply = Boolean(form.replyToId);
 
@@ -574,27 +656,8 @@ function Compose({
     if (fileRef.current) fileRef.current.value = "";
   }
 
-  async function send() {
-    setBusy(true);
-    try {
-      await api("/api/relais/messages", {
-        method: "POST",
-        body: JSON.stringify({
-          accountId: form.accountId,
-          to: form.to,
-          subject: form.subject,
-          html: form.html,
-          attachments: form.attachments,
-          replyToId: form.replyToId,
-          quote: isReply,
-        }),
-      });
-      onSent(form.replyToId);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Envoi impossible");
-    } finally {
-      setBusy(false);
-    }
+  function send() {
+    onSend(form);
   }
 
   return (
@@ -673,8 +736,8 @@ function Compose({
             <Button variant="outline" onClick={onClose}>
               Annuler
             </Button>
-            <Button disabled={busy || !form.to} onClick={send}>
-              <Send className="mr-1.5 h-4 w-4" /> {busy ? "Envoi…" : "Envoyer"}
+            <Button disabled={!form.to} onClick={send}>
+              <Send className="mr-1.5 h-4 w-4" /> Envoyer
             </Button>
           </div>
         </div>

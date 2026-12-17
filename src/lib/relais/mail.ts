@@ -19,7 +19,7 @@ import type { RelaisAccount, RelaisAttachment, RelaisFolder, RelaisMessage } fro
  * message envoyé — avec les identifiants portés par chaque compte.
  */
 
-function imapOf(account: RelaisAccount) {
+function imapOf(account: RelaisAccount, extra: Partial<ConstructorParameters<typeof ImapFlow>[0]> = {}) {
   return new ImapFlow({
     host: account.imapHost,
     port: account.imapPort,
@@ -30,6 +30,7 @@ function imapOf(account: RelaisAccount) {
     tls: { rejectUnauthorized: false },
     socketTimeout: 60_000,
     greetingTimeout: 20_000,
+    ...extra,
   });
 }
 
@@ -259,6 +260,95 @@ export async function fetchBody(account: RelaisAccount, folder: string, uid: num
   } finally {
     await client?.logout().catch(() => client?.close());
   }
+}
+
+type Body = { bodyHtml?: string; bodyText?: string; attachments: { filename: string; size: number }[] };
+
+/**
+ * Les corps de plusieurs messages en une seule connexion : on les lit à
+ * l'avance, pour qu'ouvrir un mail soit instantané. Les très gros (pièces
+ * jointes lourdes) restent pour l'ouverture.
+ */
+export async function fetchBodies(account: RelaisAccount, folder: string, uids: number[]) {
+  const found = new Map<number, Body>();
+  if (!uids.length) return found;
+  let client: ImapFlow | null = null;
+  try {
+    client = imapOf(account);
+    await client.connect();
+    const lock = await client.getMailboxLock(folder);
+    try {
+      const small: number[] = [];
+      for await (const item of client.fetch(uids.join(","), { uid: true, size: true }, { uid: true })) {
+        if ((item.size ?? 0) <= 3_000_000) small.push(item.uid);
+      }
+      if (small.length) {
+        for await (const item of client.fetch(small.join(","), { uid: true, source: true }, { uid: true })) {
+          if (!item.source) continue;
+          const parsed = await simpleParser(item.source as Buffer);
+          found.set(item.uid, {
+            bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
+            bodyText: parsed.text ?? "",
+            attachments: (parsed.attachments ?? []).map((file) => ({ filename: file.filename || "pièce jointe", size: file.size })),
+          });
+        }
+      }
+    } finally {
+      lock.release();
+    }
+  } catch {
+    // Lecture d'avance seulement : l'ouverture du message réessaiera.
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+  return found;
+}
+
+/**
+ * Une connexion qui reste ouverte sur la boîte de réception (IMAP IDLE) : le
+ * serveur prévient dès qu'un mail arrive ou qu'un drapeau change, sans
+ * attendre la relève suivante. Se reconnecte seule ; renvoie de quoi l'arrêter.
+ */
+export function watchInbox(account: RelaisAccount, onChange: () => void) {
+  let stopped = false;
+  let client: ImapFlow | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let delay = 5_000;
+
+  const again = () => {
+    if (stopped || timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      void start();
+    }, delay);
+    delay = Math.min(delay * 2, 5 * 60_000);
+  };
+
+  const start = async () => {
+    if (stopped) return;
+    const current = imapOf(account, { socketTimeout: 30 * 60_000, maxIdleTime: 4 * 60_000 });
+    client = current;
+    current.on("exists", onChange);
+    current.on("expunge", onChange);
+    current.on("flags", onChange);
+    current.on("error", () => undefined);
+    current.on("close", again);
+    try {
+      await current.connect();
+      await current.mailboxOpen("INBOX");
+      delay = 5_000;
+    } catch {
+      current.close();
+      again();
+    }
+  };
+
+  void start();
+  return () => {
+    stopped = true;
+    if (timer) clearTimeout(timer);
+    void client?.logout().catch(() => client?.close());
+  };
 }
 
 /** Pose ou retire un drapeau sur le serveur (lu, suivi). */

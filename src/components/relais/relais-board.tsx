@@ -54,7 +54,7 @@ export function RelaisBoard() {
   useEffect(() => {
     if (tab !== "mass") return;
     const running = data?.campaigns.some((campaign) => campaign.status === "en_cours");
-    const timer = setInterval(() => void load(), running ? 4000 : 30_000);
+    const timer = setInterval(() => void load(), running ? 4000 : 10_000);
     return () => clearInterval(timer);
   }, [tab, data, load]);
 
@@ -245,9 +245,11 @@ function Reglages({ data, onChange }: { data: Overview; onChange: () => void }) 
       </Surface>
 
       <Surface plain className="p-5">
-        <Label>Relever les boîtes toutes les… (secondes)</Label>
-        <Input className="max-w-44" type="number" min={30} value={form.syncInterval} onChange={(event) => setForm({ ...form, syncInterval: event.target.value })} />
-        <p className="mt-1.5 text-[12px] text-slate-500">30 secondes au minimum. Plus c&apos;est court, plus les nouveaux mails arrivent vite.</p>
+        <Label>Synchronisation</Label>
+        <p className="mt-1.5 text-[12px] leading-relaxed text-slate-500">
+          En continu : chaque boîte garde une connexion ouverte avec son serveur, un mail reçu apparaît en quelques secondes. Une vérification
+          complète repasse toutes les 30 secondes, et le bouton « Actualiser » force une lecture tout de suite.
+        </p>
       </Surface>
 
       <Button disabled={busy}>{busy ? "…" : "Enregistrer"}</Button>

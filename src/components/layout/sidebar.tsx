@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, ExternalLink, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, NotebookPen, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Send, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
-import { RESTRICTED_ACCOUNTS } from "@/lib/auth/restricted";
+import { CLOSED_FOR, RESTRICTED_ACCOUNTS } from "@/lib/auth/restricted";
 import { BrandLogo } from "@/components/layout/brand-logo";
 import { KieCredit } from "@/components/layout/kie-credit";
 import { setUiLang, useUiLang } from "@/components/i18n/dom-translator";
@@ -267,9 +267,9 @@ const ADMIN_SECTIONS: NavSection[] = [
   },
 ];
 
-/** Pages retirées du menu et fermées pour certains comptes (identifiant de connexion) : Alexander n'a ni Process ni Ecosystem. */
+/** Pages retirées du menu et fermées pour certains comptes (identifiant de connexion) : Alexander n'a ni Process, ni Ecosystem, ni Boîte mail LLC. */
 const HIDDEN_PAGES: Record<string, string[]> = {
-  alexander: ["/process", "/ecosystem"],
+  alexander: ["/process", "/ecosystem", ...(CLOSED_FOR.alexander?.pages ?? [])],
   // Les comptes à périmètre réduit (Blair) : leurs pages fermées, aussi refusées côté API.
   ...Object.fromEntries(Object.entries(RESTRICTED_ACCOUNTS).map(([email, account]) => [email, account.pages])),
 };
