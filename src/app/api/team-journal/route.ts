@@ -13,6 +13,7 @@ import {
   sanitizeMembers,
   trimTodos,
 } from "@/lib/team-journal/store";
+import { meFor } from "@/lib/team-journal/me";
 import { notifyTaskAdded, personFor, readTeamTelegram } from "@/lib/team-journal/telegram";
 import { dayIn, isDay, shiftDay, type JournalState, type JournalTodo } from "@/lib/team-journal/types";
 
@@ -22,22 +23,6 @@ export const dynamic = "force-dynamic";
 const HISTORY_DAYS = 30;
 
 type Session = NonNullable<ReturnType<typeof sessionFromRequest>>;
-
-/**
- * Qui est connecté, parmi l'équipe : par l'identifiant de connexion, sinon par
- * le prénom, sinon (un admin) la seule personne de l'équipe sans identifiant —
- * c'est Mady. Sa case passe en premier sur sa page.
- */
-function meFor(state: JournalState, session: Session) {
-  const email = session.email.toLowerCase();
-  const byLogin = state.members.find((member) => member.login && member.login === email);
-  if (byLogin) return byLogin.id;
-  const first = (value: string) => value.trim().split(/[\s@._-]+/)[0]?.toLowerCase() ?? "";
-  const byName = state.members.find((member) => first(member.name) && first(member.name) === first(appUserFor(session).full_name));
-  if (byName) return byName.id;
-  const withoutLogin = state.members.filter((member) => !member.login);
-  return isFullAdmin(session) && withoutLogin.length === 1 ? withoutLogin[0].id : null;
-}
 
 /**
  * « Aujourd'hui » pour la personne connectée, dans son fuseau (réglé dans le
@@ -90,6 +75,8 @@ async function payload(session: Session, day: string) {
     me: meFor(state, session),
     login: session.email,
     isAdmin: isFullAdmin(session),
+    // Le bouton « Récap to-do » (Telegram) : Mady seulement.
+    canSendRecap: isFullAdmin(session) && meFor(state, session) === "mady",
   };
 }
 

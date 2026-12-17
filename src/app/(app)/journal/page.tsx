@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, ChevronLeft, ChevronRight, Loader2, Pencil, Plus, Send, Trash2, UserRound, Users, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, ListChecks, Loader2, Pencil, Plus, Send, Trash2, UserRound, Users, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useUiLang } from "@/components/i18n/dom-translator";
 import { shiftDay, type JournalMember, type JournalTodo } from "@/lib/team-journal/types";
@@ -26,10 +26,15 @@ type Data = {
   me: string | null;
   login: string;
   isAdmin: boolean;
+  canSendRecap?: boolean;
   error?: string;
 };
 
 const FR = {
+  recap: "Récap to-do",
+  recapHint: "Envoie dans le groupe Telegram la to-do de chacun, tagué",
+  recapConfirm: "Envoyer le récap des to-do au groupe Telegram (chacun tagué) ?",
+  recapSent: "Récap envoyé dans le groupe.",
   title: "Journal d'équipe",
   subtitle: "La to-do de chacun. Les tâches cochées partent dans le bilan Telegram de 23 h.",
   today: "Aujourd'hui",
@@ -52,6 +57,10 @@ const FR = {
 };
 
 const EN: typeof FR = {
+  recap: "To-do recap",
+  recapHint: "Sends everyone's to-do to the Telegram group, tagged",
+  recapConfirm: "Send the to-do recap to the Telegram group (everyone tagged)?",
+  recapSent: "Recap sent to the group.",
   title: "Team journal",
   subtitle: "Everyone's to-do. Checked tasks go into the 11 pm Telegram recap.",
   today: "Today",
@@ -95,6 +104,7 @@ export default function JournalPage() {
   const [editTeam, setEditTeam] = useState<JournalMember[] | null>(null);
   const [botOpen, setBotOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [recapBusy, setRecapBusy] = useState(false);
   const [newTodo, setNewTodo] = useState<Record<string, string>>({});
   const load = useCallback(async (target: string) => {
     const res = await fetch(`/api/team-journal${target ? `?day=${target}` : ""}`, { cache: "no-store" });
@@ -162,6 +172,22 @@ export default function JournalPage() {
   }
 
   const canEdit = (memberId: string) => data.isAdmin || data.me === memberId;
+
+  /** Le récap des to-do de chacun, tagué, dans le groupe Telegram (Mady seulement). */
+  async function sendRecap() {
+    if (!window.confirm(t.recapConfirm)) return;
+    setRecapBusy(true);
+    try {
+      const res = await fetch("/api/team-journal/todo-recap", { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error || t.error);
+      toast.success(t.recapSent);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t.error);
+    } finally {
+      setRecapBusy(false);
+    }
+  }
   // Une tâche qu'on a ajoutée chez quelqu'un d'autre reste à soi : on peut la modifier, la cocher, la supprimer.
   const myName = data.members.find((member) => member.id === data.me)?.name ?? "";
   const firstWord = (value: string | null | undefined) => (value ?? "").trim().split(/\s+/)[0]?.toLowerCase() ?? "";
@@ -184,6 +210,12 @@ export default function JournalPage() {
           {day !== data.today && (
             <button type="button" className={button} onClick={() => setDay(data.today)}>
               {t.today}
+            </button>
+          )}
+          {data.canSendRecap && (
+            <button type="button" className={cn(button, "gap-1.5 whitespace-nowrap px-3")} onClick={() => void sendRecap()} disabled={recapBusy} title={t.recapHint}>
+              {recapBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListChecks className="h-4 w-4" />}
+              <span className="hidden sm:inline">{t.recap}</span>
             </button>
           )}
           {data.isAdmin && (

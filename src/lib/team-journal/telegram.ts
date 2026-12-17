@@ -57,6 +57,7 @@ const DEFAULT_PEOPLE: Record<string, TeamPerson> = {
   mady: { tg: "@mvdyprince", tz: "Asia/Dubai", finalHour: 23, lang: "fr" },
   alexander: { tg: "@reaganmusk", tz: "Europe/Berlin", finalHour: 23, lang: "en" },
   kelly: { tg: "@kellymiguez", tz: "Asia/Dubai", finalHour: 23, lang: "fr" },
+  blair: { tg: "@blaircllw", tz: "Asia/Dubai", finalHour: 23, lang: "fr" },
 };
 
 type Holder = { data: TeamTelegramState | null; queue: Promise<unknown>; timer?: ReturnType<typeof setInterval>; running?: boolean };
@@ -512,6 +513,9 @@ async function flushTaskBatch(key: string) {
 
 export function notifyTaskAdded(task: { id: string; memberId: string; creatorId: string | null; creatorName: string }) {
   if (!isTeamBotConfigured()) return;
+  // Depuis le 17/12/2026, les tâches que Mady ajoute ne sont plus annoncées une à une (trop de messages) :
+  // elle envoie le récap des to-do d'un bouton, quand elle a fini.
+  if (task.creatorId === "mady") return;
   const key = `${task.creatorId ?? task.creatorName}>${task.memberId}`;
   const batch = taskHolder.get(key) ?? { memberId: task.memberId, creatorId: task.creatorId, creatorName: task.creatorName, ids: [], timer: null };
   batch.ids.push(task.id);
@@ -521,6 +525,37 @@ export function notifyTaskAdded(task: { id: string; memberId: string; creatorId:
     taskQueue.chain = taskQueue.chain.then(() => flushTaskBatch(key));
   }, TASK_BATCH_MS);
   taskHolder.set(key, batch);
+}
+
+/**
+ * Le récap des to-do, envoyé d'un bouton par Mady : pour chacun (Mady exceptée),
+ * tagué, tout ce qui lui reste à faire. Court, en deux langues.
+ */
+const RECAP_ITEMS = 15;
+export async function buildTodoRecap(journal: JournalState, tgState: TeamTelegramState, senderId: string) {
+  const people = journal.members
+    .filter((member) => member.id !== senderId)
+    .map((member) => ({ member, open: openTodos(journal, member.id).map((todo) => todo.text.trim()).filter(Boolean) }));
+  const tr = await translateAll(people.flatMap((entry) => entry.open.slice(0, RECAP_ITEMS)));
+  return twoLanguages((lang) => {
+    const head = lang === "en" ? "<b>To-do recap: here is what you have to do.</b>\nHandle it as fast as possible." : "<b>Récap des to-do : voici ce que vous avez à faire.</b>\nÀ traiter le plus rapidement possible.";
+    const blocks = people.map(({ member, open }) => {
+      if (!open.length) return `${nameIn(tgState, member, lang)} : ${T[lang].nothing}`;
+      const lines = open.slice(0, RECAP_ITEMS).map((text) => `- ${esc(tr(text, lang))}`);
+      if (open.length > RECAP_ITEMS) lines.push(T[lang].more(open.length - RECAP_ITEMS));
+      return [`${nameIn(tgState, member, lang)} (${open.length})`, ...lines].join("\n");
+    });
+    return [head, ...blocks].join("\n\n");
+  }, `<a href="${journalUrl()}">${T.en.open} · ${T.fr.open}</a>`);
+}
+
+export async function sendTodoRecap(senderId: string, now = new Date()) {
+  const [journal, state] = await Promise.all([readJournal(), readTeamTelegram()]);
+  await sendToGroup(await buildTodoRecap(journal, state, senderId));
+  await changeTeamTelegram((next) => {
+    next.sent[`todo-recap:${now.toISOString()}`] = now.toISOString();
+    next.lastError = null;
+  });
 }
 
 /** Envoie le bilan d'un jour (heure de Dubaï) dans le groupe. */
