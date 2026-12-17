@@ -2,7 +2,7 @@
 
 import type { AccountView } from "@/components/relais/shared";
 
-/** « Boîte mail IBO » : le choix de la boîte, juste le nom de l'IBO. */
+/** « Boîte mail IBO » : le choix de la boîte, par le nom de la LLC. */
 export function MailboxSelect({
   accounts,
   value,
@@ -35,9 +35,12 @@ export function MailboxSelect({
   );
 }
 
-/** Le nom tel qu'il a été tapé, parenthèse refermée si elle a été oubliée. */
+/**
+ * La LLC seule : le nom se tape « IBO (LLC) », on ne garde que ce qu'il y a
+ * dans la parenthèse, sans elle — même si elle n'a pas été refermée. Une boîte
+ * sans LLC entre parenthèses garde son nom tel quel.
+ */
 function labelOf(name: string) {
-  const open = (name.match(/\(/g) ?? []).length;
-  const close = (name.match(/\)/g) ?? []).length;
-  return open > close ? `${name.trim()}${")".repeat(open - close)}` : name;
+  const llc = name.match(/\(([^()]*)\)?\s*$/)?.[1]?.trim();
+  return llc || name.trim();
 }
