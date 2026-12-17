@@ -32,12 +32,21 @@ type Holder = { data: JournalState | null; queue: Promise<unknown> };
 const holder = ((globalThis as typeof globalThis & { __msgateTeamJournal?: Holder }).__msgateTeamJournal ??= { data: null, queue: Promise.resolve() });
 
 function normalize(raw: Partial<JournalState> | null): JournalState {
+  const members = Array.isArray(raw?.members) ? raw.members : structuredClone(DEFAULT_MEMBERS);
+  // Une personne par défaut arrivée après coup (Blair, 17/12/2026) rejoint l'équipe une seule fois.
+  const seeded = new Set(Array.isArray(raw?.seeded) ? raw.seeded : Array.isArray(raw?.members) ? ["mady", "alexander", "kelly"] : []);
+  for (const member of DEFAULT_MEMBERS) {
+    if (seeded.has(member.id)) continue;
+    seeded.add(member.id);
+    if (!members.some((m) => m.id === member.id || (member.login && m.login === member.login))) members.push({ ...member });
+  }
   return {
     version: typeof raw?.version === "number" ? raw.version : 0,
     columns: Array.isArray(raw?.columns) ? raw.columns : structuredClone(DEFAULT_COLUMNS),
-    members: Array.isArray(raw?.members) ? raw.members : structuredClone(DEFAULT_MEMBERS),
+    members,
     days: raw?.days && typeof raw.days === "object" ? raw.days : {},
     todos: Array.isArray(raw?.todos) ? raw.todos : [],
+    seeded: [...seeded],
   };
 }
 

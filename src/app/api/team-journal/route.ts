@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { appUserFor } from "@/lib/auth/session";
 import { sessionFromRequest } from "@/lib/auth/request";
+import { isFullAdmin } from "@/lib/auth/restricted";
 import {
   cellFor,
   changeJournal,
@@ -35,7 +36,7 @@ function meFor(state: JournalState, session: Session) {
   const byName = state.members.find((member) => first(member.name) && first(member.name) === first(appUserFor(session).full_name));
   if (byName) return byName.id;
   const withoutLogin = state.members.filter((member) => !member.login);
-  return session.role === "admin" && withoutLogin.length === 1 ? withoutLogin[0].id : null;
+  return isFullAdmin(session) && withoutLogin.length === 1 ? withoutLogin[0].id : null;
 }
 
 /**
@@ -62,10 +63,10 @@ function isCreator(state: JournalState, session: Session, todo: JournalTodo) {
   return by === firstWord(appUserFor(session).full_name) || (Boolean(myName) && by === firstWord(myName));
 }
 
-/** L'admin écrit partout ; les autres seulement dans leur ligne, leur note et leurs to-do. */
+/** L'admin écrit partout ; les autres (Blair comprise) seulement dans leur ligne, leur note et leurs to-do. */
 function canEdit(state: JournalState, session: Session, memberId: string) {
   if (!state.members.some((member) => member.id === memberId)) return false;
-  return session.role === "admin" || meFor(state, session) === memberId;
+  return isFullAdmin(session) || meFor(state, session) === memberId;
 }
 
 async function payload(session: Session, day: string) {
@@ -88,7 +89,7 @@ async function payload(session: Session, day: string) {
     todos,
     me: meFor(state, session),
     login: session.email,
-    isAdmin: session.role === "admin",
+    isAdmin: isFullAdmin(session),
   };
 }
 
@@ -191,7 +192,7 @@ export async function POST(request: Request) {
       break;
     }
     case "columns": {
-      if (session.role !== "admin") return deny("Les colonnes se règlent par l'admin");
+      if (!isFullAdmin(session)) return deny("Les colonnes se règlent par l'admin");
       const columns = sanitizeColumns(body.columns);
       if (!columns) return deny("Colonnes illisibles", 400);
       await changeJournal((next) => {
@@ -200,7 +201,7 @@ export async function POST(request: Request) {
       break;
     }
     case "members": {
-      if (session.role !== "admin") return deny("L'équipe se règle par l'admin");
+      if (!isFullAdmin(session)) return deny("L'équipe se règle par l'admin");
       const members = sanitizeMembers(body.members);
       if (!members?.length) return deny("Garde au moins une personne", 400);
       await changeJournal((next) => {

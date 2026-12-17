@@ -233,7 +233,7 @@ export default function JournalPage() {
         )}
 
       {/* Une to-do par personne, côte à côte (la sienne en premier) */}
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         {[...data.members].sort((a, b) => Number(b.id === data.me) - Number(a.id === data.me)).map((member) => {
           const editable = canEdit(member.id);
           const mine = data.me === member.id;

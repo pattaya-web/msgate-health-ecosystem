@@ -41,6 +41,8 @@ export const RESTRICTED_ACCOUNTS: Record<string, RestrictedAccount> = {
       "/api/brandsearch",
       "/api/sav",
       "/api/admin",
+      // Le bot Telegram du journal d'équipe se règle par Mady ; Blair garde sa to-do.
+      "/api/team-journal/telegram",
     ],
     driveMooshaOnly: true,
   },
@@ -57,4 +59,9 @@ export function isApiClosedFor(email: string, pathname: string, workspace: strin
   if (account.api.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return true;
   if (account.driveMooshaOnly && (pathname === "/api/drive" || pathname.startsWith("/api/drive/"))) return workspace !== "moosha";
   return false;
+}
+
+/** Un vrai admin (Mady) : un compte admin à périmètre réduit (Blair) n'en est pas un pour régler l'équipe ou écrire chez les autres. */
+export function isFullAdmin(session: { role: string; email: string }) {
+  return session.role === "admin" && !restrictedAccount(session.email);
 }

@@ -36,6 +36,8 @@ export type JournalState = {
   members: JournalMember[];
   days: Record<string, JournalDay>;
   todos: JournalTodo[];
+  /** Les personnes par défaut déjà ajoutées une fois à l'équipe : retirées ensuite par l'admin, elles ne reviennent pas. */
+  seeded?: string[];
 };
 
 /** Les chiffres que le CRM compte tout seul pour un jour (heure de Dubaï). */
@@ -78,4 +80,5 @@ export const DEFAULT_MEMBERS: JournalMember[] = [
   { id: "mady", name: "Mady", login: "" },
   { id: "alexander", name: "Alexander", login: "alexander" },
   { id: "kelly", name: "Kelly", login: "kelly" },
+  { id: "blair", name: "Blair", login: "blair" },
 ];
