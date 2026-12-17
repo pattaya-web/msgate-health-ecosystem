@@ -3,6 +3,7 @@ import { apiGuard } from "@/lib/auth/guard";
 import { getAuthSecret, SESSION_COOKIE, verifySession } from "@/lib/auth/session";
 import { getBankPageByDomain } from "@/lib/bank-pages/store";
 import { getEcomSiteByDomain } from "@/lib/ecom-sites/store";
+import { agencyByHost } from "@/lib/agency/sites";
 import { PREVIEW_PARAM, previewCookieName, verifyPreviewToken } from "@/lib/ecom-sites/preview-link";
 
 /**
@@ -115,6 +116,21 @@ export async function proxy(request: NextRequest) {
   if (isAppHost(host)) return NextResponse.next();
 
   const { pathname, search } = request.nextUrl;
+
+  /* Le site d'agence d'une LLC (src/lib/agency/sites.ts) : toutes ses pages vivent sous /agency/<slug>. */
+  const agency = agencyByHost(host);
+  if (agency) {
+    if (host.startsWith("www.") === false) return NextResponse.redirect(`https://www.${host}${pathname}${search}`, 308);
+    if (pathname.startsWith("/_next/")) return NextResponse.next();
+    if (pathname === "/api/agency/lead" && request.method === "POST") return NextResponse.next();
+    if (pathname.startsWith("/api/")) return new NextResponse("Not found", { status: 404 });
+    const prefix = `/agency/${agency.slug}`;
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) return NextResponse.next();
+    const url = request.nextUrl.clone();
+    url.pathname = `${prefix}${pathname === "/" ? "" : pathname}`;
+    return NextResponse.rewrite(url);
+  }
+
   const site = await getEcomSiteByDomain(host);
   if (!site) {
     /* Pas une boutique : peut-être une page agence (bank page). Elle tient

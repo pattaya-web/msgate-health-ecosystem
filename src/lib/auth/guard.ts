@@ -34,7 +34,7 @@ export type GuardInput = {
 };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const PUBLIC_POSTS = new Set(["/api/ecom-sites/messages", "/api/ecom-sites/orders"]);
+const PUBLIC_POSTS = new Set(["/api/ecom-sites/messages", "/api/ecom-sites/orders", "/api/agency/lead"]);
 
 export function isPublicApi(method: string, pathname: string) {
   if (pathname === "/api/auth" || pathname.startsWith("/api/auth/")) return true;
