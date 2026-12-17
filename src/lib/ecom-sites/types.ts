@@ -291,6 +291,8 @@ export type EcomSite = {
 
   /* Identité */
   domain: string;
+  /** Anciens domaines de la boutique : ils redirigent (308) vers `domain`, même chemin. */
+  previousDomains?: string[];
   /** Le site modèle copié, pour compléter le catalogue plus tard. */
   modelDomain?: string;
   brandName: string;

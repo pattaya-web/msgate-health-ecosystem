@@ -216,7 +216,13 @@ export async function getEcomSiteBySlug(slug: string) {
 export async function getEcomSiteByDomain(host: string) {
   const store = await load();
   const clean = host.toLowerCase().replace(/^www\./, "").replace(/:\d+$/, "");
-  return store.sites.find((site) => site.domain.toLowerCase().replace(/^www\./, "") === clean) || null;
+  const bare = (domain: string) => domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  return (
+    store.sites.find((site) => bare(site.domain) === clean) ||
+    // Un ancien domaine : le proxy le redirige vers le domaine actuel.
+    store.sites.find((site) => (site.previousDomains ?? []).some((old) => bare(old) === clean)) ||
+    null
+  );
 }
 
 export async function createEcomSite(input: Partial<EcomSite> & { brandName: string }) {

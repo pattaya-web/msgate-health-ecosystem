@@ -130,6 +130,12 @@ export async function proxy(request: NextRequest) {
     return new NextResponse("Not found", { status: 404 });
   }
 
+  /* Un ancien domaine de la boutique : on renvoie vers le domaine actuel, même chemin. */
+  const current = site.domain.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  if (current && host.replace(/^www\./, "") !== current) {
+    return NextResponse.redirect(`https://www.${current}${pathname}${search}`, 308);
+  }
+
   /*
    * Sur le domaine d'une boutique, seules ses propres routes existent.
    *
