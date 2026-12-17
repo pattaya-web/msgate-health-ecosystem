@@ -2996,6 +2996,14 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
                   >
                     {draft.footer?.paymentLogos ? "Paiement en texte" : "Logos Visa / Mastercard"}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => patchFooter({ paymentsPending: !draft.footer?.paymentsPending })}
+                    title="Tant que le processeur n'a pas confirmé les réseaux, la zone de paiement reste cachée sur le site."
+                    className="inline-flex h-8 items-center rounded-lg bg-slate-100 px-3 text-[12px] font-semibold dark:bg-slate-800"
+                  >
+                    {draft.footer?.paymentsPending ? "Réseaux à confirmer : zone cachée" : "Réseaux confirmés : zone affichée"}
+                  </button>
                 </div>
               </div>
 

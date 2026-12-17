@@ -23,11 +23,29 @@ const fonts = [jakarta.className, jakarta.variable, playfair.variable, inter.var
 
 type Props = { children: React.ReactNode; params: Promise<{ slug: string }> };
 
-/** Une boutique en brouillon n'est pas indexée. */
+/**
+ * Les métadonnées de la boutique, pas celles de l'outil.
+ *
+ * Sans ceci, chaque boutique gardait celles du CRM dans son <head> : la
+ * description « Operational health cockpit… », le nom d'application
+ * « MSGate », son manifest (introuvable sur le domaine de la boutique, donc
+ * en 404). Un relecteur de banque qui ouvre le code de la page voyait ainsi
+ * le nom de l'outil sur chaque site. L'icône d'onglet vient de icon.tsx, à
+ * côté. Une boutique en brouillon n'est pas indexée.
+ */
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const site = await getEcomSiteBySlug(slug);
-  return site?.status === "draft" ? { robots: { index: false, follow: false } } : {};
+  if (!site) return { title: "Not found", applicationName: null, manifest: null, appleWebApp: null, description: null };
+  return {
+    // Le titre par défaut (une page introuvable de la boutique) ; chaque page pose le sien par-dessus.
+    title: site.brandName,
+    description: (site.tagline || site.heroSubtitle || site.brandName).trim(),
+    applicationName: site.brandName,
+    manifest: null,
+    appleWebApp: { capable: true, title: site.brandName, statusBarStyle: "default" },
+    ...(site.status === "draft" ? { robots: { index: false, follow: false } } : {}),
+  };
 }
 
 /**

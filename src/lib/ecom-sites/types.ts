@@ -271,6 +271,12 @@ export type EcomFooter = {
   payments?: string[];
   /** Visa / Mastercard en logos officiels au lieu du texte (demande des banques). */
   paymentLogos?: boolean;
+  /**
+   * Réseaux de cartes pas encore confirmés par le processeur : la zone de
+   * paiement reste cachée, prête (liste et logos réglés) à s'afficher dès
+   * qu'on décoche. Une boutique ne montre pas un réseau qu'elle n'accepte pas.
+   */
+  paymentsPending?: boolean;
   /** Ligne de copyright ; vide = celle déduite de la marque. */
   copyright?: string;
   /** Un dernier mot, sous le copyright. */
