@@ -35,6 +35,8 @@ const FR = {
   recapHint: "Envoie dans le groupe Telegram la to-do de chacun, tagué",
   recapConfirm: "Envoyer le récap des to-do au groupe Telegram (chacun tagué) ?",
   recapSent: "Récap envoyé dans le groupe.",
+  nudge: (name: string) => `Envoyer à ${name} sa to-do dans le groupe Telegram (taguée)`,
+  nudgeSent: (name: string) => `To-do de ${name} envoyée dans le groupe.`,
   title: "Journal d'équipe",
   subtitle: "La to-do de chacun. Les tâches cochées partent dans le bilan Telegram de 23 h.",
   today: "Aujourd'hui",
@@ -61,6 +63,8 @@ const EN: typeof FR = {
   recapHint: "Sends everyone's to-do to the Telegram group, tagged",
   recapConfirm: "Send the to-do recap to the Telegram group (everyone tagged)?",
   recapSent: "Recap sent to the group.",
+  nudge: (name: string) => `Send ${name} their to-do in the Telegram group (tagged)`,
+  nudgeSent: (name: string) => `${name}'s to-do sent to the group.`,
   title: "Team journal",
   subtitle: "Everyone's to-do. Checked tasks go into the 11 pm Telegram recap.",
   today: "Today",
@@ -105,6 +109,7 @@ export default function JournalPage() {
   const [botOpen, setBotOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [recapBusy, setRecapBusy] = useState(false);
+  const [nudgeBusy, setNudgeBusy] = useState<string | null>(null);
   const [newTodo, setNewTodo] = useState<Record<string, string>>({});
   const load = useCallback(async (target: string) => {
     const res = await fetch(`/api/team-journal${target ? `?day=${target}` : ""}`, { cache: "no-store" });
@@ -186,6 +191,20 @@ export default function JournalPage() {
       toast.error(error instanceof Error ? error.message : t.error);
     } finally {
       setRecapBusy(false);
+    }
+  }
+  /** La to-do d'une seule personne, taguée, dans le groupe Telegram (Mady seulement). */
+  async function sendNudge(member: JournalMember) {
+    setNudgeBusy(member.id);
+    try {
+      const res = await fetch("/api/team-journal/todo-recap", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ memberId: member.id }) });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(body.error || t.error);
+      toast.success(t.nudgeSent(member.name));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t.error);
+    } finally {
+      setNudgeBusy(null);
     }
   }
   // Une tâche qu'on a ajoutée chez quelqu'un d'autre reste à soi : on peut la modifier, la cocher, la supprimer.
@@ -281,8 +300,20 @@ export default function JournalPage() {
                   {member.name}
                   {mine && <span className="ml-1.5 text-[12px] font-normal text-slate-400">({t.you})</span>}
                 </h2>
-                <span className="text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                <span className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-slate-500">
                   {t.todo} · {open.length}
+                  {data.canSendRecap && !mine && (
+                    <button
+                      type="button"
+                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-500 ring-1 ring-slate-900/10 transition hover:bg-amber-50 hover:text-amber-600 disabled:opacity-50 dark:ring-white/10 dark:hover:bg-amber-500/10"
+                      onClick={() => void sendNudge(member)}
+                      disabled={nudgeBusy !== null}
+                      title={t.nudge(member.name)}
+                      aria-label={t.nudge(member.name)}
+                    >
+                      {nudgeBusy === member.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                    </button>
+                  )}
                 </span>
               </header>
               <ul className="space-y-0.5">

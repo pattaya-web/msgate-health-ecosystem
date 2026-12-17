@@ -532,13 +532,19 @@ export function notifyTaskAdded(task: { id: string; memberId: string; creatorId:
  * tagué, tout ce qui lui reste à faire. Court, en deux langues.
  */
 const RECAP_ITEMS = 15;
-export async function buildTodoRecap(journal: JournalState, tgState: TeamTelegramState, senderId: string) {
+export async function buildTodoRecap(journal: JournalState, tgState: TeamTelegramState, senderId: string, onlyId?: string) {
   const people = journal.members
-    .filter((member) => member.id !== senderId)
+    .filter((member) => (onlyId ? member.id === onlyId : member.id !== senderId))
     .map((member) => ({ member, open: openTodos(journal, member.id).map((todo) => todo.text.trim()).filter(Boolean) }));
   const tr = await translateAll(people.flatMap((entry) => entry.open.slice(0, RECAP_ITEMS)));
   return twoLanguages((lang) => {
-    const head = lang === "en" ? "<b>To-do recap: here is what you have to do.</b>\nHandle it as fast as possible." : "<b>Récap des to-do : voici ce que vous avez à faire.</b>\nÀ traiter le plus rapidement possible.";
+    const head = onlyId
+      ? lang === "en"
+        ? "<b>Here is what you have to do.</b>\nHandle it as fast as possible."
+        : "<b>Voici ce que tu as à faire.</b>\nÀ traiter le plus rapidement possible."
+      : lang === "en"
+        ? "<b>To-do recap: here is what you have to do.</b>\nHandle it as fast as possible."
+        : "<b>Récap des to-do : voici ce que vous avez à faire.</b>\nÀ traiter le plus rapidement possible.";
     const blocks = people.map(({ member, open }) => {
       if (!open.length) return `${nameIn(tgState, member, lang)} : ${T[lang].nothing}`;
       const lines = open.slice(0, RECAP_ITEMS).map((text) => `- ${esc(tr(text, lang))}`);
@@ -549,11 +555,13 @@ export async function buildTodoRecap(journal: JournalState, tgState: TeamTelegra
   }, `<a href="${journalUrl()}">${T.en.open} · ${T.fr.open}</a>`);
 }
 
-export async function sendTodoRecap(senderId: string, now = new Date()) {
+/** Le récap des to-do dans le groupe : tout le monde, ou une seule personne (onlyId), taguée. */
+export async function sendTodoRecap(senderId: string, onlyId?: string, now = new Date()) {
   const [journal, state] = await Promise.all([readJournal(), readTeamTelegram()]);
-  await sendToGroup(await buildTodoRecap(journal, state, senderId));
+  if (onlyId && !journal.members.some((member) => member.id === onlyId)) throw new Error("Personne introuvable");
+  await sendToGroup(await buildTodoRecap(journal, state, senderId, onlyId));
   await changeTeamTelegram((next) => {
-    next.sent[`todo-recap:${now.toISOString()}`] = now.toISOString();
+    next.sent[`todo-recap:${onlyId ? `${onlyId}:` : ""}${now.toISOString()}`] = now.toISOString();
     next.lastError = null;
   });
 }
