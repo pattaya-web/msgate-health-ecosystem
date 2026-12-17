@@ -3,7 +3,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, ExternalLink, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, NotebookPen, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Send, Sparkles, type LucideIcon, Upload, Video, Workflow } from "lucide-react";
+import { BarChart3, BookOpen, BookOpenText, CalendarClock, FileText, LifeBuoy, Phone, Film, ListChecks, Calculator, ChevronDown, Clapperboard, Compass, Download, ExternalLink, Eye, FolderOpen, GripVertical, Handshake, HardDrive, ImagePlus, Kanban, Landmark, Library, LogOut, Mail, Megaphone, Network, NotebookPen, Package, PanelLeftClose, Receipt, ReceiptText, Settings, ShieldAlert, ShoppingBag, Send, Sparkles, type LucideIcon, Upload, Video, Wallet, Workflow } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth/auth-context";
 import { CLOSED_FOR, RESTRICTED_ACCOUNTS } from "@/lib/auth/restricted";
@@ -223,6 +223,7 @@ const ADMIN_SECTIONS: NavSection[] = [
     label: "Comptabilité",
     items: [
       { href: "/tresorerie", label: "Trésorerie", icon: Landmark },
+      { href: "/tresorerie-ma", label: "Trésorerie M & A", icon: Wallet },
       { href: "/profit", label: "Profit calculator", icon: Calculator },
       { href: "/grille-fournisseur", label: "Grille fournisseur", icon: Package },
       { href: "/factures", label: "Factures", icon: ReceiptText },

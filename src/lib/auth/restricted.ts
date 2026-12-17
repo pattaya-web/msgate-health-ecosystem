@@ -25,7 +25,7 @@ export const RESTRICTED_ACCOUNTS: Record<string, RestrictedAccount> = {
   blair: {
     label: "Blair",
     home: "/journal",
-    pages: ["/associate", "/associate/profit", "/pilotage", "/ads", "/ads-uploader", "/phoenix", "/profit", "/tresorerie", "/grille-fournisseur", "/drive", "/spyshop", "/sav"],
+    pages: ["/associate", "/associate/profit", "/pilotage", "/ads", "/ads-uploader", "/phoenix", "/profit", "/tresorerie", "/tresorerie-ma", "/grille-fournisseur", "/drive", "/spyshop", "/sav"],
     api: [
       "/api/associate",
       "/api/pilotage",
@@ -36,6 +36,8 @@ export const RESTRICTED_ACCOUNTS: Record<string, RestrictedAccount> = {
       "/api/phoenix",
       "/api/shopify/daily",
       "/api/accounting/treasury",
+      // Trésorerie M & A : Mady et Alexander seulement (la route vérifie aussi qui appelle).
+      "/api/tresorerie-ma",
       "/api/accounting/supplier-grid",
       "/api/spyshop",
       "/api/brandsearch",
