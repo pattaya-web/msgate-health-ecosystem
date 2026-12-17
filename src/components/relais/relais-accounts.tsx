@@ -68,14 +68,14 @@ export function RelaisAccounts({ accounts, onChange }: { accounts: AccountView[]
       {!accounts.length ? (
         <Surface plain className="p-10 text-center">
           <p className="font-medium text-slate-900 dark:text-slate-100">Aucune boîte pour l&apos;instant</p>
-          <p className="mt-1 text-[13px] text-slate-500">Ajoute la première ligne au-dessus : nom de l&apos;IBO, adresse, mot de passe, Entrée.</p>
+          <p className="mt-1 text-[13px] text-slate-500">Ajoute la première ligne au-dessus : nom de la LLC, adresse, mot de passe, Entrée.</p>
         </Surface>
       ) : (
         <Surface plain className="overflow-x-auto p-0">
           <table className="w-full min-w-[860px] text-[13px]">
             <thead>
               <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400 dark:border-slate-800">
-                <th className="px-4 py-2.5 font-medium">IBO</th>
+                <th className="px-4 py-2.5 font-medium">LLC</th>
                 <th className="px-3 py-2.5 font-medium">Boîte mail</th>
                 <th className="px-3 py-2.5 font-medium">Statut</th>
                 <th className="px-3 py-2.5 font-medium">Envoyés aujourd&apos;hui</th>
@@ -152,7 +152,7 @@ export function RelaisAccounts({ accounts, onChange }: { accounts: AccountView[]
 }
 
 /**
- * Ajout rapide, une ligne par IBO : nom, adresse, mot de passe, Entrée.
+ * Ajout rapide, une ligne par LLC : nom, adresse, mot de passe, Entrée.
  * La ligne se vide tout de suite pour enchaîner le compte suivant ; le test de
  * connexion (IMAP puis SMTP) tourne derrière et son résultat arrive en notification.
  */

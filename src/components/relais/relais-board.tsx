@@ -100,7 +100,7 @@ export function RelaisBoard() {
 
       {needsBox && !current ? (
         <Surface plain className="p-10 text-center">
-          <p className="font-medium text-slate-900 dark:text-slate-100">Aucune boîte mail IBO connectée</p>
+          <p className="font-medium text-slate-900 dark:text-slate-100">Aucune boîte mail LLC connectée</p>
           <p className="mt-1 text-[13px] text-slate-500">Ajoute-la dans l&apos;onglet « Ajouter mail LLC ».</p>
           <Button className="mt-4" onClick={() => setTab("comptes")}>
             <Plus className="mr-1.5 h-4 w-4" /> Ajouter mail LLC

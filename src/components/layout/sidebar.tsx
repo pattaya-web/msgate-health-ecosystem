@@ -215,7 +215,7 @@ const ADMIN_SECTIONS: NavSection[] = [
     items: [
       { href: "/closer", label: "Closer Agenda", icon: CalendarClock },
       { href: "/closer/leads", label: "Leads IBO", icon: Phone },
-      { href: "/relais", label: "Boîte mail IBOs", icon: Send },
+      { href: "/relais", label: "Boîte mail LLC", icon: Send },
     ],
   },
   {

@@ -2,7 +2,7 @@
 
 import type { AccountView } from "@/components/relais/shared";
 
-/** « Boîte mail IBO » : le choix de la boîte, par le nom de la LLC. */
+/** « Boîte mail LLC » : le choix de la boîte, par le nom de la LLC. */
 export function MailboxSelect({
   accounts,
   value,
@@ -15,7 +15,7 @@ export function MailboxSelect({
   const current = accounts.find((account) => account.id === value);
   return (
     <label className="flex items-center gap-2.5">
-      <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">Boîte mail IBO</span>
+      <span className="text-[13px] font-semibold text-slate-700 dark:text-slate-200">Boîte mail LLC</span>
       <span className="relative flex items-center">
         <span className="pointer-events-none absolute left-3 h-2.5 w-2.5 rounded-full" style={{ background: current?.color ?? "#94a3b8" }} />
         <select
