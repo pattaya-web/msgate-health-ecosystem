@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Paperclip, Plus, X } from "lucide-react";
+import { Paperclip, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,6 +11,7 @@ import { RelaisEditor } from "@/components/relais/editor";
 import { api, previewOf } from "@/components/relais/shared";
 import { cn } from "@/lib/utils";
 import { VARIABLES, type RelaisAttachment, type RelaisTemplate } from "@/lib/relais/types";
+import { DropOverlay, FileChip, FilePreview, UploadingChip, storedView, useFileDrop, useNoNavigateOnDrop, type FileView } from "@/components/relais/attachments";
 
 /** L'onglet « Message » : le texte envoyé quand on lance un envoi. */
 export function RelaisMessage({ templates, onChange }: { templates: RelaisTemplate[]; onChange: () => void }) {
@@ -24,9 +25,40 @@ export function RelaisMessage({ templates, onChange }: { templates: RelaisTempla
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState<{ key: string; name: string }[]>([]);
+  const [preview, setPreview] = useState<FileView | null>(null);
 
   const base = templates.find((template) => template.id === currentId) ?? templates[0] ?? null;
   const current = draft && base && draft.id === base.id ? draft : base;
+
+  useNoNavigateOnDrop();
+  const drop = useFileDrop((files) => void attach(files));
+
+  /* Un fichier arrive après la frappe : on l'ajoute à l'état du moment, pas à celui du clic. */
+  async function attach(files: File[]) {
+    const target = base?.id;
+    if (!target) return;
+    await Promise.all(
+      files.map(async (file) => {
+        const key = `${file.name}-${Math.random()}`;
+        setUploading((list) => [...list, { key, name: file.name }]);
+        const body = new FormData();
+        body.append("file", file);
+        try {
+          const result = await api<{ attachment: RelaisAttachment }>("/api/relais/upload", { method: "POST", body });
+          setDraft((previous) => {
+            const now = previous && previous.id === target ? previous : templates.find((template) => template.id === target);
+            return now ? { ...now, attachments: [...now.attachments, result.attachment] } : previous;
+          });
+          setDirty(true);
+        } catch (error) {
+          toast.error(`${file.name} : ${error instanceof Error ? error.message : "envoi du fichier impossible"}`);
+        } finally {
+          setUploading((list) => list.filter((item) => item.key !== key));
+        }
+      }),
+    );
+  }
 
   if (!current) return <p className="text-[13px] text-slate-500">Chargement…</p>;
 
@@ -99,20 +131,9 @@ export function RelaisMessage({ templates, onChange }: { templates: RelaisTempla
     }
   }
 
-  async function upload(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-    if (!file || !current) return;
-    const body = new FormData();
-    body.append("file", file);
-    try {
-      const result = await api<{ attachment: RelaisAttachment }>("/api/relais/upload", { method: "POST", body });
-      patch({ attachments: [...current.attachments, result.attachment] });
-      toast.success("Pièce jointe ajoutée.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Envoi du fichier impossible");
-    } finally {
-      if (fileRef.current) fileRef.current.value = "";
-    }
+  function upload(event: React.ChangeEvent<HTMLInputElement>) {
+    void attach(Array.from(event.target.files ?? []));
+    if (fileRef.current) fileRef.current.value = "";
   }
 
   return (
@@ -170,28 +191,28 @@ export function RelaisMessage({ templates, onChange }: { templates: RelaisTempla
             />
           </div>
 
-          <div>
+          <div className="relative rounded-xl" {...drop.bind}>
+            <DropOverlay show={drop.over} label="Dépose pour joindre au message" />
             <Label>Pièces jointes</Label>
             <div className="flex flex-wrap items-center gap-2">
               {current.attachments.map((file) => (
-                <span key={file.stored} className="inline-flex items-center gap-2 rounded-full bg-slate-100 py-1.5 pl-3 pr-2 text-[13px] dark:bg-slate-800">
-                  <Paperclip className="h-3.5 w-3.5" />
-                  {file.filename}
-                  <span className="text-[11px] text-slate-400">{Math.round(file.size / 1024)} Ko</span>
-                  <button
-                    onClick={() => patch({ attachments: current.attachments.filter((item) => item.stored !== file.stored) })}
-                    className="text-slate-400 hover:text-rose-600"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </span>
+                <FileChip
+                  key={file.stored}
+                  file={storedView(file)}
+                  onOpen={setPreview}
+                  onRemove={() => patch({ attachments: current.attachments.filter((item) => item.stored !== file.stored) })}
+                />
               ))}
-              <label className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1.5 text-xs hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900">
-                + Ajouter un fichier
-                <input ref={fileRef} type="file" className="hidden" onChange={upload} />
+              {uploading.map((item) => (
+                <UploadingChip key={item.key} name={item.name} />
+              ))}
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-900">
+                <Paperclip className="h-3.5 w-3.5" /> Ajouter des fichiers
+                <input ref={fileRef} type="file" multiple className="hidden" onChange={upload} />
               </label>
             </div>
-            <p className="mt-1.5 text-[12px] text-slate-500">20 Mo par fichier. Au-delà de 5 Mo au total, les mails partent plus lentement.</p>
+            <p className="mt-1.5 text-[12px] text-slate-500">Glisse tes fichiers sur cette zone, ou clique. 20 Mo par fichier ; au-delà de 5 Mo au total, les mails partent plus lentement.</p>
+            <FilePreview file={preview} onClose={() => setPreview(null)} />
           </div>
 
           <div className="flex gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">

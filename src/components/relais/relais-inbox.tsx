@@ -1,13 +1,25 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Forward, Loader2, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, Send, Star, Trash2, X, Hourglass, CheckCheck } from "lucide-react";
+import { Forward, Loader2, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, Send, Star, Trash2, Hourglass, CheckCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RelaisEditor } from "@/components/relais/editor";
+import {
+  DropOverlay,
+  FileChip,
+  FilePreview,
+  UploadingChip,
+  receivedView,
+  storedView,
+  useFileDrop,
+  useNoNavigateOnDrop,
+  type FileView,
+  type RelaisFileDrag,
+} from "@/components/relais/attachments";
 import { api, shortDate, type AccountView } from "@/components/relais/shared";
 import { cn } from "@/lib/utils";
 import type { RelaisAttachment, RelaisFolder, RelaisMessage, RelaisTemplate } from "@/lib/relais/types";
@@ -31,6 +43,8 @@ type Draft = {
   html: string;
   attachments: RelaisAttachment[];
   replyToId?: string;
+  /** Fichiers à joindre dès l'ouverture : déposés, ou repris d'un mail reçu (transfert). */
+  pending?: { files?: File[]; received?: RelaisFileDrag[] };
 };
 
 type Menu = { x: number; y: number; message: ListMessage };
@@ -66,6 +80,7 @@ export function RelaisInbox({
   const [draft, setDraft] = useState<Draft | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [bodyLoading, setBodyLoading] = useState(false);
+  const [preview, setPreview] = useState<FileView | null>(null);
   const [again, setAgain] = useState(0);
   const [syncedAt, setSyncedAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -218,15 +233,43 @@ export function RelaisInbox({
     setOpenId(null);
   }
 
-  function reply(message: ListMessage) {
+  function reply(message: ListMessage, pending?: Draft["pending"]) {
     setDraft({
       to: message.fromEmail ?? "",
       subject: /^re\s*:/i.test(message.subject) ? message.subject : `Re: ${message.subject}`,
       html: "",
       attachments: [],
       replyToId: message.id,
+      pending,
     });
   }
+
+  /** Transférer : le mail cité, et ses pièces jointes reprises telles quelles. */
+  function forward(message: RelaisMessage) {
+    setDraft({
+      to: "",
+      subject: /^(tr|fwd?)\s*:/i.test(message.subject) ? message.subject : `Tr: ${message.subject}`,
+      html: `<br><br>---------- Message transféré ----------<br>De : ${escapeHtml(message.fromName || "")} &lt;${escapeHtml(message.fromEmail || "")}&gt;<br>Date : ${new Date(message.date).toLocaleString("fr-FR")}<br>Objet : ${escapeHtml(message.subject)}<br><br>${message.bodyHtml || escapeHtml(message.bodyText ?? "")}`,
+      attachments: [],
+      pending: {
+        received: message.attachments
+          .map((file, position) => ({ file, position }))
+          .filter(({ file }) => !file.inline)
+          .map(({ file, position }) => ({ accountId, id: message.id, index: file.index ?? position, filename: file.filename, size: file.size })),
+      },
+    });
+  }
+
+  /* Des fichiers lâchés sur la boîte : sur un mail ouvert, on y répond avec ; ailleurs, nouveau message. */
+  useNoNavigateOnDrop();
+  const listDrop = useFileDrop((files) => {
+    if (!files.length) return;
+    setDraft({ to: "", subject: "", html: "", attachments: [], pending: { files } });
+  });
+  const openedDrop = useFileDrop((files) => {
+    if (!files.length || !opened) return;
+    reply(opened, { files });
+  });
 
   /* Les actions s'affichent tout de suite ; le serveur suit derrière, et on revient en arrière s'il refuse. */
   async function setSeen(message: ListMessage, seen: boolean, options: { quiet?: boolean } = {}) {
@@ -315,6 +358,8 @@ export function RelaisInbox({
   const sentPath = folders.find((item) => item.role === "sent")?.path;
   // « Ont répondu » : les mails reçus des personnes contactées.
   const shown = repliesOnly ? messages.filter((message) => message.fromContact) : messages;
+  /** Les vraies pièces jointes du mail ouvert (sans les logos collés dans le corps). */
+  const shownFiles = (opened?.attachments ?? []).map((file, position) => ({ file, position })).filter(({ file }) => !file.inline);
 
   const row = (message: ListMessage) => (
     <div
@@ -445,7 +490,8 @@ export function RelaisInbox({
           {!folders.length ? <p className="px-3 text-[12px] text-slate-400">Relève la boîte pour voir les dossiers.</p> : null}
         </aside>
 
-        <div className="min-w-0">
+        <div className="relative min-w-0 rounded-xl" {...listDrop.bind}>
+          <DropOverlay show={listDrop.over} label="Dépose : nouveau message avec ces fichiers" />
           <div className="mb-2.5 flex items-center gap-2">
             <Input className="h-9 text-[13px]" placeholder="Rechercher…" value={search} onChange={(event) => setSearch(event.target.value)} />
             <button
@@ -487,24 +533,14 @@ export function RelaisInbox({
               <span className="text-[12px]">Clic droit sur un mail : répondre, lu / non lu, supprimer.</span>
             </div>
           ) : (
-            <article className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
+            <article className="relative overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950" {...openedDrop.bind}>
+              <DropOverlay show={openedDrop.over} label="Dépose : répondre avec ces fichiers" />
               <header className="border-b border-slate-100 p-4 dark:border-slate-800">
                 <div className="flex flex-wrap items-center gap-2">
                   <Button size="sm" onClick={() => reply(opened)}>
                     <Reply className="mr-1.5 h-3.5 w-3.5" /> Répondre
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setDraft({
-                        to: "",
-                        subject: `Tr: ${opened.subject}`,
-                        html: `<br><br>---------- Message transféré ----------<br>${opened.bodyHtml || escapeHtml(opened.bodyText ?? "")}`,
-                        attachments: [],
-                      })
-                    }
-                  >
+                  <Button size="sm" variant="outline" onClick={() => forward(opened)}>
                     <Forward className="mr-1.5 h-3.5 w-3.5" /> Transférer
                   </Button>
                   <div className="ml-auto flex gap-1.5">
@@ -526,11 +562,23 @@ export function RelaisInbox({
                 <p className="mt-0.5 text-[12px] text-slate-400">
                   à {opened.to.join(", ") || account.address} · {new Date(opened.date).toLocaleString("fr-FR")}
                 </p>
-                {opened.attachments.length ? (
-                  <p className="mt-2 inline-flex items-center gap-1.5 text-[12px] text-slate-500">
-                    <Paperclip className="h-3.5 w-3.5" />
-                    {opened.attachments.map((file) => file.filename).join(", ")}
-                  </p>
+                {shownFiles.length ? (
+                  <div className="mt-3">
+                    <p className="mb-1.5 flex items-center gap-1.5 text-[12px] text-slate-500">
+                      <Paperclip className="h-3.5 w-3.5" />
+                      {shownFiles.length} pièce{shownFiles.length > 1 ? "s" : ""} jointe{shownFiles.length > 1 ? "s" : ""} · clic pour l&apos;aperçu, glisser pour joindre à un mail
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {shownFiles.map(({ file, position }) => (
+                        <FileChip
+                          key={`${opened.id}-${position}`}
+                          file={receivedView(accountId, opened.id, file, position)}
+                          onOpen={setPreview}
+                          drag={{ accountId, id: opened.id, index: file.index ?? position, filename: file.filename, size: file.size }}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 ) : null}
               </header>
 
@@ -541,13 +589,15 @@ export function RelaisInbox({
               ) : (
                 <div
                   className="relais-body max-h-[calc(100vh-30rem)] overflow-y-auto p-4 text-[14px] leading-relaxed"
-                  dangerouslySetInnerHTML={{ __html: opened.bodyHtml || `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(opened.bodyText ?? "")}</pre>` }}
+                  dangerouslySetInnerHTML={{ __html: withInlineImages(opened, accountId) || `<pre style="white-space:pre-wrap;font-family:inherit">${escapeHtml(opened.bodyText ?? "")}</pre>` }}
                 />
               )}
             </article>
           )}
         </div>
       </div>
+
+      <FilePreview file={preview} onClose={() => setPreview(null)} />
 
       {menu ? (
         <div
@@ -660,25 +710,71 @@ function Compose({
   onClose: () => void;
   onSend: (form: Draft & { accountId: string }) => void;
 }) {
-  const [form, setForm] = useState<Draft & { accountId: string }>(() => ({ ...draft, accountId: account.id }));
+  const [form, setForm] = useState<Draft & { accountId: string }>(() => ({ ...draft, pending: undefined, accountId: account.id }));
   const fileRef = useRef<HTMLInputElement>(null);
   const isReply = Boolean(form.replyToId);
+  /** Les fichiers en train de monter au serveur : l'envoi attend qu'ils soient là. */
+  const [uploading, setUploading] = useState<{ key: string; name: string }[]>([]);
+  const [preview, setPreview] = useState<FileView | null>(null);
 
   const patch = (changes: Partial<Draft & { accountId: string }>) => setForm((current) => ({ ...current, ...changes }));
 
-  async function upload(event: React.ChangeEvent<HTMLInputElement>) {
-    const files = Array.from(event.target.files ?? []);
-    for (const file of files) {
-      const body = new FormData();
-      body.append("file", file);
-      try {
-        const result = await api<{ attachment: RelaisAttachment }>("/api/relais/upload", { method: "POST", body });
-        setForm((current) => ({ ...current, attachments: [...current.attachments, result.attachment] }));
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Envoi du fichier impossible");
-      }
-    }
+  async function attach(files: File[], received: RelaisFileDrag[] = []) {
+    const jobs = [
+      ...files.map((file) => ({
+        key: `${file.name}-${file.size}-${Math.random()}`,
+        name: file.name || "fichier",
+        run: () => {
+          const body = new FormData();
+          body.append("file", file);
+          return api<{ attachment: RelaisAttachment }>("/api/relais/upload", { method: "POST", body });
+        },
+      })),
+      ...received.map((item) => ({
+        key: `${item.id}-${item.index}-${Math.random()}`,
+        name: item.filename,
+        run: () => api<{ attachment: RelaisAttachment }>("/api/relais/attachment", { method: "POST", body: JSON.stringify(item) }),
+      })),
+    ];
+    if (!jobs.length) return;
+    setUploading((current) => [...current, ...jobs.map(({ key, name }) => ({ key, name }))]);
+    await Promise.all(
+      jobs.map(async (job) => {
+        try {
+          const result = await job.run();
+          setForm((current) => ({ ...current, attachments: [...current.attachments, result.attachment] }));
+        } catch (error) {
+          toast.error(`${job.name} : ${error instanceof Error ? error.message : "envoi du fichier impossible"}`);
+        } finally {
+          setUploading((current) => current.filter((item) => item.key !== job.key));
+        }
+      }),
+    );
+  }
+
+  // Les fichiers déposés avant l'ouverture, ou les pièces jointes d'un transfert.
+  useEffect(() => {
+    const pending = draft.pending;
+    if (!pending) return;
+    // Hors du rendu ; annulé puis relancé une seule fois si React remonte la fenêtre.
+    const timer = setTimeout(() => void attach(pending.files ?? [], pending.received ?? []), 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const drop = useFileDrop((files, received) => void attach(files, received));
+
+  function upload(event: React.ChangeEvent<HTMLInputElement>) {
+    void attach(Array.from(event.target.files ?? []));
     if (fileRef.current) fileRef.current.value = "";
+  }
+
+  /** Coller une capture ou un fichier (Ctrl+V) le joint, au lieu de le coller dans le texte. */
+  function paste(event: React.ClipboardEvent) {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    if (!files.length) return;
+    event.preventDefault();
+    void attach(files);
   }
 
   function send() {
@@ -687,7 +783,8 @@ function Compose({
 
   return (
     <Dialog open onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl" {...drop.bind} onPaste={paste}>
+        <DropOverlay show={drop.over} label="Dépose pour joindre au mail" />
         <DialogHeader>
           <DialogTitle>{isReply ? `Répondre à ${form.to}` : "Nouveau message"}</DialogTitle>
         </DialogHeader>
@@ -739,18 +836,21 @@ function Compose({
 
           <div className="flex flex-wrap items-center gap-2">
             {form.attachments.map((file) => (
-              <span key={file.stored} className="inline-flex items-center gap-2 rounded-full bg-slate-100 py-1.5 pl-3 pr-2 text-[13px] dark:bg-slate-800">
-                <Paperclip className="h-3.5 w-3.5" />
-                {file.filename}
-                <button type="button" onClick={() => patch({ attachments: form.attachments.filter((item) => item.stored !== file.stored) })} className="text-slate-400 hover:text-rose-600">
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </span>
+              <FileChip
+                key={file.stored}
+                file={storedView(file)}
+                onOpen={setPreview}
+                onRemove={() => patch({ attachments: form.attachments.filter((item) => item.stored !== file.stored) })}
+              />
             ))}
-            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-900">
+            {uploading.map((item) => (
+              <UploadingChip key={item.key} name={item.name} />
+            ))}
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-900">
               <Paperclip className="h-3.5 w-3.5" /> Joindre des fichiers
               <input ref={fileRef} type="file" multiple className="hidden" onChange={upload} />
             </label>
+            <span className="text-[11px] text-slate-400">ou glisse-les ici · Ctrl+V pour coller · 20 Mo max par fichier</span>
           </div>
 
           <p className="text-[12px] text-slate-400">
@@ -761,14 +861,29 @@ function Compose({
             <Button variant="outline" onClick={onClose}>
               Annuler
             </Button>
-            <Button disabled={!form.to} onClick={send}>
-              <Send className="mr-1.5 h-4 w-4" /> Envoyer
+            <Button disabled={!form.to || uploading.length > 0} onClick={send}>
+              {uploading.length ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Send className="mr-1.5 h-4 w-4" />}
+              {uploading.length ? "Fichiers en cours…" : "Envoyer"}
             </Button>
           </div>
         </div>
+        <FilePreview file={preview} onClose={() => setPreview(null)} />
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Les images collées dans le corps (`cid:`) pointent vers leur pièce jointe. */
+function withInlineImages(message: RelaisMessage, accountId: string) {
+  const html = message.bodyHtml;
+  if (!html || !/cid:/i.test(html)) return html;
+  return html.replace(/(["'(])cid:([^"')\s>]+)/gi, (whole, open: string, cid: string) => {
+    const wanted = decodeURIComponent(cid).replace(/^<|>$/g, "");
+    const position = message.attachments.findIndex((file) => file.cid === wanted);
+    if (position < 0) return whole;
+    const file = message.attachments[position];
+    return `${open}${receivedView(accountId, message.id, file, position).href}`;
+  });
 }
 
 function escapeHtml(value: string) {

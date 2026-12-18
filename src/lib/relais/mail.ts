@@ -7,7 +7,7 @@ import { existsSync } from "fs";
 import { htmlToText } from "@/lib/sav/imap";
 import { decryptSecret } from "@/lib/relais/secret";
 import { RELAIS_FILES } from "@/lib/relais/store";
-import type { RelaisAccount, RelaisAttachment, RelaisFolder, RelaisMessage } from "@/lib/relais/types";
+import type { RelaisAccount, RelaisAttachment, RelaisFolder, RelaisMessage, RelaisMessageFile } from "@/lib/relais/types";
 
 /**
  * La couche IMAP / SMTP de Relais, une boîte à la fois.
@@ -137,7 +137,7 @@ type Structure = {
 };
 
 /** Les pièces jointes d'après la structure du message, sans le télécharger. */
-function attachmentsOf(node?: Structure, found: { filename: string; size: number }[] = []) {
+function attachmentsOf(node?: Structure, found: RelaisMessageFile[] = []) {
   if (!node) return found;
   if (node.childNodes?.length) {
     for (const child of node.childNodes) attachmentsOf(child, found);
@@ -146,7 +146,7 @@ function attachmentsOf(node?: Structure, found: { filename: string; size: number
   const filename = node.dispositionParameters?.filename || node.parameters?.name;
   const isText = /^text\//i.test(node.type ?? "");
   if (node.disposition === "attachment" || (filename && !isText && node.disposition !== "inline")) {
-    found.push({ filename: filename || "pièce jointe", size: node.size ?? 0 });
+    found.push({ filename: filename || "pièce jointe", size: node.size ?? 0, contentType: node.type });
   }
   return found;
 }
@@ -258,7 +258,7 @@ export async function fetchBody(account: RelaisAccount, folder: string, uid: num
         ok: true as const,
         bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
         bodyText: parsed.text ?? undefined,
-        attachments: (parsed.attachments ?? []).map((file) => ({ filename: file.filename || "pièce jointe", size: file.size })),
+        attachments: filesOfParsed(parsed.attachments),
       };
     } finally {
       lock.release();
@@ -270,7 +270,64 @@ export async function fetchBody(account: RelaisAccount, folder: string, uid: num
   }
 }
 
-type Body = { bodyHtml?: string; bodyText?: string; attachments: { filename: string; size: number }[] };
+type Body = { bodyHtml?: string; bodyText?: string; attachments: RelaisMessageFile[] };
+
+type ParsedFile = { filename?: string; size: number; contentType: string; contentId?: string; cid?: string; related?: boolean; contentDisposition?: string; content: Buffer };
+
+function nameOf(file: Pick<ParsedFile, "filename" | "contentType">, index: number) {
+  if (file.filename) return file.filename;
+  const ext = (file.contentType.split("/")[1] || "bin").replace(/[^a-z0-9]/gi, "").slice(0, 8);
+  return `piece-jointe-${index + 1}.${ext}`;
+}
+
+/** Les pièces jointes telles que mailparser les a lues, avec de quoi les relire. */
+function filesOfParsed(files?: ParsedFile[]): RelaisMessageFile[] {
+  return (files ?? []).map((file, index) => {
+    const cid = (file.cid || file.contentId || "").replace(/^<|>$/g, "") || undefined;
+    return {
+      filename: nameOf(file, index),
+      size: file.size,
+      contentType: file.contentType,
+      index,
+      cid,
+      // Une image collée dans le corps (logo de signature) : affichée dans le mail, pas en pièce jointe.
+      inline: Boolean(cid && file.related && /^image\//i.test(file.contentType) && file.contentDisposition !== "attachment"),
+    };
+  });
+}
+
+/**
+ * Une pièce jointe d'un message, relue sur le serveur IMAP : par sa place,
+ * contrôlée par son nom (le message a pu être relu entre-temps).
+ */
+export async function fetchAttachment(account: RelaisAccount, folder: string, uid: number, index: number, filename?: string) {
+  let client: ImapFlow | null = null;
+  try {
+    client = imapOf(account);
+    await client.connect();
+    const lock = await client.getMailboxLock(folder);
+    try {
+      const item = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+      if (!item || !item.source) return { ok: false as const, error: "Message introuvable sur le serveur." };
+      const parsed = await simpleParser(item.source as Buffer);
+      const files = (parsed.attachments ?? []) as ParsedFile[];
+      let at = Number.isInteger(index) && index >= 0 && index < files.length ? index : -1;
+      if (filename && (at < 0 || nameOf(files[at], at) !== filename)) {
+        const byName = files.findIndex((file, i) => nameOf(file, i) === filename);
+        if (byName >= 0) at = byName;
+      }
+      if (at < 0) return { ok: false as const, error: "Pièce jointe introuvable dans ce message." };
+      const file = files[at];
+      return { ok: true as const, filename: nameOf(file, at), contentType: file.contentType || "application/octet-stream", content: file.content };
+    } finally {
+      lock.release();
+    }
+  } catch (error) {
+    return { ok: false as const, error: humanError(error) };
+  } finally {
+    await client?.logout().catch(() => client?.close());
+  }
+}
 
 /**
  * Les corps de plusieurs messages en une seule connexion : on les lit à
@@ -297,7 +354,7 @@ export async function fetchBodies(account: RelaisAccount, folder: string, uids: 
           found.set(item.uid, {
             bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
             bodyText: parsed.text ?? "",
-            attachments: (parsed.attachments ?? []).map((file) => ({ filename: file.filename || "pièce jointe", size: file.size })),
+            attachments: filesOfParsed(parsed.attachments),
           });
         }
       }

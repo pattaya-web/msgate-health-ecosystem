@@ -69,6 +69,19 @@ export type RelaisAttachment = {
   contentType?: string;
 };
 
+/** Une pièce jointe d'un mail reçu (lue sur le serveur IMAP à la demande). */
+export type RelaisMessageFile = {
+  filename: string;
+  size: number;
+  contentType?: string;
+  /** Sa place parmi les pièces jointes du message, pour la relire. */
+  index?: number;
+  /** Content-ID d'une image affichée dans le corps (`cid:`). */
+  cid?: string;
+  /** Image du corps (logo de signature…) : pas listée comme pièce jointe. */
+  inline?: boolean;
+};
+
 export type RelaisTemplate = {
   id: string;
   name: string;
@@ -164,7 +177,7 @@ export type RelaisMessage = {
   snippet: string;
   bodyHtml?: string;
   bodyText?: string;
-  attachments: { filename: string; size: number }[];
+  attachments: RelaisMessageFile[];
   date: string;
   seen: boolean;
   flagged: boolean;

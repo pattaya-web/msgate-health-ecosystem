@@ -1,4 +1,4 @@
-import { fetchBodies, fetchBody, syncAccount, watchInbox } from "@/lib/relais/mail";
+import { fetchAttachment, fetchBodies, fetchBody, syncAccount, watchInbox } from "@/lib/relais/mail";
 import { getAccount, listAccounts, noteReplies, updateAccount } from "@/lib/relais/store";
 import type { RelaisFolder, RelaisMessage } from "@/lib/relais/types";
 
@@ -250,4 +250,36 @@ export async function syncWatchers() {
     const signature = wanted.get(account.id) ?? "";
     watchers.set(account.id, { signature, stop: watchInbox(account, () => onInboxChange(account.id)) });
   }
+}
+
+type FileHit = { filename: string; contentType: string; content: Buffer; at: number };
+
+/** Les dernières pièces jointes lues : rouvrir un PDF ne repasse pas par le serveur IMAP. */
+const files = ((globalThis as typeof globalThis & { __msgateRelaisFiles?: Map<string, FileHit> }).__msgateRelaisFiles ??= new Map<string, FileHit>());
+const FILES_MAX_BYTES = 80 * 1024 * 1024;
+
+/** Une pièce jointe d'un mail reçu, par la place qu'elle a dans le message. */
+export async function readAttachment(accountId: string, id: string, index: number) {
+  const key = `${accountId}|${id}|${index}`;
+  const hit = files.get(key);
+  if (hit) {
+    hit.at = Date.now();
+    return { ok: true as const, ...hit };
+  }
+  const account = await getAccount(accountId);
+  const message = cachedMessage(accountId, id) ?? (await openMessage(accountId, id));
+  if (!account || !message) return { ok: false as const, error: "Message introuvable — relève la boîte." };
+  const known = message.attachments.find((file) => file.index === index) ?? message.attachments[index];
+  const result = await fetchAttachment(account, message.folder, message.uid, index, known?.filename);
+  if (!result.ok) return result;
+
+  files.set(key, { filename: result.filename, contentType: result.contentType, content: result.content, at: Date.now() });
+  // On garde les plus récentes, sous un plafond de mémoire.
+  let total = [...files.values()].reduce((sum, item) => sum + item.content.length, 0);
+  for (const [name, item] of [...files.entries()].sort((a, b) => a[1].at - b[1].at)) {
+    if (total <= FILES_MAX_BYTES || name === key) continue;
+    files.delete(name);
+    total -= item.content.length;
+  }
+  return result;
 }
