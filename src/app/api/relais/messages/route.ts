@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { cachedMessage, dropCached, isRefreshing, openMessage, patchCached, readFolder, syncedAt, unreadOf } from "@/lib/relais/inbox";
 import { deleteMessage, sendMail, setFlag, humanError } from "@/lib/relais/mail";
-import { contactStats, getAccount, listAccounts, logSent } from "@/lib/relais/store";
+import { contactStats, getAccount, listAccounts, listOutbox, logManualSend, logSent, queueOutbox, settingsFor } from "@/lib/relais/store";
+import { isRateLimited, nextFreeSlot, parisClock } from "@/lib/relais/sender";
 import type { RelaisAttachment } from "@/lib/relais/types";
 
 export const dynamic = "force-dynamic";
@@ -48,6 +49,8 @@ export async function GET(request: Request) {
     syncedAt: syncedAt(account.id, result.folder ?? ""),
     // Les compteurs au-dessus de la boîte : non lus, envoyés, en attente de réponse, ont répondu.
     counts: { unread: unreadOf(account.id), sent: stats.sent, awaiting: stats.awaiting, replied: stats.replied },
+    // Les mails écrits à la main gardés pour cadence : ils partent seuls.
+    outbox: (await listOutbox(account.id)).map((item) => ({ id: item.id, to: item.to, subject: item.subject, nextAt: item.nextAt, status: item.status, lastError: item.lastError ?? null })),
     // La liste n'a pas besoin du corps des mails : on l'allège.
     messages: messages.map(({ bodyHtml: _html, bodyText: _text, ...rest }) => {
       void _html;
@@ -111,14 +114,41 @@ export async function POST(request: Request) {
     if (!to) return NextResponse.json({ error: "Destinataire manquant." }, { status: 400 });
 
     const source = body.replyToId ? await openMessage(account.id, body.replyToId) : null;
-    await sendMail(account, {
+    const mail = {
       to,
       subject: String(body.subject ?? "").trim() || "(sans objet)",
       html: String(body.html ?? "") + (account.signature ?? "") + (source && body.quote ? quoteOf(source) : ""),
       attachments: body.attachments ?? [],
       inReplyTo: source?.messageId ?? null,
       references: source?.messageId ?? null,
-    });
+    };
+
+    // Plafond horaire de la boîte (Private Email en essai : 20 mails par heure) :
+    // le mail n'est pas perdu, il est gardé et part tout seul au premier créneau libre.
+    const queue = async (at: Date) => {
+      await queueOutbox({ accountId: account.id, ...mail, nextAt: at.toISOString() });
+      if (source) {
+        if (!source.seen) await setFlag(account, source.folder, source.uid, "\\Seen", true);
+        patchCached(account.id, source.id, { seen: true, answered: true });
+      }
+      return NextResponse.json({
+        ok: true,
+        queued: true,
+        note: `Limite d'envoi de la boîte atteinte pour l'heure : ton message est gardé et partira tout seul vers ${parisClock(at)}. Rien à refaire.`,
+      });
+    };
+
+    const settings = await settingsFor(account);
+    const slot = await nextFreeSlot(account.id, settings.hourlyCap);
+    if (slot) return await queue(slot);
+
+    try {
+      await sendMail(account, mail);
+    } catch (error) {
+      if (isRateLimited(error)) return await queue(new Date(Date.now() + 10 * 60_000));
+      throw error;
+    }
+    await logManualSend(account.id);
 
     if (source) {
       if (!source.seen) await setFlag(account, source.folder, source.uid, "\\Seen", true);

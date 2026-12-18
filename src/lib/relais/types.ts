@@ -113,6 +113,28 @@ export type RelaisCampaign = {
   finishedAt?: string | null;
 };
 
+/**
+ * Un mail écrit à la main (réponse ou nouveau mail) que le serveur de la boîte a
+ * refusé pour cadence : il est gardé ici et part tout seul dès qu'un créneau de
+ * l'heure se libère, au lieu de tomber en erreur.
+ */
+export type RelaisOutboxItem = {
+  id: string;
+  accountId: string;
+  to: string;
+  subject: string;
+  html: string;
+  attachments: RelaisAttachment[];
+  inReplyTo?: string | null;
+  references?: string | null;
+  createdAt: string;
+  /** Quand le prochain essai peut partir (ISO). */
+  nextAt: string;
+  tries: number;
+  status: "en_attente" | "echec";
+  lastError?: string | null;
+};
+
 export type RelaisSettings = {
   /** Mails par jour et par boîte, au plus. */
   dailyCap: number;

@@ -119,6 +119,7 @@ async function tick() {
   working = true;
   workingSince = Date.now();
   try {
+    await processOutbox();
     const now = Date.now();
     for (const campaign of await listCampaigns()) {
       if (campaign.status !== "en_cours") continue;
@@ -155,12 +156,16 @@ async function tick() {
 
       // Au plus `hourlyCap` mails sur 60 minutes glissantes : passé ce nombre, la file
       // dort jusqu'à ce que le plus ancien de l'heure sorte de la fenêtre, puis repart seule.
+      // Quelques créneaux de l'heure restent toujours libres pour les réponses écrites
+      // à la main : un envoi en masse ne doit jamais empêcher de répondre à un client.
+      const reserve = manualReserve(settings.hourlyCap);
+      const bulkCap = Math.max(1, settings.hourlyCap - reserve);
       const lastHour = await sentSince(account.id, now - 60 * 60_000);
-      if (lastHour.length >= settings.hourlyCap) {
-        const oldest = lastHour[lastHour.length - settings.hourlyCap];
+      if (lastHour.length >= bulkCap) {
+        const oldest = lastHour[lastHour.length - bulkCap];
         const resume = new Date(oldest + 60 * 60_000 + 30_000);
         campaign.nextAt = resume.toISOString();
-        campaign.waitNote = `${settings.hourlyCap} mails envoyés dans l'heure (limite de la boîte). Suite automatique à ${clock(resume)}, heure de Paris : rien à faire, la page peut être fermée.`;
+        campaign.waitNote = `${bulkCap} mails envoyés dans l'heure (limite de la boîte, ${reserve} créneaux gardés pour tes réponses). Suite automatique à ${clock(resume)}, heure de Paris : rien à faire, la page peut être fermée.`;
         await saveCampaign(campaign);
         continue;
       }
@@ -252,8 +257,77 @@ export function startRelais() {
   }
 }
 
+/** Créneaux de l'heure gardés pour les mails écrits à la main (5 sur 20 en essai Private Email). */
+export function manualReserve(hourlyCap: number) {
+  if (hourlyCap < 8) return 1;
+  return Math.min(5, Math.floor(hourlyCap / 4));
+}
+
+/**
+ * Quand la boîte pourra de nouveau envoyer un mail sans dépasser son plafond
+ * horaire : `null` si elle le peut tout de suite.
+ */
+export async function nextFreeSlot(accountId: string, hourlyCap: number): Promise<Date | null> {
+  const lastHour = await sentSince(accountId, Date.now() - 60 * 60_000);
+  if (lastHour.length < hourlyCap) return null;
+  const oldest = lastHour[lastHour.length - hourlyCap];
+  return new Date(oldest + 60 * 60_000 + 30_000);
+}
+
+export { clock as parisClock };
+
+/**
+ * Les mails écrits à la main que le serveur a refusés pour cadence : un par boîte
+ * et par tour, dès qu'un créneau de l'heure se libère.
+ */
+async function processOutbox() {
+  const { listOutbox, removeOutboxItem, saveOutboxItem, logManualSend, logSent } = await import("@/lib/relais/store");
+  const due = (await listOutbox()).filter((item) => item.status === "en_attente" && new Date(item.nextAt).getTime() <= Date.now());
+  const done = new Set<string>();
+  for (const item of due) {
+    if (done.has(item.accountId)) continue;
+    done.add(item.accountId);
+    const account = await getAccount(item.accountId);
+    if (!account) {
+      await removeOutboxItem(item.id);
+      continue;
+    }
+    const settings = await settingsFor(account);
+    const slot = await nextFreeSlot(account.id, settings.hourlyCap);
+    if (slot) {
+      item.nextAt = slot.toISOString();
+      await saveOutboxItem(item);
+      continue;
+    }
+    try {
+      await sendMail(account, {
+        to: item.to,
+        subject: item.subject,
+        html: item.html,
+        attachments: item.attachments,
+        inReplyTo: item.inReplyTo ?? null,
+        references: item.references ?? null,
+      });
+      await removeOutboxItem(item.id);
+      await logManualSend(account.id);
+      if (!item.inReplyTo) await logSent(account.id, item.to.split(/[,;\s]+/).filter((value) => value.includes("@")));
+    } catch (error) {
+      item.tries += 1;
+      item.lastError = humanError(error);
+      if (isRateLimited(error)) {
+        item.nextAt = new Date(Date.now() + 10 * 60_000).toISOString();
+      } else if (item.tries >= 5) {
+        item.status = "echec";
+      } else {
+        item.nextAt = new Date(Date.now() + 5 * 60_000).toISOString();
+      }
+      await saveOutboxItem(item);
+    }
+  }
+}
+
 /** Refus temporaire pour cadence (« too many messages », 421, 4.7.x, 451) : à réessayer plus tard. */
-function isRateLimited(error: unknown) {
+export function isRateLimited(error: unknown) {
   const raw = String(
     (error as { response?: string; message?: string })?.response ?? (error as { message?: string })?.message ?? error,
   );

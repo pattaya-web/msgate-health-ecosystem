@@ -13,6 +13,8 @@ import { cn } from "@/lib/utils";
 import type { RelaisAttachment, RelaisFolder, RelaisMessage, RelaisTemplate } from "@/lib/relais/types";
 
 type ListMessage = Omit<RelaisMessage, "bodyHtml" | "bodyText"> & { toAnswer?: boolean; fromContact?: boolean };
+type OutboxView = { id: string; to: string; subject: string; nextAt: string; status: "en_attente" | "echec"; lastError: string | null };
+
 type Counts = { unread: number; sent: number; awaiting: number; replied: number };
 
 const FOLDER_LABEL: Record<string, string> = {
@@ -52,6 +54,8 @@ export function RelaisInbox({
   const [folders, setFolders] = useState<RelaisFolder[]>([]);
   const [messages, setMessages] = useState<ListMessage[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
+  /** Les mails écrits à la main gardés pour cadence : ils partent seuls. */
+  const [outbox, setOutbox] = useState<OutboxView[]>([]);
   const [search, setSearch] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [repliesOnly, setRepliesOnly] = useState(false);
@@ -82,6 +86,7 @@ export function RelaisInbox({
           folder?: string;
           messages: ListMessage[];
           counts?: Counts;
+          outbox?: OutboxView[];
           error: string | null;
           refreshing?: boolean;
           syncedAt?: number | null;
@@ -91,6 +96,7 @@ export function RelaisInbox({
         setFolders(data.folders);
         setMessages(data.messages);
         if (data.counts) setCounts(data.counts);
+        setOutbox(data.outbox ?? []);
         if (!folder && data.folder) setFolder(data.folder);
         if (data.syncedAt) setSyncedAt(data.syncedAt);
         // Une erreur de serveur ne s'affiche qu'une fois, pas à chaque passage automatique.
@@ -277,7 +283,7 @@ export function RelaisInbox({
       setMessages((list) => list.map((item) => (item.id === form.replyToId ? { ...item, seen: true, answered: true, toAnswer: false } : item)));
     }
     try {
-      await api("/api/relais/messages", {
+      const result = await api<{ queued?: boolean; note?: string }>("/api/relais/messages", {
         method: "POST",
         body: JSON.stringify({
           accountId: form.accountId,
@@ -289,7 +295,8 @@ export function RelaisInbox({
           quote: Boolean(form.replyToId),
         }),
       });
-      toast.success("Message envoyé.", { id: pending });
+      if (result.queued) toast.success(result.note ?? "Message gardé : il partira tout seul.", { id: pending, duration: 12_000 });
+      else toast.success("Message envoyé.", { id: pending });
       void load({ quiet: true });
       onChange();
     } catch (error) {
@@ -376,6 +383,24 @@ export function RelaisInbox({
           </Button>
         </div>
       </div>
+
+      {outbox.length ? (
+        <div className="rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-[13px] text-violet-900">
+          <div className="font-medium">
+            {outbox.filter((item) => item.status === "en_attente").length} message(s) en file : limite d&apos;envoi de la boîte atteinte pour l&apos;heure, ils partent tout seuls.
+          </div>
+          <ul className="mt-1 space-y-0.5">
+            {outbox.map((item) => (
+              <li key={item.id} className={cn(item.status === "echec" && "text-red-700")}>
+                {item.to} · {item.subject} ·{" "}
+                {item.status === "echec"
+                  ? `non parti : ${item.lastError ?? "erreur"}`
+                  : `part vers ${new Date(item.nextAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" })}`}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         <Counter

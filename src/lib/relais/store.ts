@@ -8,6 +8,7 @@ import {
   type CampaignStatus,
   type RelaisAccount,
   type RelaisCampaign,
+  type RelaisOutboxItem,
   type RelaisRecipient,
   type RelaisSettings,
   type RelaisTemplate,
@@ -31,12 +32,16 @@ type Store = {
    * d'envoi, elles, ne gardent que les quarante dernières).
    */
   contacts: Record<string, Record<string, ContactTrack>>;
+  /** Mails écrits à la main refusés pour cadence, qui partent seuls plus tard. */
+  outbox: RelaisOutboxItem[];
+  /** Heures des mails écrits à la main partis, par boîte (deux dernières heures) : comptent dans le plafond horaire. */
+  manualSent: { accountId: string; at: string }[];
 };
 
 export type ContactTrack = { first: string; last: string; count: number; repliedAt?: string | null };
 
 function empty(): Store {
-  return { accounts: [], recipients: [], templates: [], campaigns: [], settings: { ...DEFAULT_SETTINGS }, contacts: {} };
+  return { accounts: [], recipients: [], templates: [], campaigns: [], settings: { ...DEFAULT_SETTINGS }, contacts: {}, outbox: [], manualSent: [] };
 }
 
 const mem = ((globalThis as typeof globalThis & { __msgateRelais?: Store }).__msgateRelais ??= empty());
@@ -98,6 +103,8 @@ function apply(parsed: Partial<Store>) {
   mem.campaigns = Array.isArray(parsed.campaigns) ? parsed.campaigns : [];
   mem.settings = { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) };
   mem.contacts = parsed.contacts && typeof parsed.contacts === "object" ? parsed.contacts : {};
+  mem.outbox = Array.isArray(parsed.outbox) ? parsed.outbox : [];
+  mem.manualSent = Array.isArray(parsed.manualSent) ? parsed.manualSent : [];
   // Premier chargement après l'ajout du suivi : on repart des envois déjà faits.
   if (!parsed.contacts) {
     for (const campaign of mem.campaigns) {
@@ -393,7 +400,49 @@ export async function sentSince(accountId: string, since: number) {
       if (at >= since) times.push(at);
     }
   }
+  // Les mails écrits à la main partent du même serveur : ils comptent aussi.
+  for (const item of store.manualSent ?? []) {
+    if (item.accountId !== accountId) continue;
+    const at = new Date(item.at).getTime();
+    if (at >= since) times.push(at);
+  }
   return times.sort((a, b) => a - b);
+}
+
+/** Un mail écrit à la main est parti : il compte dans le plafond horaire de la boîte. */
+export async function logManualSend(accountId: string) {
+  const store = await load();
+  const cutoff = new Date(Date.now() - 2 * 60 * 60_000).toISOString();
+  store.manualSent = [...(store.manualSent ?? []).filter((item) => item.at >= cutoff), { accountId, at: new Date().toISOString() }];
+  await persist();
+}
+
+/* ------------------------------------------------- File des mails écrits à la main */
+
+export async function listOutbox(accountId?: string) {
+  const store = await load();
+  return (store.outbox ?? []).filter((item) => !accountId || item.accountId === accountId);
+}
+
+export async function queueOutbox(item: Omit<RelaisOutboxItem, "id" | "createdAt" | "tries" | "status">) {
+  const store = await load();
+  const full: RelaisOutboxItem = { ...item, id: uid("out"), createdAt: new Date().toISOString(), tries: 0, status: "en_attente" };
+  store.outbox = [...(store.outbox ?? []), full];
+  await persist();
+  return full;
+}
+
+export async function saveOutboxItem(item: RelaisOutboxItem) {
+  const store = await load();
+  const index = (store.outbox ?? []).findIndex((entry) => entry.id === item.id);
+  if (index >= 0) store.outbox[index] = item;
+  await persist();
+}
+
+export async function removeOutboxItem(id: string) {
+  const store = await load();
+  store.outbox = (store.outbox ?? []).filter((item) => item.id !== id);
+  await persist();
 }
 
 /* ------------------------------------------------- Envoyés et réponses */
