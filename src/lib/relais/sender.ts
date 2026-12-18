@@ -105,11 +105,16 @@ export function campaignCounts(campaign: RelaisCampaign) {
 }
 
 let working = false;
+let workingSince = 0;
 
 /** Un tour de boucle : au plus un mail par file due. */
 async function tick() {
-  if (working) return;
+  // Un tour coincé (connexion qui ne répond plus) ne doit jamais geler les envois :
+  // au-delà de 5 minutes, on repart.
+  if (working && Date.now() - workingSince < 5 * 60_000) return;
+  if (working) console.error("[relais] tour d'envoi bloqué depuis plus de 5 min, on repart");
   working = true;
+  workingSince = Date.now();
   try {
     const now = Date.now();
     for (const campaign of await listCampaigns()) {

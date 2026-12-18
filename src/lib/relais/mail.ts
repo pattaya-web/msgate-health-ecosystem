@@ -20,7 +20,7 @@ import type { RelaisAccount, RelaisAttachment, RelaisFolder, RelaisMessage } fro
  */
 
 function imapOf(account: RelaisAccount, extra: Partial<ConstructorParameters<typeof ImapFlow>[0]> = {}) {
-  return new ImapFlow({
+  const client = new ImapFlow({
     host: account.imapHost,
     port: account.imapPort,
     secure: account.imapSecure,
@@ -32,6 +32,12 @@ function imapOf(account: RelaisAccount, extra: Partial<ConstructorParameters<typ
     greetingTimeout: 20_000,
     ...extra,
   });
+  // Sans écouteur, un « Socket timeout » d'une connexion IMAP remonte en
+  // exception non rattrapée dans tout le serveur.
+  client.on("error", (error: unknown) => {
+    console.error(`[relais] IMAP ${account.address}`, error instanceof Error ? error.message : error);
+  });
+  return client;
 }
 
 function smtpOf(account: RelaisAccount) {
@@ -43,6 +49,8 @@ function smtpOf(account: RelaisAccount) {
     tls: { rejectUnauthorized: false },
     connectionTimeout: 30_000,
     greetingTimeout: 20_000,
+    // Sans ce délai, un serveur qui ne répond plus garde l'envoi en suspens dix minutes.
+    socketTimeout: 60_000,
   });
 }
 
@@ -430,9 +438,23 @@ export async function sendMail(account: RelaisAccount, input: SendInput) {
     messageId,
   };
 
-  await smtpOf(account).sendMail(payload);
+  const transport = smtpOf(account);
+  try {
+    // Filet ultime : un envoi ne bloque jamais la file plus de 2 minutes.
+    await withTimeout(transport.sendMail(payload), 120_000, "délai dépassé : le serveur d'envoi n'a pas répondu en 2 minutes.");
+  } finally {
+    transport.close();
+  }
   if (!/gmail|googlemail/i.test(account.smtpHost)) void copyToSent(account, payload);
   return { messageId };
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), ms);
+  });
+  return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
 }
 
 async function copyToSent(account: RelaisAccount, payload: ConstructorParameters<typeof MailComposer>[0]) {
