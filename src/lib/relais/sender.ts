@@ -132,6 +132,18 @@ async function tick() {
         continue;
       }
 
+      // Plus rien en file : l'envoi est fini tout de suite, sans attendre une
+      // fenêtre de quota qui n'a plus rien à envoyer.
+      const next = campaign.sends.find((send) => send.status === "en_attente");
+      if (!next) {
+        campaign.status = "termine";
+        campaign.finishedAt = new Date().toISOString();
+        campaign.nextAt = null;
+        campaign.waitNote = null;
+        await saveCampaign(campaign);
+        continue;
+      }
+
       const settings = await settingsFor(account);
       if ((await sentToday(account.id)) >= settings.dailyCap) {
         const resume = new Date(now + 20 * 60_000);
@@ -149,16 +161,6 @@ async function tick() {
         const resume = new Date(oldest + 60 * 60_000 + 30_000);
         campaign.nextAt = resume.toISOString();
         campaign.waitNote = `${settings.hourlyCap} mails envoyés dans l'heure (limite de la boîte). Suite automatique à ${clock(resume)}, heure de Paris : rien à faire, la page peut être fermée.`;
-        await saveCampaign(campaign);
-        continue;
-      }
-
-      const next = campaign.sends.find((send) => send.status === "en_attente");
-      if (!next) {
-        campaign.status = "termine";
-        campaign.finishedAt = new Date().toISOString();
-        campaign.nextAt = null;
-        campaign.waitNote = null;
         await saveCampaign(campaign);
         continue;
       }
