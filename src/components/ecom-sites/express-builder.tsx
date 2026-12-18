@@ -331,6 +331,8 @@ const LOOK_PREVIEW: Record<LookId, { family: string; weight: number; upper?: boo
   playful: { family: "'Comic Sans MS', 'Trebuchet MS', sans-serif", weight: 700 },
   organic: { family: "Georgia, 'Times New Roman', serif", weight: 600 },
   studio: { family: "'Century Gothic', 'Segoe UI', Arial, sans-serif", weight: 700 },
+  future: { family: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif", weight: 700, upper: true },
+  neo: { family: "'Segoe UI', 'Helvetica Neue', Arial, sans-serif", weight: 600 },
 };
 
 /** Les styles déjà utilisés par modèle (sur ce navigateur) : une 2e boutique du même modèle prend un autre style. */

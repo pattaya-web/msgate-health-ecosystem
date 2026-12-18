@@ -13,7 +13,7 @@
 
 import type { EcomThemeId } from "@/lib/ecom-sites/types";
 
-export type LookId = "classic" | "editorial" | "soft" | "bold" | "minimal" | "luxe" | "modern" | "playful" | "organic" | "studio";
+export type LookId = "classic" | "editorial" | "soft" | "bold" | "minimal" | "luxe" | "modern" | "playful" | "organic" | "studio" | "future" | "neo";
 
 export type Look = {
   id: LookId;
@@ -210,6 +210,41 @@ export const LOOKS: Look[] = [
     border: "1px solid var(--line)",
     photo: "Clean mid-grey seamless studio backdrop, soft key light from the left with a gentle shadow, the product centred and fully in frame.",
     mood: "Studio product photography: neutral greys, controlled soft light, sharp detail.",
+  },
+  // Deux styles futuristes (demande de Mady, 18/12/2026 : boutiques Oakmont « futuristes, propres, deux couleurs »).
+  {
+    id: "future",
+    label: "Futur",
+    hint: "Graphite et lueur de couleur",
+    theme: "mono",
+    head: "var(--f-grotesk)",
+    body: "var(--f-jost)",
+    headWeight: 700,
+    upper: true,
+    track: "0.04em",
+    btn: "4px",
+    card: "6px",
+    media: "6px",
+    border: "1px solid var(--line)",
+    photo: "Smooth seamless gradient backdrop from deep graphite to a dark tint of the brand colour, a thin rim light in the brand colour outlining the product, a soft reflection on a glossy black floor, the product centred and fully in frame.",
+    mood: "Futuristic and sleek: graphite surfaces, soft glow in the brand colour, clean architectural lines, calm high-tech atmosphere.",
+  },
+  {
+    id: "neo",
+    label: "Néo",
+    hint: "Blanc brillant, lignes nettes",
+    theme: "marine",
+    head: "var(--f-grotesk)",
+    body: "var(--f-inter)",
+    headWeight: 600,
+    upper: false,
+    track: "-0.04em",
+    btn: "999px",
+    card: "20px",
+    media: "20px",
+    border: "1px solid var(--line)",
+    photo: "Bright white glossy acrylic surface with a soft mirror reflection, a pale gradient backdrop with a subtle glow in the brand colour, the product centred and fully in frame.",
+    mood: "Clean futuristic minimalism: bright white surfaces, soft gradients in the brand colour, smooth curves, airy daylight.",
   },
 ];
 
