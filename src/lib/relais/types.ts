@@ -52,6 +52,8 @@ export type RelaisRecipient = {
   email: string;
   name?: string;
   company?: string;
+  /** Le site du processeur (table PSP de l'Airtable « MGate - Mid Logistic »). */
+  website?: string;
   notes?: string;
   status: RecipientStatus;
   createdAt: string;

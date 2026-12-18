@@ -207,31 +207,51 @@ export async function activeRecipients() {
   return store.recipients.filter((recipient) => recipient.status === "actif");
 }
 
-export async function addRecipients(rows: { email: string; name?: string; company?: string }[]) {
+/**
+ * Ajoute les nouvelles adresses. Une adresse déjà connue n'est pas recréée,
+ * mais ses cases vides (nom, société, site) sont complétées par le collage.
+ */
+export async function addRecipients(rows: { email: string; name?: string; company?: string; website?: string }[]) {
   const store = await load();
-  const known = new Set(store.recipients.map((recipient) => recipient.email.toLowerCase()));
+  const byEmail = new Map(store.recipients.map((recipient) => [recipient.email.toLowerCase(), recipient]));
   let added = 0;
   let skipped = 0;
+  let completed = 0;
   for (const row of rows) {
     const email = row.email.trim().toLowerCase();
     if (!email) continue;
-    if (known.has(email)) {
-      skipped += 1;
+    const name = row.name?.trim() || undefined;
+    const company = row.company?.trim() || undefined;
+    const website = row.website?.trim() || undefined;
+    const known = byEmail.get(email);
+    if (known) {
+      const fill: Partial<RelaisRecipient> = {};
+      if (name && !known.name) fill.name = name;
+      if (company && !known.company) fill.company = company;
+      if (website && !known.website) fill.website = website;
+      if (Object.keys(fill).length) {
+        Object.assign(known, fill);
+        completed += 1;
+      } else {
+        skipped += 1;
+      }
       continue;
     }
-    known.add(email);
-    store.recipients.push({
+    const recipient: RelaisRecipient = {
       id: uid("dst"),
       email,
-      name: row.name?.trim() || undefined,
-      company: row.company?.trim() || undefined,
+      name,
+      company,
+      website,
       status: "actif",
       createdAt: new Date().toISOString(),
-    });
+    };
+    store.recipients.push(recipient);
+    byEmail.set(email, recipient);
     added += 1;
   }
-  if (added) await persist();
-  return { added, skipped };
+  if (added || completed) await persist();
+  return { added, skipped, completed };
 }
 
 export async function updateRecipients(ids: string[], patch: Partial<RelaisRecipient>) {

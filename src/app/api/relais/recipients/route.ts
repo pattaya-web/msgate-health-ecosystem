@@ -19,7 +19,8 @@ export async function GET() {
  * Un collage brut : on repère l'adresse où qu'elle soit sur la ligne, puis le
  * nom et la société s'ils suivent, séparés par `;`, `,`, `|` ou une tabulation.
  * « Paul Durand <paul@societe.com> » et « paul@societe.com;Paul;Société »
- * marchent tous les deux.
+ * marchent tous les deux. Un site (https://… ou www.…) est repéré à part.
+ * Une adresse déjà dans la liste voit ses cases vides complétées.
  */
 export async function POST(request: Request) {
   try {
@@ -27,17 +28,20 @@ export async function POST(request: Request) {
     const text = String(body.bulk ?? "");
     if (!text.trim()) return NextResponse.json({ error: "Colle au moins une adresse." }, { status: 400 });
 
-    const rows: { email: string; name?: string; company?: string }[] = [];
+    const rows: { email: string; name?: string; company?: string; website?: string }[] = [];
     for (const line of text.split(/\r?\n/)) {
       const found = line.match(EMAIL_ANYWHERE);
       if (!found?.length) continue;
       const email = found[0];
+      // Le site (http… ou www…) peut être n'importe où après l'adresse.
+      const site = line.replace(email, "").match(/(?:https?:\/\/|www\.)[^\s;,|]+/i)?.[0];
       const rest = line
         .replace(email, "")
+        .replace(site ?? "", "")
         .split(/[;,|\t]/)
         .map((part) => part.replace(/[<>"]/g, "").trim())
         .filter(Boolean);
-      rows.push({ email, name: rest[0], company: rest[1] });
+      rows.push({ email, name: rest[0], company: rest[1], website: site ? normalizeSite(site) : undefined });
     }
     if (!rows.length) return NextResponse.json({ error: "Aucune adresse trouvée dans ce collage." }, { status: 400 });
 
@@ -61,4 +65,9 @@ export async function DELETE(request: Request) {
   if (!body.ids?.length) return NextResponse.json({ error: "Aucun destinataire visé." }, { status: 400 });
   const removed = await deleteRecipients(body.ids);
   return NextResponse.json({ removed });
+}
+
+function normalizeSite(raw: string) {
+  const site = raw.trim();
+  return /^https?:\/\//i.test(site) ? site : `https://${site}`;
 }
