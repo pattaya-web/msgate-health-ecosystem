@@ -13,6 +13,8 @@ export type CampaignView = {
   subject: string;
   status: RelaisCampaign["status"];
   lastError: string | null;
+  waitNote: string | null;
+  nextAt: string | null;
   createdAt: string;
   finishedAt: string | null;
   sent: number;

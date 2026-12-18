@@ -383,6 +383,7 @@ function EditAccount({ account, onClose, onDone }: { account: AccountView; onClo
     smtpHost: account.smtpHost,
     smtpPort: String(account.smtpPort),
     dailyCap: account.dailyCap == null ? "" : String(account.dailyCap),
+    hourlyCap: account.hourlyCap == null ? "" : String(account.hourlyCap),
     delayMin: account.delayMin == null ? "" : String(account.delayMin),
     delayMax: account.delayMax == null ? "" : String(account.delayMax),
     password: "",
@@ -408,6 +409,7 @@ function EditAccount({ account, onClose, onDone }: { account: AccountView; onClo
           smtpHost: form.smtpHost,
           smtpPort: Number(form.smtpPort),
           dailyCap: form.dailyCap === "" ? null : Number(form.dailyCap),
+          hourlyCap: form.hourlyCap === "" ? null : Number(form.hourlyCap),
           delayMin: form.delayMin === "" ? null : Number(form.delayMin),
           delayMax: form.delayMax === "" ? null : Number(form.delayMax),
           ...(form.password ? { password: form.password } : {}),
@@ -477,10 +479,14 @@ function EditAccount({ account, onClose, onDone }: { account: AccountView; onClo
 
           <div className="rounded-xl bg-slate-50 p-3.5 dark:bg-slate-900/60">
             <p className="mb-2.5 text-[13px] font-medium text-slate-900 dark:text-slate-100">Réglages propres à cette boîte</p>
-            <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid gap-3 sm:grid-cols-4">
               <div>
                 <Label>Mails par jour</Label>
                 <Input value={form.dailyCap ?? ""} onChange={set("dailyCap")} placeholder="par défaut" />
+              </div>
+              <div>
+                <Label>Mails par heure</Label>
+                <Input value={form.hourlyCap ?? ""} onChange={set("hourlyCap")} placeholder="par défaut" />
               </div>
               <div>
                 <Label>Délai min (s)</Label>
@@ -491,7 +497,9 @@ function EditAccount({ account, onClose, onDone }: { account: AccountView; onClo
                 <Input value={form.delayMax ?? ""} onChange={set("delayMax")} placeholder="par défaut" />
               </div>
             </div>
-            <p className="mt-1.5 text-[12px] text-slate-500">Vide : la boîte suit les réglages généraux.</p>
+            <p className="mt-1.5 text-[12px] text-slate-500">
+              Vide : la boîte suit les réglages généraux. Boîte Private Email payée : mets 500 mails par heure (20 tant qu&apos;elle est en essai).
+            </p>
           </div>
 
           <div>

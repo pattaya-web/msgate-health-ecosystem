@@ -16,6 +16,7 @@ import { RelaisMessage } from "@/components/relais/relais-message";
 import { RelaisRecipients } from "@/components/relais/relais-recipients";
 import { api, type AccountView, type Overview } from "@/components/relais/shared";
 import { cn } from "@/lib/utils";
+import { estimateMinutes, formatDuration } from "@/lib/relais/types";
 
 const TABS = [
   { id: "boite", label: "Boîte mail", icon: Inbox, tint: "bg-blue-50 text-blue-700 ring-blue-200" },
@@ -191,14 +192,18 @@ function SignatureEditor({ account, onChange }: { account: AccountView; onChange
 function Reglages({ data, onChange }: { data: Overview; onChange: () => void }) {
   const [form, setForm] = useState({
     dailyCap: String(data.settings.dailyCap),
+    hourlyCap: String(data.settings.hourlyCap ?? 20),
     delayMin: String(data.settings.delayMin),
     delayMax: String(data.settings.delayMax),
     syncInterval: String(data.settings.syncInterval),
   });
   const [busy, setBusy] = useState(false);
 
-  const average = (Number(form.delayMin) + Number(form.delayMax)) / 2;
-  const minutes = Math.round((Math.max(0, data.recipients - 1) * average) / 60);
+  const minutes = estimateMinutes(data.recipients, {
+    delayMin: Number(form.delayMin) || 1,
+    delayMax: Number(form.delayMax) || 1,
+    hourlyCap: Number(form.hourlyCap) || 20,
+  });
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -208,6 +213,7 @@ function Reglages({ data, onChange }: { data: Overview; onChange: () => void }) 
         method: "PUT",
         body: JSON.stringify({
           dailyCap: Number(form.dailyCap),
+          hourlyCap: Number(form.hourlyCap),
           delayMin: Number(form.delayMin),
           delayMax: Number(form.delayMax),
           syncInterval: Number(form.syncInterval),
@@ -224,10 +230,14 @@ function Reglages({ data, onChange }: { data: Overview; onChange: () => void }) 
 
   return (
     <form onSubmit={save} className="max-w-3xl space-y-5">
-      <Surface plain className="grid gap-5 p-5 sm:grid-cols-3">
+      <Surface plain className="grid gap-5 p-5 sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <Label>Mails par jour (par boîte)</Label>
           <Input type="number" min={1} max={10000} value={form.dailyCap} onChange={(event) => setForm({ ...form, dailyCap: event.target.value })} />
+        </div>
+        <div>
+          <Label>Mails par heure (par boîte)</Label>
+          <Input type="number" min={1} max={10000} value={form.hourlyCap} onChange={(event) => setForm({ ...form, hourlyCap: event.target.value })} />
         </div>
         <div>
           <Label>Délai entre 2 mails, mini (s)</Label>
@@ -237,10 +247,11 @@ function Reglages({ data, onChange }: { data: Overview; onChange: () => void }) 
           <Label>Délai maxi (s)</Label>
           <Input type="number" min={1} value={form.delayMax} onChange={(event) => setForm({ ...form, delayMax: event.target.value })} />
         </div>
-        <p className="text-[12px] leading-relaxed text-slate-500 sm:col-span-3">
-          Chaque délai est tiré au hasard entre le mini et le maxi, pour ne pas envoyer comme un robot. Quota atteint : l&apos;envoi attend et
-          reprend tout seul.
-          {data.recipients ? ` Toute la liste (${data.recipients} destinataires) part en environ ${minutes} min par boîte.` : ""}
+        <p className="text-[12px] leading-relaxed text-slate-500 sm:col-span-2 lg:col-span-4">
+          Chaque délai est tiré au hasard entre le mini et le maxi, pour ne pas envoyer comme un robot. Private Email (Namecheap) en essai
+          accepte 20 mails par heure et par boîte, 500 une fois la boîte payée. Limite atteinte : l&apos;envoi attend et reprend tout seul,
+          heure après heure.
+          {data.recipients ? ` Toute la liste (${data.recipients} destinataires) part en environ ${formatDuration(minutes)} par boîte.` : ""}
         </p>
       </Surface>
 

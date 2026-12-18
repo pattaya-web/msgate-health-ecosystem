@@ -381,6 +381,21 @@ export async function sentToday(accountId: string) {
   return count;
 }
 
+/** Les heures d'envoi réussis d'une boîte depuis `since` (ms), de la plus ancienne à la plus récente. */
+export async function sentSince(accountId: string, since: number) {
+  const store = await load();
+  const times: number[] = [];
+  for (const campaign of store.campaigns) {
+    if (campaign.accountId !== accountId) continue;
+    for (const send of campaign.sends) {
+      if (send.status !== "envoye" || !send.sentAt) continue;
+      const at = new Date(send.sentAt).getTime();
+      if (at >= since) times.push(at);
+    }
+  }
+  return times.sort((a, b) => a - b);
+}
+
 /* ------------------------------------------------- Envoyés et réponses */
 
 /** Un mail parti de cette boîte vers ces adresses (envoi en masse ou mail écrit à la main). */
@@ -443,6 +458,7 @@ export async function settingsFor(account: RelaisAccount): Promise<RelaisSetting
   const general = await getSettings();
   return {
     dailyCap: account.dailyCap ?? general.dailyCap,
+    hourlyCap: account.hourlyCap ?? general.hourlyCap ?? DEFAULT_SETTINGS.hourlyCap,
     delayMin: account.delayMin ?? general.delayMin,
     delayMax: account.delayMax ?? general.delayMax,
     syncInterval: general.syncInterval,

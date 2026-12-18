@@ -40,6 +40,8 @@ export async function GET() {
       subject: campaign.subject,
       status: campaign.status,
       lastError: campaign.lastError ?? null,
+      waitNote: campaign.status === "en_cours" ? (campaign.waitNote ?? null) : null,
+      nextAt: campaign.nextAt ?? null,
       createdAt: campaign.createdAt,
       finishedAt: campaign.finishedAt ?? null,
       ...campaignCounts(campaign),
@@ -47,7 +49,7 @@ export async function GET() {
     templates,
     recipients: recipients.length,
     settings,
-    estimate: estimateMinutes(recipients.length, settings.delayMin, settings.delayMax),
+    estimate: estimateMinutes(recipients.length, settings),
   });
 }
 
@@ -56,12 +58,16 @@ export async function PUT(request: Request) {
   try {
     const body = (await request.json()) as Partial<RelaisSettings>;
     const dailyCap = Number(body.dailyCap);
+    const hourlyCap = Number(body.hourlyCap);
     const delayMin = Number(body.delayMin);
     const delayMax = Number(body.delayMax);
     const syncInterval = Number(body.syncInterval);
 
     if (!Number.isFinite(dailyCap) || dailyCap < 1 || dailyCap > 10_000) {
       return NextResponse.json({ error: "Le quota du jour doit être entre 1 et 10 000." }, { status: 400 });
+    }
+    if (!Number.isFinite(hourlyCap) || hourlyCap < 1 || hourlyCap > 10_000) {
+      return NextResponse.json({ error: "Les mails par heure doivent être entre 1 et 10 000." }, { status: 400 });
     }
     if (!Number.isFinite(delayMin) || delayMin < 1) {
       return NextResponse.json({ error: "Le délai minimum doit être d'au moins 1 seconde." }, { status: 400 });
@@ -72,6 +78,7 @@ export async function PUT(request: Request) {
 
     const settings = await saveSettings({
       dailyCap,
+      hourlyCap,
       delayMin,
       delayMax,
       syncInterval: Number.isFinite(syncInterval) && syncInterval >= 30 ? syncInterval : undefined,

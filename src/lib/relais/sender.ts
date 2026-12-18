@@ -4,6 +4,7 @@ import {
   getAccount,
   listCampaigns,
   saveCampaign,
+  sentSince,
   sentToday,
   settingsFor,
   uid,
@@ -38,9 +39,11 @@ export function fill(template: string, recipient: Pick<RelaisRecipient, "email" 
     .replace(/\{\{\s*boite\s*\}\}/gi, account.address);
 }
 
-/** Le temps que met une boîte à parcourir toute la liste, en minutes. */
-export function estimateMinutes(count: number, delayMin: number, delayMax: number) {
-  return Math.round((Math.max(0, count - 1) * ((delayMin + delayMax) / 2)) / 60);
+export { estimateMinutes } from "@/lib/relais/types";
+
+/** « 14:05 », heure de Paris. */
+function clock(at: Date) {
+  return at.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
 }
 
 function randomDelay(min: number, max: number) {
@@ -131,8 +134,21 @@ async function tick() {
 
       const settings = await settingsFor(account);
       if ((await sentToday(account.id)) >= settings.dailyCap) {
-        campaign.nextAt = new Date(now + 20 * 60_000).toISOString();
-        campaign.lastError = `Quota du jour atteint (${settings.dailyCap}). Reprise automatique.`;
+        const resume = new Date(now + 20 * 60_000);
+        campaign.nextAt = resume.toISOString();
+        campaign.waitNote = `Quota du jour atteint (${settings.dailyCap}). Suite automatique, rien à faire.`;
+        await saveCampaign(campaign);
+        continue;
+      }
+
+      // Au plus `hourlyCap` mails sur 60 minutes glissantes : passé ce nombre, la file
+      // dort jusqu'à ce que le plus ancien de l'heure sorte de la fenêtre, puis repart seule.
+      const lastHour = await sentSince(account.id, now - 60 * 60_000);
+      if (lastHour.length >= settings.hourlyCap) {
+        const oldest = lastHour[lastHour.length - settings.hourlyCap];
+        const resume = new Date(oldest + 60 * 60_000 + 30_000);
+        campaign.nextAt = resume.toISOString();
+        campaign.waitNote = `${settings.hourlyCap} mails envoyés dans l'heure (limite de la boîte). Suite automatique à ${clock(resume)}, heure de Paris : rien à faire, la page peut être fermée.`;
         await saveCampaign(campaign);
         continue;
       }
@@ -142,6 +158,7 @@ async function tick() {
         campaign.status = "termine";
         campaign.finishedAt = new Date().toISOString();
         campaign.nextAt = null;
+        campaign.waitNote = null;
         await saveCampaign(campaign);
         continue;
       }
@@ -163,6 +180,7 @@ async function tick() {
         next.status = "envoye";
         next.sentAt = new Date().toISOString();
         campaign.lastError = null;
+        campaign.waitNote = null;
         const { logSent } = await import("@/lib/relais/store");
         await logSent(account.id, [next.email]);
       } catch (error) {
@@ -172,7 +190,7 @@ async function tick() {
         if (isRateLimited(error)) {
           const resume = new Date(Date.now() + 30 * 60_000);
           campaign.nextAt = resume.toISOString();
-          campaign.lastError = `Limite d'envoi de la boîte atteinte (environ 20 mails par heure chez Namecheap). Reprise automatique à ${resume.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" })} (heure de Paris), rien à faire.`;
+          campaign.waitNote = `Le serveur de la boîte demande de ralentir. Suite automatique à ${clock(resume)}, heure de Paris : rien à faire.`;
           await saveCampaign(campaign);
           continue;
         }

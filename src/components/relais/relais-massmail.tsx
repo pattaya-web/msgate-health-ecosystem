@@ -11,7 +11,7 @@ import { Surface } from "@/components/phoenix/ui";
 import { RelaisEditor } from "@/components/relais/editor";
 import { api, type AccountView, type Overview } from "@/components/relais/shared";
 import { cn } from "@/lib/utils";
-import { VARIABLES, type RelaisAttachment, type RelaisRecipient } from "@/lib/relais/types";
+import { VARIABLES, estimateMinutes, formatDuration, type RelaisAttachment, type RelaisRecipient } from "@/lib/relais/types";
 
 /**
  * Mass mail : la boîte qui envoie, tous les destinataires ou une sélection,
@@ -48,7 +48,8 @@ export function RelaisMassMail({
 
   const targets = mode === "tous" ? recipients.length : chosen.length;
   const settings = account.effective;
-  const minutes = Math.round((Math.max(0, targets - 1) * ((settings.delayMin + settings.delayMax) / 2)) / 60);
+  const minutes = estimateMinutes(targets, settings);
+  const paced = targets > settings.hourlyCap;
   const left = Math.max(0, settings.dailyCap - account.sentToday);
   const running = data.campaigns.find((campaign) => campaign.accountId === account.id && (campaign.status === "en_cours" || campaign.status === "en_pause"));
 
@@ -71,7 +72,15 @@ export function RelaisMassMail({
     if (!targets) return toast.error("Aucun destinataire choisi.");
     if (!subject.trim()) return toast.error("L'objet est vide.");
     if (!html.replace(/<[^>]+>/g, "").trim()) return toast.error("Le message est vide.");
-    if (!window.confirm(`Envoyer ce mail à ${targets} destinataire(s) depuis ${account.name} ?\nUn par un, toutes les ${settings.delayMin} à ${settings.delayMax} secondes.`)) return;
+    if (
+      !window.confirm(
+        `Envoyer ce mail à ${targets} destinataire(s) depuis ${account.name} ?\nUn par un, toutes les ${settings.delayMin} à ${settings.delayMax} secondes` +
+          (paced
+            ? `, ${settings.hourlyCap} par heure au plus : environ ${formatDuration(minutes)} en tout.\nTout part automatiquement, heure après heure : pas besoin de revenir, la page peut être fermée.`
+            : ` : environ ${formatDuration(minutes)}.`),
+      )
+    )
+      return;
     setBusy(true);
     try {
       await api("/api/relais/campaigns", {
@@ -134,7 +143,11 @@ export function RelaisMassMail({
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-violet-100 dark:bg-violet-900/50">
             <div className="h-full rounded-full bg-violet-600 transition-all" style={{ width: `${running.total ? Math.round(((running.sent + running.failed) / running.total) * 100) : 0}%` }} />
           </div>
-          {running.lastError ? <p className="mt-2 text-[12px] text-rose-600">{running.lastError}</p> : null}
+          {running.waitNote ? (
+            <p className="mt-2 text-[12px] text-violet-700 dark:text-violet-300">⏸ {running.waitNote}</p>
+          ) : running.lastError ? (
+            <p className="mt-2 text-[12px] text-rose-600">{running.lastError}</p>
+          ) : null}
         </Surface>
       ) : null}
 
@@ -221,8 +234,9 @@ export function RelaisMassMail({
             <Send className="mr-1.5 h-4 w-4" /> {busy ? "…" : `Envoyer à ${targets}`}
           </Button>
           <p className="text-[12px] leading-relaxed text-slate-500">
-            Un mail toutes les {settings.delayMin} à {settings.delayMax} s · ≈ {minutes} min · {left} envoi(s) encore possibles aujourd&apos;hui
-            (max {settings.dailyCap}/jour). La signature de {account.name} est ajoutée en bas.
+            Un mail toutes les {settings.delayMin} à {settings.delayMax} s, {settings.hourlyCap} par heure au plus · ≈ {formatDuration(minutes)}
+            {paced ? " (part tout seul heure après heure, rien à relancer)" : ""} · {left} envoi(s) encore possibles aujourd&apos;hui (max{" "}
+            {settings.dailyCap}/jour). La signature de {account.name} est ajoutée en bas.
             {running ? " Un envoi tourne déjà sur cette boîte." : ""}
           </p>
         </div>

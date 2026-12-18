@@ -29,6 +29,8 @@ export type RelaisAccount = {
   signature?: string;
   /** Réglages propres à cette boîte ; vides, elle suit les réglages généraux. */
   dailyCap?: number | null;
+  /** Mails par heure pour cette boîte (vide : réglage général). */
+  hourlyCap?: number | null;
   delayMin?: number | null;
   delayMax?: number | null;
   color: string;
@@ -105,6 +107,8 @@ export type RelaisCampaign = {
   /** Quand le prochain mail de cette file peut partir (ISO). */
   nextAt?: string | null;
   lastError?: string | null;
+  /** Pause normale et prévue (plafond horaire ou du jour) : dite à l'écran, pas une erreur. */
+  waitNote?: string | null;
   createdAt: string;
   finishedAt?: string | null;
 };
@@ -112,6 +116,11 @@ export type RelaisCampaign = {
 export type RelaisSettings = {
   /** Mails par jour et par boîte, au plus. */
   dailyCap: number;
+  /**
+   * Mails par heure et par boîte, au plus. Private Email de Namecheap en essai
+   * refuse au-delà de 20 par heure : la file s'espace d'elle-même pour rester dessous.
+   */
+  hourlyCap: number;
   /** Délai entre deux mails d'une même boîte, en secondes. */
   delayMin: number;
   delayMax: number;
@@ -148,6 +157,7 @@ export type RelaisFolder = {
 
 export const DEFAULT_SETTINGS: RelaisSettings = {
   dailyCap: 500,
+  hourlyCap: 20,
   delayMin: 15,
   delayMax: 75,
   syncInterval: 120,
@@ -158,3 +168,25 @@ export const ACCOUNT_COLORS = ["#8a6a4f", "#4f6a8a", "#6a8a4f", "#8a4f6a", "#4f8
 
 /** Les variables remplacées pour chaque destinataire. */
 export const VARIABLES = ["prenom", "nom", "nom_complet", "email", "entreprise", "expediteur", "boite"] as const;
+
+/**
+ * Le temps que met une boîte à parcourir une liste, en minutes : un mail tous
+ * les `delayMin`–`delayMax` secondes, et au plus `hourlyCap` mails par heure.
+ */
+export function estimateMinutes(count: number, settings: Pick<RelaisSettings, "delayMin" | "delayMax" | "hourlyCap">) {
+  if (count <= 1) return 0;
+  const average = (settings.delayMin + settings.delayMax) / 2;
+  const cap = Math.max(1, settings.hourlyCap || count);
+  const fullHours = Math.floor((count - 1) / cap);
+  const rest = (count - 1) % cap;
+  // Une heure pleine par paquet complet, plus le dernier paquet à la cadence normale.
+  return Math.round(fullHours * 60 + (rest * average) / 60);
+}
+
+/** « 2 h 45 », « 14 min ». */
+export function formatDuration(minutes: number) {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} h ${String(rest).padStart(2, "0")}` : `${hours} h`;
+}

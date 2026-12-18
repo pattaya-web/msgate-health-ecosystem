@@ -85,7 +85,7 @@ export async function PATCH(request: Request) {
     for (const key of ["imapSecure", "smtpSecure", "active"] as const) {
       if (body[key] !== undefined) patch[key] = Boolean(body[key]);
     }
-    for (const key of ["dailyCap", "delayMin", "delayMax"] as const) {
+    for (const key of ["dailyCap", "hourlyCap", "delayMin", "delayMax"] as const) {
       if (body[key] !== undefined) patch[key] = body[key] === null || body[key] === "" ? null : Number(body[key]);
     }
     const password = body.password ? String(body.password) : "";
