@@ -1,0 +1,415 @@
+/* SageResearch Growth : blanc, violet en dégradé, Sora + Newsreader italique + Figtree. Tout est rangé sous .sg. */
+.sg {
+  --sg-red: #7c3aed;
+  --sg-deep: #5b21b6;
+  --sg-coral: #c084fc;
+  --sg-blush: #f4efff;
+  --sg-ink: #130b22;
+  --sg-muted: #625a72;
+  --sg-line: #ebe4f6;
+  --sg-grad: linear-gradient(118deg, #3b0f8a 0%, #6d28d9 34%, #8b5cf6 62%, #c084fc 100%);
+  color: var(--sg-ink);
+  background: #fff;
+  color-scheme: light;
+  font-family: var(--sg-body), system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+.sg ::selection {
+  background: #e2d6ff;
+  color: var(--sg-ink);
+}
+.sg h1,
+.sg h2,
+.sg h3,
+.sg .sg-display {
+  font-family: var(--sg-display), system-ui, sans-serif;
+  letter-spacing: -0.045em;
+}
+.sg-serif {
+  font-family: var(--sg-serif), Georgia, serif;
+  font-style: italic;
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  font-variation-settings: normal;
+}
+.sg-grad-text {
+  background: var(--sg-grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 0.06em;
+}
+.sg-grad-bg {
+  background: var(--sg-grad);
+}
+.sg-wrap {
+  width: 100%;
+  max-width: 1280px;
+  margin-inline: auto;
+  padding-inline: 20px;
+}
+@media (min-width: 768px) {
+  .sg-wrap {
+    padding-inline: 40px;
+  }
+}
+
+.sg-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--sg-red);
+}
+.sg-kicker::before {
+  content: "";
+  width: 22px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--sg-grad);
+}
+
+/* Boutons */
+.sg-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 14px;
+  padding: 15px 24px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.35s,
+    background-color 0.35s,
+    color 0.35s;
+  isolation: isolate;
+  overflow: hidden;
+}
+.sg-btn-main {
+  color: #fff;
+  background: var(--sg-grad);
+  background-size: 160% 100%;
+  box-shadow: 0 14px 34px -16px rgba(109, 40, 217, 0.85);
+}
+.sg-btn-main:hover {
+  transform: translateY(-2px);
+  background-position: 100% 0;
+  box-shadow: 0 20px 44px -16px rgba(109, 40, 217, 0.9);
+}
+.sg-btn-ink {
+  color: #fff;
+  background: var(--sg-ink);
+}
+.sg-btn-ink:hover {
+  transform: translateY(-2px);
+  background: #23163b;
+}
+.sg-btn-line {
+  color: var(--sg-ink);
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--sg-line);
+}
+.sg-btn-line:hover {
+  box-shadow: inset 0 0 0 1.5px var(--sg-red);
+  color: var(--sg-red);
+}
+.sg-btn .sg-arrow {
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sg-btn:hover .sg-arrow {
+  transform: translateX(4px);
+}
+.sg-link {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-size: 100% 1.5px;
+  background-position: 0 100%;
+  background-repeat: no-repeat;
+  transition: background-size 0.4s;
+  padding-bottom: 2px;
+}
+.sg-link:hover {
+  background-size: 0% 1.5px;
+  background-position: 100% 100%;
+}
+
+/* Apparition au défilement */
+.sg-reveal {
+  opacity: 0;
+  transform: translateY(28px);
+  transition:
+    opacity 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) var(--sg-delay, 0ms),
+    transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) var(--sg-delay, 0ms);
+}
+.sg-reveal.is-in {
+  opacity: 1;
+  transform: none;
+}
+/* Photo qui se dévoile de haut en bas. Le clip est posé sur l'image et pas sur le bloc
+   observé : Chrome compte le clip-path de la cible dans IntersectionObserver. */
+.sg-clip img {
+  clip-path: inset(0 0 100% 0);
+  transform: scale(1.08);
+  transition:
+    clip-path 1.2s cubic-bezier(0.7, 0, 0.2, 1) var(--sg-delay, 0ms),
+    transform 1.6s cubic-bezier(0.2, 0.8, 0.2, 1) var(--sg-delay, 0ms);
+}
+.sg-clip.is-in img {
+  clip-path: inset(0 0 0 0);
+  transform: scale(1);
+}
+
+/* Bande rouge défilante */
+@keyframes sg-marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.sg-marquee {
+  display: flex;
+  width: max-content;
+  animation: sg-marquee 38s linear infinite;
+}
+.sg-marquee:hover {
+  animation-play-state: paused;
+}
+
+/* Le badge rond qui tourne */
+@keyframes sg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sg-spin {
+  animation: sg-spin 18s linear infinite;
+}
+@keyframes sg-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}
+.sg-float {
+  animation: sg-float 6s ease-in-out infinite;
+}
+@keyframes sg-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 12px rgba(124, 58, 237, 0);
+  }
+}
+.sg-live {
+  animation: sg-pulse 1.8s ease-out infinite;
+}
+
+/* Fond pointillé discret */
+.sg-dots {
+  background-image: radial-gradient(rgba(91, 33, 182, 0.14) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse 70% 60% at 70% 20%, #000 30%, transparent 75%);
+}
+.sg-glow {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+/* Cartes */
+.sg-card {
+  border-radius: 24px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--sg-line),
+    0 24px 60px -40px rgba(19, 11, 34, 0.35);
+  transition:
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.5s;
+}
+.sg-card-hover:hover {
+  transform: translateY(-6px);
+  box-shadow:
+    0 0 0 1px #d8c8fb,
+    0 34px 70px -40px rgba(109, 40, 217, 0.45);
+}
+.sg-img {
+  overflow: hidden;
+  border-radius: 28px;
+}
+.sg-img img {
+  transition: transform 1.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sg-img:hover img {
+  transform: scale(1.04);
+}
+
+/* FAQ */
+.sg-faq summary {
+  list-style: none;
+  cursor: pointer;
+}
+.sg-faq summary::-webkit-details-marker {
+  display: none;
+}
+.sg-faq .sg-faq-icon {
+  transition:
+    transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.3s,
+    color 0.3s;
+}
+.sg-faq[open] .sg-faq-icon {
+  transform: rotate(45deg);
+  background: var(--sg-red);
+  color: #fff;
+}
+.sg-faq[open] .sg-faq-body {
+  animation: sg-faq-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes sg-faq-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Formulaires */
+.sg-input {
+  width: 100%;
+  border-radius: 12px;
+  border: 1.5px solid var(--sg-line);
+  background: #fff;
+  padding: 13px 15px;
+  font-size: 15.5px;
+  color: var(--sg-ink);
+  outline: none;
+  transition:
+    border-color 0.25s,
+    box-shadow 0.25s;
+}
+.sg-input::placeholder {
+  color: #a39bb2;
+}
+.sg-input:focus {
+  border-color: var(--sg-red);
+  box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.12);
+}
+
+/* Textes légaux */
+.sg-prose h2 {
+  margin-top: 44px;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.sg-prose h3 {
+  margin-top: 24px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.sg-prose p,
+.sg-prose li {
+  margin-top: 14px;
+  font-size: 16.5px;
+  line-height: 1.75;
+  color: #372f45;
+}
+.sg-prose ul {
+  padding-left: 20px;
+  list-style: none;
+}
+.sg-prose ul li {
+  position: relative;
+  margin-top: 10px;
+}
+.sg-prose ul li::before {
+  content: "";
+  position: absolute;
+  left: -18px;
+  top: 0.72em;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: var(--sg-grad);
+}
+.sg-prose a {
+  color: var(--sg-red);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sg-prose table {
+  width: 100%;
+  margin-top: 18px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.sg-prose th,
+.sg-prose td {
+  border-bottom: 1px solid var(--sg-line);
+  padding: 12px 10px 12px 0;
+  text-align: left;
+  vertical-align: top;
+  color: #372f45;
+}
+.sg-prose th {
+  font-weight: 700;
+  color: var(--sg-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sg-reveal,
+  .sg-clip img {
+    opacity: 1;
+    transform: none;
+    clip-path: none;
+    transition: none;
+  }
+  .sg-marquee,
+  .sg-spin,
+  .sg-float,
+  .sg-live {
+    animation: none;
+  }
+}
+
+/* Le haut de page s'anime en CSS pur, sans attendre le JavaScript. */
+@keyframes sg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+@keyframes sg-unveil {
+  from {
+    clip-path: inset(0 0 100% 0);
+    transform: scale(1.08);
+  }
+}
+.sg-in {
+  animation: sg-rise 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--sg-delay, 0ms);
+}
+.sg-in-clip img {
+  animation: sg-unveil 1.3s cubic-bezier(0.7, 0, 0.2, 1) both;
+  animation-delay: var(--sg-delay, 150ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .sg-in,
+  .sg-in-clip img {
+    animation: none;
+  }
+}

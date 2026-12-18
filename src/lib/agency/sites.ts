@@ -7,6 +7,8 @@
  * Oakmont Digital (17/12/2026) : OAKMONT COMMERCE LLC, Oregon.
  * Evermont Growth (18/12/2026) : EVERMONT COMMERCE LLC, West Virginia. Thème
  * à part (src/app/agency/evermont, qui passe avant [site]).
+ * SageResearch Growth (18/12/2026) : SAGERESEARCH OKH LLC, Wyoming (bureau à
+ * Manchester, NH). Thème violet à part (src/app/agency/sage).
  */
 export type AgencySite = {
   slug: string;
@@ -58,6 +60,22 @@ export const AGENCY_SITES: Record<string, AgencySite> = {
     tagline: "Paid media and creative for e-commerce brands ready to scale.",
     description:
       "Evermont Growth is a US paid media agency for e-commerce brands. We plan and manage Meta, TikTok and Google Ads campaigns, produce ad creative and help online stores scale with clear, weekly reporting.",
+  },
+  sage: {
+    slug: "sage",
+    brand: "SageResearch",
+    brandSuffix: "Growth",
+    legalName: "SageResearch OKH LLC",
+    state: "Wyoming",
+    domains: ["sageresearchokh.com"],
+    email: "contact@sageresearchokh.com",
+    phone: "+1 (603) 202-4048",
+    address: { line1: "318 Orange St #1", city: "Manchester", region: "NH", zip: "03104", country: "United States" },
+    hours: "Monday – Friday, 9:00 AM – 5:00 PM (Eastern Time)",
+    timezone: "America/New_York",
+    tagline: "Research-led growth on Meta and Google for B2B and B2C companies.",
+    description:
+      "SageResearch Growth is a US digital marketing agency. We research your market, then plan and manage Facebook, Instagram and Google Ads campaigns that help B2B and B2C companies find customers and grow, with clear weekly reporting.",
   },
 };
 
