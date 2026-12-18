@@ -167,6 +167,15 @@ async function tick() {
         await logSent(account.id, [next.email]);
       } catch (error) {
         const message = humanError(error);
+        // Plafond horaire du serveur (Private Email : ~20 mails par heure et par boîte) :
+        // le mail n'est pas raté, on le garde en file et la boîte reprend seule plus tard.
+        if (isRateLimited(error)) {
+          const resume = new Date(Date.now() + 30 * 60_000);
+          campaign.nextAt = resume.toISOString();
+          campaign.lastError = `Limite d'envoi de la boîte atteinte (environ 20 mails par heure chez Namecheap). Reprise automatique à ${resume.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" })} (heure de Paris), rien à faire.`;
+          await saveCampaign(campaign);
+          continue;
+        }
         next.status = "echec";
         next.error = message;
         campaign.lastError = message;
@@ -221,4 +230,12 @@ export function startRelais() {
     state.sync = setInterval(() => void loop(), 30_000);
     setTimeout(() => void loop(), 5_000);
   }
+}
+
+/** Refus temporaire pour cadence (« too many messages », 421, 4.7.x, 451) : à réessayer plus tard. */
+function isRateLimited(error: unknown) {
+  const raw = String(
+    (error as { response?: string; message?: string })?.response ?? (error as { message?: string })?.message ?? error,
+  );
+  return /too many (messages|mails|recipients)|rate limit|sending limit|try again later|\b421\b|\b451\b|4\.7\.\d/i.test(raw);
 }
