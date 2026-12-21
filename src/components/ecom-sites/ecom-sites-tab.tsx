@@ -2991,10 +2991,10 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
                   </button>
                   <button
                     type="button"
-                    onClick={() => patchFooter({ paymentLogos: !draft.footer?.paymentLogos })}
+                    onClick={() => patchFooter({ paymentLogos: draft.footer?.paymentLogos === false })}
                     className="inline-flex h-8 items-center rounded-lg bg-slate-100 px-3 text-[12px] font-semibold dark:bg-slate-800"
                   >
-                    {draft.footer?.paymentLogos ? "Paiement en texte" : "Logos Visa / Mastercard"}
+                    {draft.footer?.paymentLogos !== false ? "Paiement en texte" : "Logos Visa / Mastercard"}
                   </button>
                   <button
                     type="button"

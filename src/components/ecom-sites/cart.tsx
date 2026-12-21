@@ -16,6 +16,7 @@ import { createContext, useCallback, useContext, useMemo, useState, useSyncExter
 import { money, type EcomProduct, type EcomSite } from "@/lib/ecom-sites/types";
 import { fastImage } from "@/lib/ecom-sites/fast-image";
 import { findProduct } from "@/lib/ecom-sites/product-facts";
+import { CardBrands } from "@/components/ecom-sites/payment-marks";
 
 export type CartLine = { handle: string; name: string; price: number; image: string; qty: number };
 
@@ -288,6 +289,7 @@ export function CartView({ site }: { site: EcomSite }) {
           <Row label="Total" value={money(subtotal + shipping, site.currency)} strong />
         </div>
         <a href={`/s/${site.slug}/checkout`} className="btn mt-4 w-full">Checkout</a>
+        <CardBrands className="justify-center pt-2" />
         <p className="pt-2 text-center text-[12px] text-[color:var(--muted)]">
           Delivery {site.deliveryMinDays}–{site.deliveryMaxDays} business days · {site.returnWindowDays}-day returns
         </p>
@@ -424,6 +426,7 @@ export function CheckoutView({ site }: { site: EcomSite }) {
 
         <fieldset>
           <legend className="eyebrow mb-2">Payment</legend>
+          <CardBrands className="mb-3" />
           {/* Emplacement passerelle. Tant que le MID n'est pas approuvé, aucun
               champ carte n'est affiché : on ne collecte pas un numéro qu'on ne
               peut pas traiter. */}
@@ -478,6 +481,7 @@ export function CheckoutView({ site }: { site: EcomSite }) {
             </div>
           </div>
 
+          <CardBrands className="mt-4 border-t border-[color:var(--line)] pt-4" />
           <p className="mt-4 text-[12px] leading-relaxed text-[color:var(--muted)]">
             {site.returnWindowDays}-day returns. Questions? {site.supportEmail} or {site.supportPhone},{" "}
             {site.supportHours}.

@@ -73,3 +73,20 @@ export function PaymentMark({ label }: { label: string }) {
   }
   return <span className="font-semibold tracking-wide">{label}</span>;
 }
+
+/**
+ * Visa et Mastercard côte à côte, pour le panier et le checkout.
+ *
+ * Toujours affichés, quel que soit le réglage du pied de page : les
+ * processeurs (Sound Commerce, KURV) refusent un checkout sans les logos des
+ * réseaux près du paiement, et Mady veut les voir sur chaque boutique.
+ */
+export function CardBrands({ label = "We accept", className = "" }: { label?: string; className?: string }) {
+  return (
+    <p className={`flex flex-wrap items-center gap-2 ${className}`} aria-label="Accepted cards: Visa, Mastercard">
+      {label ? <span className="text-[12px] text-[color:var(--muted)]">{label}</span> : null}
+      <PaymentMark label="Visa" />
+      <PaymentMark label="Mastercard" />
+    </p>
+  );
+}

@@ -269,7 +269,7 @@ export type EcomFooter = {
   hideContact?: boolean;
   /** Moyens de paiement affichés ; vide = VISA / MASTERCARD / AMEX. */
   payments?: string[];
-  /** Visa / Mastercard en logos officiels au lieu du texte (demande des banques). */
+  /** Visa / Mastercard en logos officiels (demande des banques). Logos par défaut ; `false` = texte. */
   paymentLogos?: boolean;
   /**
    * Réseaux de cartes pas encore confirmés par le processeur : la zone de

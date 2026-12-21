@@ -440,7 +440,7 @@ function Footer({ site }: { site: EcomSite }) {
         <div className="mt-8 flex flex-col gap-3 border-t border-[color:var(--line)] pt-6 text-[12px] text-[color:var(--muted)] sm:flex-row sm:items-center sm:justify-between">
           <p>{site.footer?.copyright?.trim() || defaultCopyright(site, year)}</p>
           {payments.length && !site.footer?.paymentsPending ? (
-            site.footer?.paymentLogos ? (
+            site.footer?.paymentLogos !== false ? (
               <p className="flex flex-wrap items-center gap-2" aria-label="Accepted payment methods">
                 {payments.map((label) => (
                   <PaymentMark key={label} label={label} />
