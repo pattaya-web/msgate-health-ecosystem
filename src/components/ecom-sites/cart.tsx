@@ -224,6 +224,7 @@ export function CartView({ site }: { site: EcomSite }) {
         <h1 className="text-[30px] font-extrabold tracking-tight">Your cart is empty</h1>
         <p className="mt-3 text-[14px] text-[color:var(--muted)]">Nothing here yet.</p>
         <a href={`/s/${site.slug}/shop`} className="btn mt-8">Shop the line</a>
+        <CardBrands className="mt-6 justify-center" />
       </section>
     );
   }
@@ -389,6 +390,7 @@ export function CheckoutView({ site }: { site: EcomSite }) {
       <section className="wrap max-w-3xl py-16 text-center">
         <h1 className="text-[30px] font-extrabold tracking-tight">Your cart is empty</h1>
         <a href={`/s/${site.slug}/shop`} className="btn mt-8">Shop the line</a>
+        <CardBrands className="mt-6 justify-center" />
       </section>
     );
   }
