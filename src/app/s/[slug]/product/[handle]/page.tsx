@@ -2,7 +2,8 @@ import { notFound, permanentRedirect } from "next/navigation";
 import { headers } from "next/headers";
 import type { Metadata } from "next";
 import { ProductView, Storefront } from "@/components/ecom-sites/storefront";
-import { getEcomSiteByDomain, getEcomSiteBySlug } from "@/lib/ecom-sites/store";
+import { getStorefrontSite } from "@/lib/ecom-sites/light-logo";
+import { getEcomSiteByDomain } from "@/lib/ecom-sites/store";
 import { findProduct } from "@/lib/ecom-sites/product-facts";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +12,7 @@ type Ctx = { params: Promise<{ slug: string; handle: string }> };
 
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
   const { slug, handle } = await params;
-  const site = await getEcomSiteBySlug(slug);
+  const site = await getStorefrontSite(slug);
   const product = site ? findProduct(site.products, handle)?.product : undefined;
   if (!site || !product) return { title: "Product" };
   return { title: `${product.name} | ${site.brandName}`, description: product.description };
@@ -19,7 +20,7 @@ export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 
 export default async function EcomProductPage({ params }: Ctx) {
   const { slug, handle } = await params;
-  const site = await getEcomSiteBySlug(slug);
+  const site = await getStorefrontSite(slug);
   if (!site) notFound();
   const found = findProduct(site.products, handle);
   if (!found) notFound();

@@ -40,6 +40,9 @@ import { cn } from "@/lib/utils";
 /** Le VPS Hostinger (Coolify) qui sert l'outil et les boutiques depuis le 01/11/2026 : @ et www pointent dessus. */
 const APEX_IP = "185.97.146.171";
 
+/** Une ligne de la liste ; la boutique entière se charge quand on l'ouvre. */
+type SiteSummary = Pick<EcomSite, "id" | "slug" | "brandName" | "domain"> & { productCount: number };
+
 type Score = { total: number; ok: number; warns: number; fails: number; ready: boolean };
 
 const field =
@@ -64,7 +67,7 @@ const STATUS_STYLE: Record<CheckStatus, string> = {
 };
 
 export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; nonce: number } | null } = {}) {
-  const [sites, setSites] = useState<EcomSite[]>([]);
+  const [sites, setSites] = useState<SiteSummary[]>([]);
   const [scores, setScores] = useState<Record<string, Score>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<EcomSite | null>(null);
@@ -667,10 +670,14 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
    * reste comme gabarit, « Générer les packagings » refait les visuels aux
    * couleurs d'ici.
    */
-  function addProductsFromSite(siteId: string) {
+  async function addProductsFromSite(siteId: string) {
     if (!draft) return;
-    const source = sites.find((site) => site.id === siteId);
-    if (!source) return;
+    const res = await fetch(`/api/ecom-sites/${siteId}`).catch(() => null);
+    if (!res?.ok) {
+      toast.error("Boutique introuvable");
+      return;
+    }
+    const source = ((await res.json()) as { site: EcomSite }).site;
     const known = new Set(draft.products.map((product) => product.handle));
     const added = source.products
       .filter((product) => !known.has(product.handle))
@@ -3380,16 +3387,16 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
               <select value={addFromSite} onChange={(event) => setAddFromSite(event.target.value)} className={cn(field, "w-52")}>
                 <option value="">Choisir une boutique</option>
                 {sites
-                  .filter((site) => site.id !== draft.id && site.products.length)
+                  .filter((site) => site.id !== draft.id && site.productCount)
                   .map((site) => (
                     <option key={site.id} value={site.id}>
-                      {site.brandName} · {site.products.length} produits
+                      {site.brandName} · {site.productCount} produits
                     </option>
                   ))}
               </select>
               <button
                 type="button"
-                onClick={() => addProductsFromSite(addFromSite)}
+                onClick={() => void addProductsFromSite(addFromSite)}
                 disabled={!addFromSite}
                 className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-100 px-3 text-[12px] font-semibold disabled:opacity-50 dark:bg-slate-800"
               >

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { checklistScore, evaluateSite } from "@/lib/ecom-sites/checklist";
 import { deleteEcomSite, getEcomSite, renameEcomSiteSlug, updateEcomSite } from "@/lib/ecom-sites/store";
+import { withLightLogo } from "@/lib/ecom-sites/light-logo";
 import type { EcomSite } from "@/lib/ecom-sites/types";
 import { sessionFromRequest } from "@/lib/auth/request";
 
@@ -13,7 +14,7 @@ export async function GET(_request: Request, { params }: Ctx) {
   const site = await getEcomSite(id);
   if (!site) return NextResponse.json({ error: "Site introuvable" }, { status: 404 });
   const checklist = evaluateSite(site);
-  return NextResponse.json({ site, checklist, score: checklistScore(checklist) });
+  return NextResponse.json({ site: await withLightLogo(site), checklist, score: checklistScore(checklist) });
 }
 
 /**
@@ -111,7 +112,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
     const site = await updateEcomSite(id, serverOwnedFields(current, keepServerAdditions(current, keepBrandedPacks(current, patch)), who));
     if (!site) return NextResponse.json({ error: "Site introuvable" }, { status: 404 });
     const checklist = evaluateSite(site);
-    return NextResponse.json({ site, checklist, score: checklistScore(checklist) });
+    return NextResponse.json({ site: await withLightLogo(site), checklist, score: checklistScore(checklist) });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Mise à jour impossible" },

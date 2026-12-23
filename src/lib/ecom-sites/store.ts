@@ -248,9 +248,14 @@ export async function createEcomSite(input: Partial<EcomSite> & { brandName: str
   return site;
 }
 
+/** L'adresse d'un logo allégé (light-logo.ts) : pour l'affichage seulement, jamais enregistrée. */
+export const LIGHT_LOGO = /^\/api\/media\/logo[0-9a-f]{40}\.png$/;
+
 export async function updateEcomSite(id: string, rawPatch: Partial<EcomSite>) {
   // Les images Kie temporaires sont recopiées avant d'entrer dans la boutique.
-  const patch = await keepImagesIn(rawPatch);
+  const patch = { ...(await keepImagesIn(rawPatch)) };
+  // L'éditeur renvoie le logo allégé qu'il a reçu : l'original reste en place.
+  if (patch.logoDataUrl && LIGHT_LOGO.test(patch.logoDataUrl)) delete patch.logoDataUrl;
   const store = await load();
   const site = store.sites.find((item) => item.id === id);
   if (!site) return null;

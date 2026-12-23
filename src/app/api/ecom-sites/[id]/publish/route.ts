@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { blockingItems, checklistScore, evaluateSite } from "@/lib/ecom-sites/checklist";
 import { getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
+import { withLightLogo } from "@/lib/ecom-sites/light-logo";
 import { sessionFromRequest } from "@/lib/auth/request";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ export async function POST(request: Request, { params }: Ctx) {
   if (body.action === "unpublish") {
     const updated = await updateEcomSite(id, { status: "draft" });
     const checklist = evaluateSite(updated ?? site);
-    return NextResponse.json({ site: updated, checklist, score: checklistScore(checklist) });
+    return NextResponse.json({ site: updated && (await withLightLogo(updated)), checklist, score: checklistScore(checklist) });
   }
 
   const checklist = evaluateSite(site);
@@ -52,5 +53,5 @@ export async function POST(request: Request, { params }: Ctx) {
     publishApproval: { at: now, by: who, overrides: blocking.map((item) => item.id) },
   });
   const after = evaluateSite(updated ?? site);
-  return NextResponse.json({ site: updated, checklist: after, score: checklistScore(after) });
+  return NextResponse.json({ site: updated && (await withLightLogo(updated)), checklist: after, score: checklistScore(after) });
 }

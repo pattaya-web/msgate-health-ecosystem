@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { AboutView, ContactView, CustomPageView, PolicyView, Storefront } from "@/components/ecom-sites/storefront";
 import { buildPolicy, POLICY_LABELS, POLICY_SLUGS, type PolicySlug } from "@/lib/ecom-sites/policies";
-import { getEcomSiteBySlug } from "@/lib/ecom-sites/store";
+import { getStorefrontSite } from "@/lib/ecom-sites/light-logo";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ function isPolicy(value: string): value is PolicySlug {
 
 export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
   const { slug, page } = await params;
-  const site = await getEcomSiteBySlug(slug);
+  const site = await getStorefrontSite(slug);
   if (!site) return { title: "Page" };
   if (isPolicy(page)) return { title: `${POLICY_LABELS[page]} | ${site.brandName}` };
   if (page === "about") return { title: `About | ${site.brandName}` };
@@ -27,7 +27,7 @@ export async function generateMetadata({ params }: Ctx): Promise<Metadata> {
 
 export default async function EcomStaticPage({ params }: Ctx) {
   const { slug, page } = await params;
-  const site = await getEcomSiteBySlug(slug);
+  const site = await getStorefrontSite(slug);
   if (!site) notFound();
 
   if (isPolicy(page)) {

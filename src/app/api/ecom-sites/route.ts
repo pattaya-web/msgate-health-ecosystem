@@ -8,7 +8,8 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const sites = await listEcomSites();
   return NextResponse.json({
-    sites,
+    // La liste seulement : les boutiques entières pesaient 34 Mo à chaque ouverture. L'éditeur charge la sienne par /[id].
+    sites: sites.map((site) => ({ id: site.id, slug: site.slug, brandName: site.brandName, domain: site.domain, productCount: site.products.length })),
     // Le badge « prêt / bloqué » de la liste vient d'ici, pas d'un calcul client.
     scores: Object.fromEntries(sites.map((site) => [site.id, checklistScore(evaluateSite(site))])),
   });
