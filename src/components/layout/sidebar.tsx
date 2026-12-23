@@ -69,7 +69,7 @@ export const SECTIONS: NavSection[] = [
     label: "Boutiques & MID",
     items: [
       { href: "/shopify-scraper", label: "Shopify scraper", icon: ShoppingBag },
-      { href: "/bank-pages", label: "Bank pages", icon: Landmark },
+      { href: "/bank-pages", label: "Sites e-commerce", icon: Landmark },
       { href: "https://bankpage.io", label: "BankPage.io", icon: ExternalLink },
     ],
   },
@@ -176,7 +176,7 @@ const ASSISTANT_SECTIONS: NavSection[] = [
 /**
  * La barre de l'admin : Venom d'abord, puis la
  * comptabilité, le Studio IA, la boutique et l'organisation. Les autres pages
- * (Stats, Creatives, UGC, Bank pages…) restent ouvertes par leur adresse.
+ * (Stats, Creatives, UGC, Sites e-commerce…) restent ouvertes par leur adresse.
  */
 const ADMIN_SECTIONS: NavSection[] = [
   {
@@ -242,7 +242,7 @@ const ADMIN_SECTIONS: NavSection[] = [
     id: "admin-boutiques",
     label: "Boutiques & MID",
     items: [
-      { href: "/bank-pages", label: "Bank pages · boutiques", icon: Landmark },
+      { href: "/bank-pages", label: "Sites e-commerce", icon: Landmark },
       { href: "/shopify-scraper", label: "Shopify scraper", icon: ShoppingBag },
       { href: "https://bankpage.io", label: "BankPage.io", icon: ExternalLink },
     ],

@@ -252,6 +252,148 @@ export function lookOf(id?: string | null): Look | null {
   return LOOKS.find((look) => look.id === id) ?? null;
 }
 
+/** Stable même si le domaine ou le nom commercial change. */
+export function storefrontLook(site: { look?: string; id?: string; slug?: string }): Look {
+  const chosen = lookOf(site.look);
+  if (chosen) return chosen;
+  let seed = 0;
+  for (const letter of site.id || site.slug || "") seed = (Math.imul(seed, 31) + letter.charCodeAt(0)) >>> 0;
+  return LOOKS[seed % LOOKS.length];
+}
+
+type Layout = {
+  hero: "split" | "cover" | "poster" | "stack";
+  reverse?: boolean;
+  columns: number;
+  detail: number;
+  css: string;
+};
+
+const layouts: Record<LookId, Layout> = {
+  classic: { hero: "cover", columns: 4, detail: 50, css: `
+    .shopfront [data-banner] { margin: 1.2rem auto; width: 95%; border-radius: 24px; }
+  ` },
+  editorial: { hero: "split", reverse: true, columns: 3, detail: 57, css: `
+    .shopfront main h1 { font-size: clamp(2.4rem,5vw,5rem); }
+    .shopfront [data-catalog] a.card { border: 0; border-bottom: 1px solid; }
+    .shopfront header { border-block: 1px solid; }
+  ` },
+  soft: { hero: "split", columns: 4, detail: 46, css: `
+    .shopfront [data-banner] .hero-media { border-radius: 45% 45% 2rem 2rem; }
+    .shopfront [data-banner] { padding: 4%; text-align: center; }
+    .shopfront [data-banner] .flex { justify-content: center; }
+    .shopfront [data-catalog] a.card { box-shadow: 0 8px 26px #35221710; text-align: center; }
+  ` },
+  bold: { hero: "poster", columns: 2, detail: 54, css: `
+    .shopfront [data-banner] .wrap > div { border-left: .65rem solid var(--accent); }
+    .shopfront [data-catalog] { gap: 4px; }
+    .shopfront [data-catalog] h3 { font-size: clamp(1rem,2vw,1.65rem); }
+  ` },
+  minimal: { hero: "stack", columns: 3, detail: 52, css: `
+    .shopfront [data-banner], .shopfront [data-pack] { background: white; }
+    .shopfront [data-catalog] a.card > div:last-child { padding-inline: 0; }
+    .shopfront [data-catalog] { column-gap: 3vw; row-gap: 3rem; }
+  ` },
+  luxe: { hero: "poster", reverse: true, columns: 3, detail: 58, css: `
+    .shopfront [data-banner] .wrap > div { text-align: center; outline: 1px solid var(--accent); outline-offset: -10px; }
+    .shopfront [data-banner] .flex { justify-content: center; }
+    .shopfront [data-catalog] a.card { text-align: center; }
+    .shopfront header nav { text-transform: uppercase; letter-spacing: .1em; }
+  ` },
+  modern: { hero: "split", columns: 4, detail: 50, css: `
+    .shopfront [data-banner] { background: white; border-block: 1px solid var(--line); }
+    .shopfront [data-catalog] { gap: 1px; background: var(--line); border: 1px solid var(--line); }
+    .shopfront [data-catalog] a.card { background: white; border: none; border-radius: 0; }
+  ` },
+  playful: { hero: "stack", reverse: true, columns: 4, detail: 45, css: `
+    .shopfront [data-banner] .hero-media { width: 92%; margin: 1rem auto; border-radius: 3rem; border: 3px solid; }
+    .shopfront [data-catalog] a.card, .shopfront main .btn { box-shadow: 4px 4px var(--ink); }
+    .shopfront [data-banner] h1 { font-size: clamp(2rem,6vw,5rem); }
+  ` },
+  organic: { hero: "split", reverse: true, columns: 2, detail: 48, css: `
+    .shopfront [data-banner] { padding: 4%; }
+    .shopfront [data-banner] .hero-media { border-radius: 50% 50% 0 0; }
+    .shopfront [data-catalog] { gap: 4vw; }
+    .shopfront [data-catalog] a.card { border-radius: 5rem 5rem 0 0; }
+  ` },
+  studio: { hero: "stack", columns: 4, detail: 60, css: `
+    .shopfront [data-banner] .hero-media { order: -2; }
+    .shopfront [data-banner] .wrap { border-bottom: 1px solid; }
+    .shopfront [data-catalog] { gap: .5rem; }
+    .shopfront [data-catalog] a.card { border: 0; }
+  ` },
+  future: { hero: "poster", columns: 4, detail: 47, css: `
+    .shopfront [data-banner] .wrap > div { background: #ffffffed; backdrop-filter: blur(16px); border-radius: 2rem; }
+    .shopfront [data-catalog] a.card { background: linear-gradient(white,var(--wash)); }
+  ` },
+  neo: { hero: "split", columns: 3, detail: 55, css: `
+    .shopfront [data-banner] { margin: 2vw; border-radius: 2rem; background: linear-gradient(130deg,var(--wash),white); }
+    .shopfront [data-banner] .hero-media { border-radius: 2rem; }
+    .shopfront [data-catalog] a.card { padding: .6rem; }
+  ` },
+};
+
+// Le ZIP Shopify reprend le style de la boutique. Ne générer que sa composition.
+function layoutCss(id: LookId, variant: number) {
+  const { hero, reverse, columns, detail, css } = layouts[id];
+  const alignRight = Boolean(reverse) !== Boolean(variant & 1);
+  const dense = variant & 2;
+  const framed = variant & 4;
+  const centered = variant & 8;
+  const wide = variant & 16;
+  const mediaWidth = detail + (wide ? 4 : -4);
+  const separate = hero === "split" || hero === "stack";
+  return `
+    .shopfront main h1 { overflow-wrap: anywhere; text-wrap: balance; }
+    .shopfront [data-banner] { min-height: 0; }
+    ${separate ? `
+      .shopfront [data-banner] { display: flex; flex-direction: column; }
+      .shopfront [data-banner] > div:not(.wrap) { display: none; }
+      .shopfront [data-banner] .hero-media { position: static; z-index: auto; height: clamp(240px,62vw,480px); animation: none; object-position: 75% center; }
+      .shopfront [data-banner] .wrap { padding-block: 2.5rem; order: -1; }
+      .shopfront [data-banner] .hero-media[data-image-key="hero-mobile"] { object-position: center 78%; }
+    ` : ""}
+    ${hero === "stack" ? `
+      .shopfront [data-banner] .wrap > div { margin: auto; text-align: center; max-width: 850px; }
+      .shopfront [data-banner] .flex { justify-content: center; }
+    ` : ""}
+    ${hero === "poster" ? `
+      .shopfront [data-banner] > div:not(.wrap) { display: none; }
+      .shopfront [data-banner] .wrap { padding-block: 12rem 1rem; }
+      .shopfront [data-banner] .wrap > div { background: white; padding: clamp(1.5rem,4vw,4rem); ${alignRight ? "margin-left:auto;" : ""} }
+    ` : ""}
+    @media (min-width:768px) {
+      .shopfront [data-detail] { grid-template-columns: ${alignRight ? 100-mediaWidth : mediaWidth}fr ${alignRight ? mediaWidth : 100-mediaWidth}fr; align-items: start; }
+      ${alignRight ? ".shopfront [data-pack] .wrap > :last-child, .shopfront [data-detail] > :nth-child(2) { order:-1; }" : ""}
+      ${hero === "poster" ? ".shopfront [data-banner] .wrap { padding-block: 6rem; }" : ""}
+      ${hero === "split" ? `
+        .shopfront [data-banner] { display: grid; grid-template-columns: ${alignRight ? "54fr 46fr" : "46fr 54fr"}; }
+        .shopfront [data-banner] .wrap { grid-area: 1 / ${alignRight ? 2 : 1}; padding: 6vw 4vw; align-self: center; }
+        .shopfront [data-banner] .hero-media { grid-area: 1 / ${alignRight ? 1 : 2}; height: 100%; min-height: 420px; max-height: 780px; align-self: center; }
+      ` : ""}
+    }
+    @media (min-width:1024px) {
+      .shopfront [data-catalog] { grid-template-columns: repeat(${dense ? (columns === 4 ? 3 : columns + 1) : columns}, minmax(0,1fr)); }
+    }
+    ${css}
+    ${framed ? `
+      .shopfront [data-pack], .shopfront [data-banner] { width: 94%; margin: 3vw auto; border: 1px solid var(--line); }
+      .shopfront [data-pack] .wrap { padding-inline: 4vw; }
+      .shopfront [data-detail] > div:nth-child(2) { padding: clamp(16px,3vw,48px); background: var(--sand); }
+    ` : ""}
+    ${centered ? `
+      .shopfront [data-banner] .wrap > div, .shopfront [data-pack] .wrap > div:first-child { text-align: center; margin-inline: auto; }
+      .shopfront :is([data-banner],[data-pack]) .flex { justify-content: center; }
+      .shopfront [data-catalog] a.card { text-align: center; }
+    ` : ""}
+    @media (min-width: 1024px) {
+      ${wide ? ".shopfront main .wrap { max-width: 1520px; }" : ""}
+      ${variant & 32 ? ".shopfront header > .wrap { height: auto; flex-wrap: wrap; padding-block: 1rem; row-gap: .75rem; } .shopfront header > .wrap > nav { order: 3; flex-basis: 100%; justify-content: center; flex-wrap: wrap; }" : ""}
+      ${variant & 64 ? ".shopfront [data-catalog] a.card { flex-direction: row; align-items: center; } .shopfront [data-catalog] a.card > div:first-child { width: 42%; flex-shrink: 0; } .shopfront [data-catalog] { grid-template-columns: repeat(2,minmax(0,1fr)); }" : ""}
+    }
+  `.replace(/\.shopfront/g, ".shopfront.shopfront.shopfront");
+}
+
 /** Couleurs de marque toutes prêtes : la principale (boutons, accents) et un fond doux. */
 export const PALETTES: Array<{ name: string; primary: string; secondary: string }> = [
   { name: "Encre", primary: "#1f2937", secondary: "#f3f4f6" },
@@ -269,11 +411,14 @@ export const PALETTES: Array<{ name: string; primary: string; secondary: string 
 ];
 
 /** Le CSS du style, posé sous .shopfront. Vide pour une boutique sans style (rendu d'avant). */
-export function lookCss(id?: string | null) {
+export function lookCss(id?: string | null, shopKey = "") {
   const look = lookOf(id);
   if (!look) return "";
   // Doublé (.shopfront.shopfront) : ces règles passent devant celles de la boutique, posées après.
-  return `
+  // Les bits hauts évitent de reproduire le choix automatique du style.
+  let hash = 2166136261;
+  for (const char of shopKey) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return layoutCss(look.id, shopKey ? hash >>> 16 : 0) + `
     .shopfront { font-family: ${look.body}, ui-sans-serif, system-ui, sans-serif; }
     .shopfront h1, .shopfront h2, .shopfront h3 {
       font-family: ${look.head}, ui-serif, Georgia, serif;

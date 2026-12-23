@@ -22,7 +22,7 @@ import { ImagePromptDialog, type ImageTarget } from "@/components/ecom-sites/ima
 import { LivePreview } from "@/components/ecom-sites/live-preview";
 import { MessagesInbox } from "@/components/ecom-sites/messages-inbox";
 import { ExpressBuilder, llcDoc } from "@/components/ecom-sites/express-builder";
-import { LOOKS, lookOf } from "@/lib/ecom-sites/looks";
+import { LOOKS, lookOf, storefrontLook } from "@/lib/ecom-sites/looks";
 import { ProductFactsPanel, PublishPanel } from "@/components/ecom-sites/review-panels";
 import { ShopifyPush } from "@/components/ecom-sites/shopify-push";
 import { assuranceItems, BLOCK_LABELS, newSectionId, sectionsOf } from "@/lib/ecom-sites/sections";
@@ -2033,7 +2033,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
               </Labelled>
               <Labelled text="Style du site">
                 <select value={draft.look ?? ""} onChange={(e) => { const look = lookOf(e.target.value); patchDraft(look ? { look: look.id, themeId: look.theme } : { look: undefined }); }} className={field}>
-                  <option value="">Original</option>
+                  <option value="">Automatique{!draft.look ? " · " + storefrontLook(draft).label : ""}</option>
                   {LOOKS.map((look) => (
                     <option key={look.id} value={look.id}>{look.label} — {look.hint}</option>
                   ))}

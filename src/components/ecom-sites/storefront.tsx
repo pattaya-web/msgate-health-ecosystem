@@ -18,7 +18,7 @@ import { fullAddress, money, sitePalette, type EcomPage, type EcomProduct, type 
 import { alignClass, assuranceItems, pillarsOf, sectionStyle, sectionsOf, spaceClass } from "@/lib/ecom-sites/sections";
 import type { EcomSection } from "@/lib/ecom-sites/types";
 import { cn } from "@/lib/utils";
-import { lookCss, lookOf } from "@/lib/ecom-sites/looks";
+import { lookCss, storefrontLook } from "@/lib/ecom-sites/looks";
 
 /* ------------------------------------------------------------------ *
  * Coquille : barre promo, header, footer.
@@ -32,6 +32,7 @@ function base(site: EcomSite) {
 
 export function Storefront({ site, children }: { site: EcomSite; children: ReactNode }) {
   // Les deux couleurs de marque priment sur le thème quand elles sont posées.
+  const look = storefrontLook(site);
   const theme = sitePalette(site.themeId, site.brandColors);
   const root = base(site);
   // Les pages fixes, puis les pages ajoutées qu'on veut dans le menu.
@@ -48,10 +49,10 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
 
   return (
     <CartProvider slug={site.slug} products={site.products.map(publicProduct)}>
-    <div className="shopfront min-h-screen bg-white text-[15px] antialiased" style={vars}>
+    <div className="shopfront min-h-screen bg-white text-[15px] antialiased" style={vars} data-look={look.id}>
       {/* Les mots du gabarit corrigés depuis l'aperçu, appliqués à la page rendue. */}
       <ApplyTextEdits edits={site.textEdits} />
-      {lookOf(site.look) ? <style>{lookCss(site.look)}</style> : null}
+      <style>{lookCss(look.id, site.id || site.slug)}</style>
       <style>{`
         .shopfront { color: var(--ink); font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; }
         /*
@@ -601,7 +602,7 @@ export function HomeView({ site }: { site: EcomSite }) {
           toute la largeur et le texte passe dessus — c'est exactement le cadrage
           demandé au moment de la générer, avec le vide réservé pour le titre. */}
       {site.heroImageUrl ? (
-        <section className={cn("relative isolate overflow-hidden bg-[color:var(--wash)]", site.heroMobileImageUrl && "min-h-[82vh] md:min-h-0")}>
+        <section data-banner="" className={cn("relative isolate overflow-hidden bg-[color:var(--wash)]", site.heroMobileImageUrl && "min-h-[82vh] md:min-h-0")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={fastImage(site.heroImageUrl)}
@@ -645,7 +646,7 @@ export function HomeView({ site }: { site: EcomSite }) {
           </div>
         </section>
       ) : (
-        <section className="bg-[color:var(--wash)]">
+        <section data-pack="" className="bg-[color:var(--wash)]">
           <div className="wrap grid grid-cols-1 items-center gap-10 py-14 md:grid-cols-2 md:py-24">
             <div>
               {site.tagline ? <p className="eyebrow">{site.tagline}</p> : null}
@@ -723,7 +724,7 @@ export function ShopView({ site, category }: { site: EcomSite; category?: string
       {/* Deux colonnes dès le téléphone : une carte par écran obligeait à faire
           défiler dix fois pour voir un catalogue de dix produits. */}
       {shown.length ? (
-        <div className="mt-10 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+        <div data-catalog="" className="mt-10 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
           {shown.map((product) => (
             <ProductCard key={product.handle} site={site} product={product} />
           ))}
@@ -737,7 +738,7 @@ export function ShopView({ site, category }: { site: EcomSite; category?: string
 
 export function ProductView({ site, product }: { site: EcomSite; product: EcomProduct }) {
   return (
-    <section className="wrap grid gap-6 py-8 md:grid-cols-2 md:gap-12 md:py-14">
+    <section data-detail="" className="wrap grid gap-6 py-8 md:grid-cols-2 md:gap-12 md:py-14">
       {/* Sur un téléphone, la photo laisse la place au titre et au prix.
 
           À pleine largeur en 3:4 elle occupait tout l'écran : il fallait faire
@@ -1265,7 +1266,7 @@ function FeaturedBlock({ site, root, featured, section }: { site: EcomSite; root
                 Shop all {site.products.length}
               </a>
             </div>
-            <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+            <div data-catalog="" className="mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
               {featured.map((product) => (
                 <ProductCard key={product.handle} site={site} product={product} />
               ))}

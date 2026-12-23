@@ -29,7 +29,7 @@ export default function BankPagesAdminPage() {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50">Bank pages · générateur de boutiques</h1>
+        <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50">Sites e-commerce</h1>
         <p className="text-[12px] text-slate-500">Un site de référence → ta marque → ta LLC → la boutique sort toute seule.</p>
       </div>
 
@@ -233,7 +233,7 @@ function BankPagesTab() {
   }
 
   async function remove(id: string) {
-    if (!confirm("Supprimer cette bank page ?")) return;
+    if (!confirm("Supprimer ce site e-commerce ?")) return;
     await fetch(`/api/bank-pages/${id}`, { method: "DELETE" });
     await load();
   }
@@ -397,7 +397,7 @@ function BankPagesTab() {
         </div>
 
         {editingDraft ? (
-          <PageEditor page={form} title="Nouvelle bank page" status="Les corrections restent dans le formulaire jusqu'à « Créer »" onEdit={(path, value) => setForm((current) => withTextEdit(current, path, value))} onClose={() => setEditingDraft(false)} />
+          <PageEditor page={form} title="Nouveau site e-commerce" status="Les corrections restent dans le formulaire jusqu'à « Créer »" onEdit={(path, value) => setForm((current) => withTextEdit(current, path, value))} onClose={() => setEditingDraft(false)} />
         ) : null}
         {editing ? (
           <PageEditor
