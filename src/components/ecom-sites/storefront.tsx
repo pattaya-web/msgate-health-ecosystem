@@ -18,7 +18,7 @@ import { fullAddress, money, sitePalette, type EcomPage, type EcomProduct, type 
 import { alignClass, assuranceItems, pillarsOf, sectionStyle, sectionsOf, spaceClass } from "@/lib/ecom-sites/sections";
 import type { EcomSection } from "@/lib/ecom-sites/types";
 import { cn } from "@/lib/utils";
-import { lookCss, storefrontLook } from "@/lib/ecom-sites/looks";
+import { lookCss, presentation } from "@/lib/ecom-sites/looks";
 
 /* ------------------------------------------------------------------ *
  * Coquille : barre promo, header, footer.
@@ -32,7 +32,7 @@ function base(site: EcomSite) {
 
 export function Storefront({ site, children }: { site: EcomSite; children: ReactNode }) {
   // Les deux couleurs de marque priment sur le thème quand elles sont posées.
-  const look = storefrontLook(site);
+  const { look, variant } = presentation(site);
   const theme = sitePalette(site.themeId, site.brandColors);
   const root = base(site);
   // Les pages fixes, puis les pages ajoutées qu'on veut dans le menu.
@@ -49,10 +49,10 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
 
   return (
     <CartProvider slug={site.slug} products={site.products.map(publicProduct)}>
-    <div className="shopfront min-h-screen bg-white text-[15px] antialiased" style={vars} data-look={look.id}>
+    <div className="shopfront min-h-screen bg-white text-[15px] antialiased" style={vars} data-look={look?.id} data-composition={variant ?? undefined}>
       {/* Les mots du gabarit corrigés depuis l'aperçu, appliqués à la page rendue. */}
       <ApplyTextEdits edits={site.textEdits} />
-      <style>{lookCss(look.id, site.id || site.slug)}</style>
+      {look ? <style>{lookCss(look.id, variant)}</style> : null}
       <style>{`
         .shopfront { color: var(--ink); font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif; }
         /*

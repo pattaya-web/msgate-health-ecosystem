@@ -252,13 +252,62 @@ export function lookOf(id?: string | null): Look | null {
   return LOOKS.find((look) => look.id === id) ?? null;
 }
 
-/** Stable même si le domaine ou le nom commercial change. */
-export function storefrontLook(site: { look?: string; id?: string; slug?: string }): Look {
-  const chosen = lookOf(site.look);
-  if (chosen) return chosen;
-  let seed = 0;
-  for (const letter of site.id || site.slug || "") seed = (Math.imul(seed, 31) + letter.charCodeAt(0)) >>> 0;
-  return LOOKS[seed % LOOKS.length];
+// Affectations de la refonte. Le style sélectionné ensuite dans le CRM reste prioritaire.
+// Identifiant court du slug → style initial, composition, ancien choix du CRM.
+const presets: Record<string, [LookId, number, string | null]> = {
+  "1y39du2": ["neo", 4, "neo"],
+  "1m1qtmb": ["playful", 33, "playful"],
+  "q5133e": ["bold", 2, "bold"],
+  "ghr4ri": ["editorial", 0, "editorial"],
+  "lr9xs8": ["future", 37, "future"],
+  "1f0rl79": ["minimal", 18, "minimal"],
+  "hj0un1": ["soft", 1, "studio"],
+  "vilaps": ["luxe", 34, "modern"],
+  "1snd6vx": ["organic", 16, "neo"],
+  "23w21u": ["bold", 53, "bold"],
+  "1ss2vt4": ["playful", 4, "future"],
+  "gycd1n": ["modern", 66, "bold"],
+  "1ot9bbc": ["soft", 12, "soft"],
+  "dvyv9z": ["minimal", 32, "bold"],
+  "1dt6cd8": ["organic", 5, "luxe"],
+  "kz7jq5": ["studio", 48, "studio"],
+  "18atujg": ["editorial", 21, "editorial"],
+  "9ayjtb": ["classic", 8, null],
+  "gv3x6i": ["luxe", 17, "editorial"],
+  "1pha0xj": ["modern", 36, "minimal"],
+  "17yevkh": ["organic", 34, "soft"],
+  "4s7dh": ["luxe", 4, "classic"],
+  "fubbdb": ["studio", 5, "studio"],
+  "3vunwm": ["soft", 48, "luxe"],
+  "16xf6ea": ["playful", 18, null],
+  "lt9n0i": ["minimal", 5, "studio"],
+  "1o4ny57": ["editorial", 42, "bold"],
+  "1yb2esk": ["classic", 50, "classic"],
+  "l1mfho": ["luxe", 48, "minimal"],
+  "1cn79o7": ["neo", 66, "soft"],
+  "jb1c2": ["soft", 37, "soft"],
+  "2xz0pw": ["editorial", 49, "editorial"],
+  "ylct5": ["playful", 65, "modern"],
+  "bw3428": ["bold", 16, "soft"],
+  "1p9x8lb": ["classic", 69, "studio"],
+  "48o93p": ["future", 2, "modern"],
+  "1vmgrom": ["modern", 19, "bold"],
+  "1egk0zw": ["minimal", 40, "minimal"],
+  "s9lrhf": ["bold", 37, "soft"],
+  "1lvyzog": ["organic", 44, null],
+  "dajlg": ["luxe", 13, null],
+  "owjc35": ["bold", 64, null],
+  "ugllyg": ["soft", 18, null],
+};
+
+export function presentation(site: { slug: string; manualLook?: boolean; look?: string | null }) {
+  let hash = 2166136261;
+  for (const c of site.slug) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
+  const preset = presets[(hash >>> 0).toString(36)];
+  const selected = lookOf(site.look);
+  if (!preset) return { look: selected, variant: null };
+  const [id, variant, previous] = preset;
+  return { look: site.manualLook || (selected && selected.id !== previous) ? selected : lookOf(id), variant };
 }
 
 type Layout = {
@@ -411,14 +460,11 @@ export const PALETTES: Array<{ name: string; primary: string; secondary: string 
 ];
 
 /** Le CSS du style, posé sous .shopfront. Vide pour une boutique sans style (rendu d'avant). */
-export function lookCss(id?: string | null, shopKey = "") {
+export function lookCss(id?: string | null, variant: number | null = null) {
   const look = lookOf(id);
   if (!look) return "";
   // Doublé (.shopfront.shopfront) : ces règles passent devant celles de la boutique, posées après.
-  // Les bits hauts évitent de reproduire le choix automatique du style.
-  let hash = 2166136261;
-  for (const char of shopKey) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-  return layoutCss(look.id, shopKey ? hash >>> 16 : 0) + `
+  return (variant === null ? "" : layoutCss(look.id, variant)) + `
     .shopfront { font-family: ${look.body}, ui-sans-serif, system-ui, sans-serif; }
     .shopfront h1, .shopfront h2, .shopfront h3 {
       font-family: ${look.head}, ui-serif, Georgia, serif;
