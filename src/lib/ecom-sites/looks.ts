@@ -425,7 +425,7 @@ function layoutCss(id: LookId, variant: number) {
     ` : ""}
     ${hero === "poster" ? `
       .shopfront [data-banner] > div:not(.wrap) { display: none; }
-      .shopfront [data-banner] .wrap { padding-block: 12rem 1rem; }
+      .shopfront [data-banner] .wrap { padding-block: 9rem 1rem; }
       .shopfront [data-banner] .wrap > div { background: white; padding: clamp(1.5rem,4vw,4rem); ${alignRight ? "margin-left:auto;" : ""} }
     ` : ""}
     @media (min-width:768px) {

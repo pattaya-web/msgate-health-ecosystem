@@ -1,3 +1,4 @@
+import { profile } from "./discovery";
 import type React from "react";
 import { editedText, money, type EcomSection, type EcomSite } from "@/lib/ecom-sites/types";
 
@@ -53,7 +54,28 @@ export function sectionsOf(site: EcomSite): EcomSection[] {
   const fromModel = (site.layout ?? []).filter((block): block is (typeof SITE_BLOCKS)[number] =>
     (SITE_BLOCKS as readonly string[]).includes(block)
   );
-  const order = [...fromModel, ...SITE_BLOCKS.filter((block) => !fromModel.includes(block))];
+  const info = profile(site);
+  const style = info?.layout;
+  const routes: Record<"collection" | "story" | "shelf", Array<typeof SITE_BLOCKS[number]>> = {
+    collection: ["categories","products","assurances","lifestyle","reviews","pillars","about"],
+    story: ["lifestyle","products","about","categories","pillars","reviews","assurances"],
+    shelf: ["products","pillars","categories","reviews","lifestyle","about","assurances"],
+  };
+  // Les guides pratiques, les collections visuelles et les catalogues courts
+  // n'ont pas besoin du même enchaînement. Un ordre enregistré reste prioritaire.
+  const custom: Record<string, Array<typeof SITE_BLOCKS[number]>> = {
+    "story-craft": ["products","lifestyle","categories","about","reviews","assurances","pillars"],
+    "story-jewelry": ["lifestyle","categories","about","products","reviews","assurances","pillars"],
+    "collection-jewelry": ["categories","lifestyle","products","reviews","about","assurances","pillars"],
+    "collection-storage": ["categories","pillars","products","lifestyle","assurances","reviews","about"],
+    "shelf-storage": ["products","categories","lifestyle","reviews","pillars","assurances","about"],
+    "shelf-fashion": ["products","lifestyle","categories","about","reviews","pillars","assurances"],
+    "collection-tools": ["categories","products","pillars","lifestyle","reviews","about","assurances"],
+    "shelf-bags": ["products","categories","pillars","assurances","reviews","lifestyle","about"],
+    "story-family": ["categories","lifestyle","pillars","products","reviews","assurances","about"],
+  };
+  const order = style ? (custom[style+"-"+info.group] ?? routes[style]) : [...fromModel, ...SITE_BLOCKS.filter((block) => !fromModel.includes(block))];
+  const headings = { products: "Featured products", categories: "Shop by collection", pillars: "Shopping with " + site.brandName };
 
   /* Les titres relevés sur le modèle se distribuent dans l'ordre de la page. */
   /*
@@ -72,7 +94,7 @@ export function sectionsOf(site: EcomSite): EcomSection[] {
     align: "left" as const,
     space: "normal" as const,
     // Seuls les blocs à titre en consomment un.
-    title: block === "pillars" || block === "categories" || block === "products" ? titles.shift() || "" : "",
+    title: block === "pillars" || block === "categories" || block === "products" ? (style || site.composition != null ? headings[block] : titles.shift() || "") : "",
   }));
 }
 

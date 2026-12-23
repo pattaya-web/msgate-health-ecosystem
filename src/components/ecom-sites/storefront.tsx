@@ -1,4 +1,5 @@
-import type { CSSProperties, ReactNode } from "react";
+import { discoverySite, profile } from "@/lib/ecom-sites/discovery";
+import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { ApplyTextEdits } from "@/components/ecom-sites/apply-text-edits";
 import { AddToCartButton, CartLink, CartProvider } from "@/components/ecom-sites/cart";
 import { ContactForm } from "@/components/ecom-sites/contact-form";
@@ -567,9 +568,13 @@ export function ProductCard({ site, product }: { site: EcomSite; product: EcomPr
  * Accueil
  * ------------------------------------------------------------------ */
 
-export function HomeView({ site }: { site: EcomSite }) {
+export function HomeView({ site: source }: { site: EcomSite }) {
+  const site = discoverySite(source);
+  const info = profile(site);
   const root = base(site);
-  const featured = site.products.slice(0, 4);
+  const eligible = site.products.filter(p => !/^test product$/i.test(p.name.trim()));
+  const picks = site.categories.map(c => eligible.find(p => p.category === c.id)).filter((p): p is EcomProduct => !!p);
+  const featured = info ? [...new Set([...picks,...eligible])].slice(0,4) : site.products.slice(0,4);
 
   /*
    * La page se rend section par section.
@@ -642,8 +647,8 @@ export function HomeView({ site }: { site: EcomSite }) {
                 <p className="mt-5 text-[15px] leading-relaxed text-[color:var(--muted)] whitespace-pre-line">{site.heroSubtitle}</p>
               ) : null}
               <div className="mt-8 flex flex-wrap gap-3">
-                <a href={`${root}/shop`} className="btn">Shop the line</a>
-                <a href={`${root}/about`} className="btn-ghost">Learn more</a>
+                <a href={`${root}/shop`} className="btn">{info ? "Shop all" : "Shop the line"}</a>
+                <a href={info ? "#buying-guide" : `${root}/about`} className="btn-ghost">{info ? "Buying guide" : "Learn more"}</a>
               </div>
             </div>
           </div>
@@ -660,8 +665,8 @@ export function HomeView({ site }: { site: EcomSite }) {
                 <p className="mt-5 max-w-lg text-[15px] leading-relaxed text-[color:var(--muted)] whitespace-pre-line">{site.heroSubtitle}</p>
               ) : null}
               <div className="mt-8 flex flex-wrap gap-3">
-                <a href={`${root}/shop`} className="btn">Shop the line</a>
-                <a href={`${root}/about`} className="btn-ghost">Learn more</a>
+                <a href={`${root}/shop`} className="btn">{info ? "Shop all" : "Shop the line"}</a>
+                <a href={info ? "#buying-guide" : `${root}/about`} className="btn-ghost">{info ? "Buying guide" : "Learn more"}</a>
               </div>
             </div>
             {/* Le repli du hero ne suppose aucun format.
@@ -686,7 +691,18 @@ export function HomeView({ site }: { site: EcomSite }) {
         </section>
       )}
 
-      {sections.map(render)}
+      {sections.map((section, i) => (
+        <Fragment key={section.id}>
+          {render(section)}
+          {info && i === 0 && <aside id="buying-guide" className="wrap scroll-mt-24">
+            <div data-advice="">
+              <h2 className="text-xl">Before you choose</h2>
+              <p>{info.tip}</p>
+              <a className="mt-2 inline-block py-2 font-semibold underline underline-offset-4" href={root+"/contact"}>Ask a product question</a>
+            </div>
+          </aside>}
+        </Fragment>
+      ))}
     </>
   );
 }
@@ -695,52 +711,100 @@ export function HomeView({ site }: { site: EcomSite }) {
  * Boutique, fiche produit, politiques, contact, à propos
  * ------------------------------------------------------------------ */
 
-export function ShopView({ site, category }: { site: EcomSite; category?: string }) {
+function ShopTools({ site, category, query, sort, list }: {
+  site: EcomSite; category?: string; query: string; sort: string; list: boolean;
+}) {
+  return (
+    <form action={base(site) + "/shop"} method="get" role="search" className="shop-tools">
+      {category && <input type="hidden" name="cat" value={category} />}
+      <input type="search" name="q" aria-label="Search products" placeholder="Search products" defaultValue={query} maxLength={100} />
+      <select name="sort" aria-label="Sort products" defaultValue={sort}>
+        <option value="featured">Featured</option>
+        <option value="low">Price: low to high</option>
+        <option value="high">Price: high to low</option>
+        <option value="name">Name: A to Z</option>
+      </select>
+      <select name="view" aria-label="Product layout" defaultValue={list ? "list" : "grid"}>
+        <option value="grid">Grid</option>
+        <option value="list">List</option>
+      </select>
+      <button className="btn" type="submit">Apply</button>
+    </form>
+  );
+}
+
+export function ShopView({ site: source, category, query = "", sort = "featured", view }: {
+  site: EcomSite; category?: string; query?: string; sort?: string; view?: string;
+}) {
+  const site = discoverySite(source);
+  const enhanced = site !== source;
   const root = base(site);
-  const shown = category ? site.products.filter((product) => product.category === category) : site.products;
+  const selected = site.categories.find(c => c.id === category);
+  const legacy = !selected && category && source.categories.some(c => c.id === category);
+  const pool = legacy ? source.products : site.products;
+  const terms = enhanced ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+  const shown = pool.filter(p => (!category || p.category === category) &&
+    terms.every(term => [p.name,p.subtitle,p.sku].join(" ").toLowerCase().includes(term)));
+  if (enhanced && (sort === "low" || sort === "high")) shown.sort((a,b) => (a.price - b.price) * (sort === "low" ? 1 : -1));
+  if (enhanced && sort === "name") shown.sort((a,b) => a.name.localeCompare(b.name,"en"));
+  const list = enhanced && (view === "list" || (!view && profile(site)?.layout === "shelf"));
+  function link(cat?: string) {
+    const params = new URLSearchParams();
+    if (cat) params.set("cat",cat);
+    if (enhanced && query) params.set("q",query);
+    if (enhanced && sort !== "featured") params.set("sort",sort);
+    if (enhanced && view) params.set("view",view);
+    return root + "/shop" + (params.size ? "?" + params : "");
+  }
 
   return (
-    <section className="wrap py-14">
+    <section className="wrap py-14" data-shop={enhanced ? "catalog" : undefined}>
       <p className="eyebrow">Shop</p>
-      <h1 className="mt-2 text-[32px] font-extrabold tracking-tight">All products</h1>
-
-      {site.categories.length ? (
-        <div className="mt-6 flex flex-wrap gap-2">
-          <a
-            href={`${root}/shop`}
-            className={`rounded-full border px-4 py-2 text-[13px] font-semibold ${!category ? "border-[color:var(--ink)] bg-[color:var(--ink)] text-white" : "border-[color:var(--line)]"}`}
-          >
-            All
-          </a>
-          {site.categories.map((item) => (
-            <a
-              key={item.id}
-              href={`${root}/shop?cat=${item.id}`}
-              className={`rounded-full border px-4 py-2 text-[13px] font-semibold ${category === item.id ? "border-[color:var(--ink)] bg-[color:var(--ink)] text-white" : "border-[color:var(--line)]"}`}
-            >
+      <h1 className="mt-2 text-[32px] font-extrabold tracking-tight">{enhanced ? selected?.label || (legacy ? "Collection" : "All products") : "All products"}</h1>
+      {enhanced && <ShopTools key={JSON.stringify([category,query,sort,list])} site={site} category={category} query={query} sort={sort} list={list} />}
+      {site.categories.length > (enhanced ? 1 : 0) ? (
+        <nav aria-label="Collections" className="mt-6 flex flex-wrap gap-2">
+          {[{id:"",label:"All"},...site.categories].map(item => {
+            const here = (category || "") === item.id;
+            return <a key={item.id} aria-current={here ? "page" : undefined} href={link(item.id)}
+              className={cn("rounded-full border px-4 py-2 text-[13px] font-semibold", here ? "border-[color:var(--ink)] bg-[color:var(--ink)] text-white" : "border-[color:var(--line)]")}>
               {item.label}
-            </a>
-          ))}
-        </div>
+            </a>;
+          })}
+        </nav>
       ) : null}
-
-      {/* Deux colonnes dès le téléphone : une carte par écran obligeait à faire
-          défiler dix fois pour voir un catalogue de dix produits. */}
+      {enhanced && <div className="mt-5 flex items-center gap-5 text-sm">
+        <span role="status">{shown.length} {shown.length === 1 ? "product" : "products"}</span>
+        {(query || category || sort !== "featured" || view) && <a className="underline underline-offset-4" href={root + "/shop"}>Reset</a>}
+      </div>}
       {shown.length ? (
-        <div data-catalog="" className="mt-10 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
-          {shown.map((product) => (
-            <ProductCard key={product.handle} site={site} product={product} />
-          ))}
+        <div data-catalog="" data-layout={enhanced ? (list ? "list" : "grid") : undefined} className="mt-10 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+          {shown.map(product => <ProductCard key={product.handle} site={site} product={product} />)}
         </div>
       ) : (
-        <p className="mt-10 text-[14px] text-[color:var(--muted)]">No products in this category yet.</p>
+        <p className="mt-10 text-[14px] text-[color:var(--muted)]">{terms.length ? "No matches. Try fewer words or clear your filters." : "No products in this category yet."}</p>
       )}
     </section>
   );
 }
 
+
 export function ProductView({ site, product }: { site: EcomSite; product: EcomProduct }) {
+  const info = profile(site);
+  const catalog = discoverySite(site);
+  const item = catalog.products.find(p => p.handle === product.handle);
+  const category = catalog.categories.find(c => c.id === item?.category);
+  const root = base(site);
+  const others = catalog.products.filter(p => p.handle !== product.handle && !/^test product$/i.test(p.name.trim()));
+  const related = others.filter(p => p.category === item?.category);
+  const choices = (related.length >= 2 ? related : others).slice(0,4);
   return (
+    <>
+    {catalog !== site && <nav className="wrap flex flex-wrap items-center gap-2 pt-5 text-sm" aria-label="Breadcrumb">
+      <a href={root} className="py-2 underline underline-offset-4">Home</a>
+      <span aria-hidden="true">/</span><a className="py-2 underline underline-offset-4" href={root+"/shop"}>Shop</a>
+      {category && catalog.categories.length > 1 && <><span aria-hidden="true">/</span><a className="py-2 underline underline-offset-4" href={root+"/shop?cat="+encodeURIComponent(category.id)}>{category.label}</a></>}
+    </nav>}
     <section data-detail="" className="wrap grid gap-6 py-8 md:grid-cols-2 md:gap-12 md:py-14">
       {/* Sur un téléphone, la photo laisse la place au titre et au prix.
 
@@ -792,6 +856,11 @@ export function ProductView({ site, product }: { site: EcomSite; product: EcomPr
         <p className="mt-2 text-[12px] font-medium text-[color:var(--muted)]">
           One-time purchase · No subscription · No recurring charges
         </p>
+
+        {info && <details className="fold mt-4"><summary>Before you choose</summary>
+          <p className="pb-4 leading-relaxed">{info.tip}</p>
+          <a className="mb-3 inline-block underline underline-offset-4" href={root+"/contact"}>Ask about this item</a>
+        </details>}
 
         {/* La description en accordéon, avec sa mise en page d'origine :
             paragraphes, intertitres, tableau d'ingrédients. Ouvert d'emblée. */}
@@ -888,6 +957,13 @@ export function ProductView({ site, product }: { site: EcomSite; product: EcomPr
         </div>
       </div>
     </section>
+    {catalog !== site && choices.length > 0 && <section className="wrap py-8">
+      <h2 className="text-2xl">{category && related.length >= 2 && catalog.categories.length > 1 ? "More in " + category.label : "Explore more products"}</h2>
+      <div data-catalog="" className="mt-6 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+        {choices.map(choice => <ProductCard key={choice.handle} site={catalog} product={choice} />)}
+      </div>
+    </section>}
+    </>
   );
 }
 
@@ -1179,7 +1255,7 @@ function CategoriesBlock({ site, root, section }: { site: EcomSite; root: string
     >
             <p className="eyebrow">Explore</p>
             <h2 className="mt-2 text-[28px] font-extrabold tracking-tight">{title}</h2>
-            <div className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <div className={cn("mt-8 grid grid-cols-2 gap-3 sm:gap-4", site.categories.length === 3 || site.categories.length > 4 ? "lg:grid-cols-3" : site.categories.length === 2 ? "lg:grid-cols-2" : "lg:grid-cols-4")}>
               {site.categories
                 .filter((category) => category.imageUrl)
                 .map((category) => (
@@ -1455,6 +1531,44 @@ function FreeImageBlock({ section }: { section: EcomSection }) {
 
 /** Après les règles du thème afin de conserver une seule ligne, même dans le ZIP. */
 const responsiveHeader = `
+  .shopfront[data-composition] :is(main, main *, footer) { overflow-wrap: anywhere; }
+
+  .shopfront[data-composition] [data-detail] > div { min-width:0; overflow-wrap:anywhere; }
+  .shopfront[data-composition] [data-detail] :is(img,video,iframe) { max-width:100%; }
+  .shopfront[data-composition] [data-detail] :is(p,li,dd) { word-break:break-word; }
+  .shopfront[data-composition] [data-detail] pre { white-space: pre-wrap; }
+  .shopfront[data-composition] [data-detail] table { overflow-wrap: normal; }
+  .shopfront[data-composition] [data-detail] .fold > div { min-width:0; max-width:100%; overflow-x:auto; }
+  .shopfront[data-composition] [data-detail] .overflow-x-auto { max-width:100%; contain:inline-size; }
+  .shopfront[data-composition] [data-shop] { padding-block: 2rem; }
+  .shopfront .shop-tools { display:grid; grid-template-columns: minmax(0,1fr) auto auto auto; gap:10px; margin-top:24px; }
+  .shopfront .shop-tools :is(input,select) { color:var(--ink); min-width:0; background:white; border:1px solid #999; border-radius:10px; font-size:16px; min-height:46px; padding:0 12px; }
+  .shopfront .shop-tools button { cursor:pointer; }
+  .shopfront [data-shop] nav a { min-height:44px; display:flex; align-items:center; }
+  .shopfront[data-composition] [data-shop] [data-catalog] { margin-top:1.25rem; }
+  .shopfront[data-composition] [data-shop] [data-layout=list] { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; background:transparent; border:0; }
+  .shopfront[data-composition] [data-shop] [data-layout=list] a.card { display:flex; flex-direction:row; align-items:center; text-align:left; border-radius:12px; border:1px solid var(--line); }
+  .shopfront[data-composition] [data-shop] [data-layout=list] a.card > div:first-child { width:37%; flex:none; }
+  .shopfront[data-composition] [data-shop] [data-layout=list] a.card h3 { font-size:clamp(15px,1.3vw,20px); }
+  .shopfront[data-composition] [data-shop] [data-layout=grid] a.card { flex-direction:column; align-items:stretch; }
+  .shopfront[data-composition] [data-shop] [data-layout=grid] a.card > div:first-child { width:100%; }
+  .shopfront [data-advice] { border-left:3px solid var(--accent); padding:1rem 1.25rem; margin-block:1.25rem; background:var(--wash); line-height:1.6; }
+  .shopfront [data-advice] p { margin-top:.35rem; font-size:15px; }
+  .shopfront[data-composition] [data-catalog] a.card:focus-visible { outline:3px solid var(--ink); outline-offset:3px; }
+  @media(max-width: 767px) {
+    .shopfront .shop-tools { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); gap:8px; }
+    .shopfront .shop-tools :is(input,button) { grid-column:1/-1; }
+    .shopfront[data-composition] [data-shop] [data-layout=list] { grid-template-columns:minmax(0,1fr); }
+    .shopfront[data-composition] [data-shop] [data-layout=list] a.card h3 { -webkit-line-clamp:4; }
+    .shopfront.shopfront.shopfront[data-composition] [data-detail] h1 { font-size:clamp(22px,6.6vw,30px); }
+    .shopfront.shopfront.shopfront[data-composition] [data-banner] h1,
+    .shopfront.shopfront.shopfront[data-composition] [data-pack] h1 { font-size:clamp(26px,7.4vw,38px); }
+
+    .shopfront.shopfront.shopfront[data-composition] [data-banner] .btn,
+    .shopfront.shopfront.shopfront[data-composition] [data-banner] .btn-ghost { padding-inline:14px; font-size:14px; }
+    .shopfront[data-composition] [data-pack] .wrap { gap:24px; padding-block:2rem; }
+  }
+
   .shopfront[data-composition] { overflow-x: clip; }
   .shopfront header > .wrap {
     display: grid; grid-template-columns: minmax(0,1fr) auto;

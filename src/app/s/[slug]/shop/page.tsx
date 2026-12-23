@@ -22,12 +22,14 @@ export default async function EcomShopPage({
   const site = await getStorefrontSite(slug);
   if (!site) notFound();
 
-  const raw = (await searchParams).cat;
+  const filters = await searchParams;
+  const raw = filters.cat;
+  const value = (key: string) => typeof filters[key] === "string" ? filters[key].slice(0,100) : undefined;
   const cat = Array.isArray(raw) ? raw[0] : raw;
 
   return (
     <Storefront site={site}>
-      <ShopView site={site} category={cat} />
+      <ShopView site={site} category={cat} query={value("q")} sort={value("sort")} view={value("view")} />
     </Storefront>
   );
 }
