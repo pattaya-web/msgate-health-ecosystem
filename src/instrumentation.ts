@@ -21,5 +21,7 @@ export async function register() {
     // Relais : la file d'envoi des boîtes de prospection et la relève IMAP.
     const { startRelais } = await import("@/lib/relais/sender");
     startRelais();
+    const { startImageQueue } = await import("@/lib/ecom-sites/image-queue");
+    startImageQueue();
   }
 }

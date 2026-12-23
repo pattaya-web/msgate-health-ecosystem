@@ -31,8 +31,6 @@ type Props = {
   onOpen: (siteId: string) => Promise<void>;
   /** La liste des boutiques a changé. */
   onListChange: () => Promise<void>;
-  /** Un résultat d'image arrive : l'éditeur le pose sur son brouillon si c'est cette boutique. */
-  onSiteUpdate: (siteId: string, patch: (site: EcomSite) => Partial<EcomSite>) => void;
   /** Un site choisi dans Reference Stores : posé à l'étape 1 et lu tout de suite. */
   startUrl?: { url: string; nonce: number } | null;
 };
@@ -229,26 +227,12 @@ function freshWordmark(): WordmarkStyle {
   return chosen;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const json = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) throw new Error(json.error || `Erreur ${res.status}`);
   return json;
-}
-
-async function patchSite(siteId: string, patch: Partial<EcomSite>) {
-  const res = await fetch(`/api/ecom-sites/${siteId}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
-  const json = (await res.json().catch(() => ({}))) as { site?: EcomSite; error?: string };
-  if (!res.ok || !json.site) throw new Error(json.error || "Enregistrement impossible");
-  return json.site;
-}
-
-async function readSite(siteId: string) {
-  const res = await fetch(`/api/ecom-sites/${siteId}`);
-  const json = (await res.json()) as { site?: EcomSite };
-  return json.site ?? null;
 }
 
 function dataUrlOf(file: Blob) {
@@ -303,7 +287,10 @@ type Run = {
   step: string;
   packs: { done: number; total: number } | null;
   media: { done: number; total: number } | null;
-  about: "running" | "done" | "fail";
+  partial: boolean;
+  retryable: boolean;
+  missing: string;
+  created: number;
   finished: boolean;
 };
 
@@ -374,7 +361,7 @@ const STEPS = ["Le site à copier", "Ta marque", "Ta société", "C'est parti"] 
 const big =
   "h-12 w-full rounded-xl bg-white px-4 text-[15px] text-slate-900 ring-1 ring-slate-900/15 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-white/15";
 
-export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }: Props) {
+export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
   const [step, setStep] = useState(0);
   const [url, setUrl] = useState("");
   const [model, setModel] = useState<ModelRead | null>(null);
@@ -406,6 +393,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
     return () => clearTimeout(timer);
   }, [brand, primary]);
   const [llc, setLlc] = useState<Llc>(EMPTY_LLC);
+  const [cardsConfirmed, setCardsConfirmed] = useState(false);
   const [llcNote, setLlcNote] = useState("");
   const [llcBusy, setLlcBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -417,8 +405,34 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
   const [launched, setLaunched] = useState("");
   const docInput = useRef<HTMLInputElement>(null);
 
-  const patchRun = (siteId: string, patch: Partial<Run>) =>
-    setRuns((current) => current.map((run) => (run.siteId === siteId ? { ...run, ...patch } : run)));
+  const [queueError, setQueueError] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const res = await fetch("/api/ecom-sites/image-queue", { cache: "no-store" });
+        if (!res.ok) throw Error();
+        const json = await res.json();
+        if (live) { setRuns(json.runs); setQueueError(false); }
+      } catch {
+        if (live) setQueueError(true);
+      } finally {
+        if (live) timer = setTimeout(refresh, 8000);
+      }
+    }
+    void refresh();
+    return () => { live = false; clearTimeout(timer); };
+  }, [launched]);
+
+  async function retryImages(siteId: string) {
+    try {
+      const result = await postJson<{ runs: Run[] }>("/api/ecom-sites/image-queue", { siteId });
+      setRuns(result.runs);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Reprise impossible");
+    }
+  }
 
   /** Un nouveau design au hasard (style jamais utilisé pour ce modèle, palette, logo écrit). */
   function surprise(forModel = url) {
@@ -479,10 +493,16 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
       );
       const entity = body.entity;
       setLlc((current) => {
-        const next = { ...current };
+        const changed = entity.legalName && current.legalName && entity.legalName.trim().toLowerCase() !== current.legalName.trim().toLowerCase();
+        const next = changed ? { ...EMPTY_LLC } : { ...current };
         for (const key of Object.keys(EMPTY_LLC) as Array<keyof Llc>) if (entity[key]) next[key] = entity[key];
         return next;
       });
+      if (entity.legalName && llc.legalName && entity.legalName.trim().toLowerCase() !== llc.legalName.trim().toLowerCase()) {
+        setEmail(entity.supportEmail || "");
+        setPhone(entity.supportPhone || "");
+        setCardsConfirmed(false);
+      }
       if (entity.supportEmail && !email) setEmail(entity.supportEmail);
       if (entity.supportPhone && !phone) setPhone(entity.supportPhone);
       const hints = (body.files ?? []).map((file) => file.hint).filter(Boolean);
@@ -493,122 +513,6 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
       setLlcBusy(false);
       if (docInput.current) docInput.current.value = "";
     }
-  }
-
-  /**
-   * Les images, toutes seules après la copie : photos produit (le produit seul,
-   * d'après la source, sur le fond du style), puis bannière, catégories et
-   * scènes avec ce produit, et la page « about ». Chaque image est enregistrée
-   * dès qu'elle sort.
-   */
-  async function runImages(siteId: string) {
-    const deadline = Date.now() + 12 * 60_000;
-
-    const about = (async () => {
-      try {
-        const body = await postJson<{ story?: EcomSite["aboutStory"]; taskId?: string | null }>("/api/ecom-sites/about", { action: "generate", siteId });
-        if (body.story) onSiteUpdate(siteId, () => ({ aboutStory: body.story }));
-        let taskId = body.taskId ?? null;
-        while (taskId && Date.now() < deadline) {
-          await sleep(5000);
-          const status = await postJson<{ state?: string; urls?: string[] }>("/api/ecom-sites/about", { action: "status", taskId });
-          if (status.urls?.length) {
-            const aboutImageUrl = status.urls[0];
-            await patchSite(siteId, { aboutImageUrl, aboutTaskId: null });
-            onSiteUpdate(siteId, () => ({ aboutImageUrl, aboutTaskId: null }));
-            taskId = null;
-          } else if (status.state === "fail") throw new Error("photo about");
-        }
-        patchRun(siteId, { about: "done" });
-      } catch {
-        patchRun(siteId, { about: "fail" });
-      }
-    })();
-
-    let firstPack = "";
-    try {
-      patchRun(siteId, { step: "Photos des produits" });
-      const started = await postJson<{ jobs: Array<{ handle: string; taskId: string | null }> }>("/api/ecom-sites/packaging", { action: "generate", siteId });
-      const pending = new Map(started.jobs.filter((job) => job.taskId).map((job) => [job.taskId as string, job.handle]));
-      const total = pending.size;
-      patchRun(siteId, { packs: { done: 0, total } });
-      while (pending.size && Date.now() < deadline) {
-        await sleep(5000);
-        const status = await postJson<{ results?: Array<{ taskId: string; urls?: string[]; state?: string }> }>("/api/ecom-sites/packaging", { action: "status", taskIds: [...pending.keys()] });
-        const ready: Array<{ handle: string; url: string }> = [];
-        for (const result of status.results ?? []) {
-          const handle = pending.get(result.taskId);
-          if (!handle) continue;
-          if (result.urls?.length) {
-            ready.push({ handle, url: result.urls[0] });
-            pending.delete(result.taskId);
-          } else if (result.state === "fail") pending.delete(result.taskId);
-        }
-        if (ready.length) {
-          if (!firstPack) firstPack = ready[0].url;
-          await postJson("/api/ecom-sites/packaging", { action: "attach", siteId, ready });
-          const byHandle = new Map(ready.map((item) => [item.handle, item.url]));
-          onSiteUpdate(siteId, (site) => ({
-            products: site.products.map((product) =>
-              byHandle.has(product.handle) ? { ...product, imageUrl: byHandle.get(product.handle)!, packagingTaskId: null } : product
-            ),
-          }));
-        }
-        patchRun(siteId, { packs: { done: total - pending.size, total } });
-      }
-    } catch (error) {
-      toast.error(`Photos produit : ${error instanceof Error ? error.message : "échec"}`);
-    }
-
-    try {
-      patchRun(siteId, { step: "Bannière et photos d'ambiance" });
-      const started = await postJson<{ jobs: Array<{ key: string; taskId: string | null }> }>("/api/ecom-sites/media", { action: "generate", siteId, packUrl: firstPack || undefined });
-      const pending = new Map(started.jobs.filter((job) => job.taskId).map((job) => [job.taskId as string, job.key]));
-      const total = pending.size;
-      patchRun(siteId, { media: { done: 0, total } });
-      while (pending.size && Date.now() < deadline) {
-        await sleep(5000);
-        const status = await postJson<{ results?: Array<{ taskId: string; urls?: string[]; state?: string }> }>("/api/ecom-sites/media", { action: "status", taskIds: [...pending.keys()] });
-        const ready: Array<{ key: string; url: string }> = [];
-        for (const result of status.results ?? []) {
-          const key = pending.get(result.taskId);
-          if (!key) continue;
-          if (result.urls?.length) {
-            ready.push({ key, url: result.urls[0] });
-            pending.delete(result.taskId);
-          } else if (result.state === "fail") pending.delete(result.taskId);
-        }
-        if (ready.length) {
-          // Chaque visuel à sa place : bannière, scène n°, image de catégorie.
-          const place = (site: EcomSite): Partial<EcomSite> => {
-            let heroImageUrl = site.heroImageUrl;
-            let heroMobileImageUrl = site.heroMobileImageUrl;
-            const lifestyleUrls = [...(site.lifestyleUrls ?? [])];
-            let categories = site.categories;
-            for (const item of ready) {
-              if (item.key === "hero") heroImageUrl = item.url;
-              else if (item.key === "hero-mobile") heroMobileImageUrl = item.url;
-              else if (item.key.startsWith("lifestyle:")) lifestyleUrls[Number(item.key.slice(10)) || 0] = item.url;
-              else if (item.key.startsWith("category:")) {
-                const id = item.key.slice(9);
-                categories = categories.map((category) => (category.id === id ? { ...category, imageUrl: item.url } : category));
-              }
-            }
-            return { heroImageUrl, heroMobileImageUrl, lifestyleUrls: lifestyleUrls.filter(Boolean), categories };
-          };
-          const stored = await readSite(siteId);
-          if (stored) await patchSite(siteId, place(stored));
-          onSiteUpdate(siteId, place);
-        }
-        patchRun(siteId, { media: { done: total - pending.size, total } });
-      }
-    } catch (error) {
-      toast.error(`Visuels : ${error instanceof Error ? error.message : "échec"}`);
-    }
-
-    await about;
-    patchRun(siteId, { step: "Prête ✓", finished: true });
-    toast.success("Boutique prête : toutes les images sont posées");
   }
 
   async function create() {
@@ -625,6 +529,11 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
       const logoDataUrl = logo || (await renderWordmark(name, primary, style));
       const cloned = await postJson<{ site: EcomSite; warnings?: string[] }>("/api/ecom-sites/clone", {
         domain: target,
+        cardsConfirmed,
+        express: {
+          ...llc, supportEmail: email.trim(), supportPhone: phone.trim(), billingDescriptor: descriptorOf(name),
+          domain: domain.trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""),
+        },
         look,
         brandName: name,
         themeId: chosen?.theme ?? "mono",
@@ -633,29 +542,12 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
         handles,
       });
 
-      setCreating("Société et contact");
-      const site = await patchSite(cloned.site.id, {
-        ...Object.fromEntries(Object.entries(llc).filter(([, value]) => value.trim())),
-        look,
-        themeId: chosen?.theme ?? "mono",
-        country: "United States",
-        supportEmail: email.trim(),
-        supportPhone: phone.trim(),
-        billingDescriptor: descriptorOf(name),
-        currency: "USD",
-        shipsFrom: "United States",
-        domain: domain.trim().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, ""),
-      });
       rememberLook(modelKey(target), look);
 
-      await onListChange();
-      await onOpen(site.id);
-      setRuns((current) => [
-        { siteId: site.id, brand: name, slug: site.slug, step: "Images en cours", packs: null, media: null, about: "running", finished: false },
-        ...current,
-      ]);
+      void onListChange();
       if (cloned.warnings?.length) toast.warning(cloned.warnings.join(" "));
       setLaunched(name);
+      setCardsConfirmed(false);
 
       // Boutique suivante : la société et le téléphone restent, le reste repart à zéro.
       setUrl("");
@@ -666,7 +558,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
       setEmail("");
       setDomain("");
       setStep(0);
-      void runImages(site.id);
+
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Création impossible");
     } finally {
@@ -715,7 +607,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
         <div className="p-4 sm:p-6">
           {launched && step === 0 && !url && (
             <div className="mb-4 rounded-xl bg-green-50 p-3 text-[14px] text-green-900 ring-1 ring-green-200 dark:bg-green-500/10 dark:text-green-200 dark:ring-green-500/30">
-              🎉 <b>{launched}</b> est lancée ! Les images se font toutes seules (≈ 3 min, garde l&apos;onglet ouvert). Tu peux déjà faire la boutique suivante.
+              🎉 <b>{launched}</b> est lancée ! La génération est enregistrée sur le serveur. Tu peux fermer cet onglet. Tu peux déjà faire la boutique suivante.
             </div>
           )}
 
@@ -989,6 +881,10 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
                   <span className="mb-1 block text-[14px] font-semibold">Nom de domaine <span className="font-normal text-slate-400">(pas obligatoire)</span></span>
                   <input value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="marque.com" className={big} />
                 </label>
+                <label className="flex items-center gap-2 sm:col-span-2">
+                  <input type="checkbox" checked={cardsConfirmed} onChange={e => setCardsConfirmed(e.target.checked)} />
+                  Visa et Mastercard sont acceptées sur cette boutique · afficher les deux logos
+                </label>
               </div>
             </div>
           )}
@@ -1062,16 +958,19 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
         </div>
       </div>
 
+      {queueError && <p role="status">Suivi indisponible. Nouvelle tentative automatique.</p>}
       {runs.length ? (
         <div className="space-y-2">
           {runs.map((run) => (
             <div key={run.siteId} className="flex flex-wrap items-center gap-2 rounded-xl bg-white px-4 py-3 text-[14px] ring-1 ring-slate-900/[0.08] dark:bg-slate-900/70">
-              {run.finished ? <Check className="h-5 w-5 text-green-600" /> : <Loader2 className="h-5 w-5 animate-spin text-sky-600" />}
+              {run.partial ? <span className="text-amber-700">À vérifier</span> : run.finished ? <Check className="h-5 w-5 text-green-600" /> : <Loader2 className="h-5 w-5 animate-spin text-sky-600" />}
               <span className="font-bold">{run.brand}</span>
               <span className="text-slate-500">{run.step}</span>
               {run.packs ? <span className="text-[12px] text-slate-400">{`photos ${run.packs.done}/${run.packs.total}`}</span> : null}
-              {run.media ? <span className="text-[12px] text-slate-400">{`ambiance ${run.media.done}/${run.media.total}`}</span> : null}
-              {run.finished && <UnderwriterChecklist siteId={run.siteId} />}
+              {run.media ? <span className="text-[12px] text-slate-400">{`autres visuels ${run.media.done}/${run.media.total}`}</span> : null}
+              {run.missing && <span className="text-xs text-amber-700">{run.missing}</span>}
+              {run.retryable && <button type="button" className="rounded-lg border px-3 py-2" onClick={() => void retryImages(run.siteId)}>Reprendre les images manquantes</button>}
+              {run.finished && <UnderwriterChecklist key={run.created} siteId={run.siteId} />}
               <div className="ml-auto flex gap-2">
                 <button type="button" onClick={() => void onOpen(run.siteId)} className="rounded-lg bg-sky-600 px-3 py-1.5 text-[13px] font-semibold text-white">
                   Modifier dans l&apos;aperçu
@@ -1109,6 +1008,7 @@ function UnderwriterChecklist({ siteId }: { siteId: string }) {
     };
   }, [siteId, nonce]);
 
+  if (items && !items.length) return <button type="button" onClick={() => setNonce(n => n + 1)}>Checklist indisponible · Réessayer</button>;
   if (!items) return <Loader2 className="h-4 w-4 animate-spin text-slate-400" />;
   const open = [...items.filter((item) => item.status === "fail"), ...items.filter((item) => item.status === "warn")];
   const ok = items.length - open.length;

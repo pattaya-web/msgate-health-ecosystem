@@ -1491,15 +1491,11 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
 
   const score = selectedId ? scores[selectedId] : null;
 
-  /** Une image du formulaire express arrive : elle se pose sur le brouillon si c'est cette boutique qui est ouverte. */
-  function updateFromExpress(siteId: string, patch: (site: EcomSite) => Partial<EcomSite>) {
-    setDraft((current) => (current && current.id === siteId ? { ...current, ...patch(current) } : current));
-  }
 
   return (
     <div className="space-y-4">
       {/* L'essentiel d'abord : une boutique complète d'un seul bouton. */}
-      <ExpressBuilder onOpen={loadSite} onListChange={loadList} onSiteUpdate={updateFromExpress} startUrl={startUrl} />
+      <ExpressBuilder onOpen={loadSite} onListChange={loadList} startUrl={startUrl} />
 
       <button
         type="button"

@@ -1,8 +1,9 @@
+import { enqueueImages } from "@/lib/ecom-sites/image-queue";
 import { NextResponse } from "next/server";
 import { readReferenceSite, type ReferenceProduct } from "@/lib/ecom-sites/reference";
 import { noteReferenceRead } from "@/lib/ecom-sites/reference-store";
 import { createEcomSite, getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
-import { ONE_TIME_PROMO, snapPrice, SUBSCRIPTION_WORDS, type EcomProduct, type EcomThemeId, type PageBlock } from "@/lib/ecom-sites/types";
+import { ONE_TIME_PROMO, snapPrice, SUBSCRIPTION_WORDS, type EcomProduct, type EcomSite, type EcomThemeId, type PageBlock } from "@/lib/ecom-sites/types";
 import { kieClaude } from "@/lib/studio/kie";
 import { openaiJsonText } from "@/lib/openai-chat";
 
@@ -13,6 +14,8 @@ export const maxDuration = 300;
 const REWRITE_TIMEOUT_MS = 45_000;
 
 type Body = {
+  cardsConfirmed?: boolean;
+  express?: Pick<EcomSite, "legalName" | "stateOfIncorporation" | "addressLine" | "city" | "region" | "postalCode" | "supportEmail" | "supportPhone" | "domain" | "billingDescriptor">;
   domain?: string;
   brandName?: string;
   themeId?: EcomThemeId;
@@ -530,7 +533,16 @@ export async function POST(request: Request) {
       });
     }
 
+    const details = body.express;
     const site = await createEcomSite({
+      ...(details ? {
+        footer: { payments: ["VISA", "MASTERCARD"], paymentLogos: true, paymentsPending: body.cardsConfirmed !== true },
+        legalName: details.legalName.trim(), stateOfIncorporation: details.stateOfIncorporation.trim(),
+        addressLine: details.addressLine.trim(), city: details.city.trim(), region: details.region.trim(),
+        postalCode: details.postalCode.trim(), supportEmail: details.supportEmail.trim(),
+        supportPhone: details.supportPhone.trim(), domain: details.domain.trim(),
+        billingDescriptor: details.billingDescriptor.trim(), country: "United States", currency: "USD", shipsFrom: "United States",
+      } : {}),
       brandName,
       modelDomain: read.domain,
       themeId: body.themeId || "glow",
@@ -560,6 +572,7 @@ export async function POST(request: Request) {
       products,
     });
 
+    if (details) await enqueueImages(site.id);
     return NextResponse.json({
       site,
       copiedFrom: read.domain,

@@ -15,6 +15,8 @@ const TRANSIENT = /rate|limit|429|timeout|busy|saturé|too many|frequency/i;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type Body = {
+  background?: boolean;
+  slot?: string;
   action?: "generate" | "status";
   siteId?: string;
   taskIds?: string[];
@@ -233,7 +235,7 @@ export async function POST(request: Request) {
     const site = await getEcomSite(body.siteId);
     if (!site) return NextResponse.json({ error: "Site introuvable" }, { status: 404 });
 
-    const slots = slotsFor(site);
+    const slots = slotsFor(site).filter(slot => !body.slot || slot.key === body.slot);
     /*
      * Pas de photo de fiche, pas de scène : sans référence, le modèle dessine
      * un produit qui n'existe pas. Mieux vaut refuser et le dire.
@@ -269,6 +271,7 @@ export async function POST(request: Request) {
       }
     }
 
+    if (body.background) return NextResponse.json({ jobs });
     // Les taskId sont posés sur le site : un rechargement retrouve les visuels
     // en cours au lieu de les perdre.
     await updateEcomSite(site.id, {

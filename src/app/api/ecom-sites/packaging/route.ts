@@ -13,6 +13,8 @@ const CREATE_GAP_MS = 900;
 const TRANSIENT = /rate|limit|429|timeout|busy|saturé|too many/i;
 
 type Body = {
+  background?: boolean;
+  slot?: string;
   action?: "generate" | "status" | "attach";
   siteId?: string;
   handles?: string[];
@@ -195,6 +197,7 @@ export async function POST(request: Request) {
       await sleep(CREATE_GAP_MS);
     }
 
+    if (body.background) return NextResponse.json({ jobs });
     // Les taskId sont posés sur les produits : un rechargement de page retrouve
     // les générations en cours au lieu de les perdre.
     const byHandle = new Map(jobs.map((job) => [job.handle, job.taskId]));

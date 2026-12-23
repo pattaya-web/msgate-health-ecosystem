@@ -66,6 +66,9 @@ export function evaluateSite(site: EcomSite): CheckItem[] {
 
 function evaluateAll(site: EcomSite): CheckItem[] {
   const items: CheckItem[] = [];
+  if (site.footer?.paymentsPending) {
+    items.push(check("payment-networks", "Paiement", "Réseaux de cartes", "warn", "Logos masqués en attente de confirmation des moyens de paiement acceptés."));
+  }
 
   /* ---------------- Identité légale ---------------- */
 
