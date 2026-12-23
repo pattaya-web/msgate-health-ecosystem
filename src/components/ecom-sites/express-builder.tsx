@@ -625,6 +625,7 @@ export function ExpressBuilder({ onOpen, onListChange, onSiteUpdate, startUrl }:
       const logoDataUrl = logo || (await renderWordmark(name, primary, style));
       const cloned = await postJson<{ site: EcomSite; warnings?: string[] }>("/api/ecom-sites/clone", {
         domain: target,
+        look,
         brandName: name,
         themeId: chosen?.theme ?? "mono",
         logoDataUrl,

@@ -1,3 +1,4 @@
+import { nextDesign } from "@/lib/ecom-sites/looks";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "fs/promises";
 import path from "path";
 import { persistJson, readMirror } from "@/lib/storage";
@@ -235,6 +236,7 @@ export async function createEcomSite(input: Partial<EcomSite> & { brandName: str
   const site: EcomSite = {
     ...defaultEcomSite(),
     ...input,
+    ...nextDesign(store.sites, input.look),
     id: uid(),
     slug,
     createdAt: now,

@@ -37,6 +37,8 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
   const root = base(site);
   // Les pages fixes, puis les pages ajoutées qu'on veut dans le menu.
   const NAV = navItems(site);
+  // Un menu personnalisé trop long utilise aussi le panneau sur ordinateur.
+  const compactNav = NAV.length > 6 || NAV.reduce((sum, item) => sum + item.label.length, 0) > 42;
   const vars = {
     "--ink": theme.ink,
     "--accent": theme.accent,
@@ -250,6 +252,7 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
         }
       `}</style>
 
+      {variant !== null ? <style>{responsiveHeader}</style> : null}
       {site.promoBar ? (
         <div className="overflow-hidden bg-[color:var(--ink)] py-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-white">
           <div className="marquee-track">
@@ -262,7 +265,7 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
         </div>
       ) : null}
 
-      <header className="sticky top-0 z-40 border-b border-[color:var(--line)] bg-white/90 backdrop-blur">
+      <header data-compact={compactNav || undefined} className="sticky top-0 z-40 border-b border-[color:var(--line)] bg-white/90 backdrop-blur">
         {/* La case porte l'état du menu, et doit rester sœur du panneau : c'est
             le seul lien qu'un sélecteur CSS sait remonter. */}
         <input type="checkbox" id="shopfront-menu" className="sr-only" aria-label="Menu" />
@@ -1449,3 +1452,37 @@ function FreeImageBlock({ section }: { section: EcomSection }) {
     </section>
   );
 }
+
+/** Après les règles du thème afin de conserver une seule ligne, même dans le ZIP. */
+const responsiveHeader = `
+  .shopfront[data-composition] { overflow-x: clip; }
+  .shopfront header > .wrap {
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+    height: 64px; align-items: center; gap: 8px;
+    padding-inline: clamp(12px, 4vw, 32px);
+  }
+  .shopfront header > .wrap > a { width: fit-content; max-width: 100%; min-height: 44px; }
+  .shopfront header > .wrap > a img { max-width: min(100%, 168px); height: 36px; object-fit: contain; }
+  .shopfront header > .wrap > a span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shopfront header > .wrap > nav { display: none; }
+  .shopfront header > .wrap > div { justify-self: end; white-space: nowrap; gap: 4px; }
+  .shopfront header > .wrap > div > a:first-child {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; padding: 0 8px;
+  }
+  .shopfront header > .wrap > div > a:first-child span { font-size: 12px; }
+  .shopfront header .menu-toggle { display: flex; width: 44px; height: 44px; flex: none; }
+  .shopfront header #shopfront-menu { min-height: 0; }
+  .shopfront #shopfront-menu:focus-visible ~ div .menu-toggle { outline: 2px solid currentColor; outline-offset: 2px; }
+  .shopfront header .menu-panel { max-height: calc(100dvh - 100px); overflow-y: auto; overscroll-behavior: contain; }
+  .shopfront header .menu-panel a { display: flex; align-items: center; min-height: 48px; overflow-wrap: anywhere; }
+  @media (min-width: 1024px) {
+    .shopfront header:not([data-compact]) > .wrap {
+      grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); height: 76px; gap: 16px;
+    }
+    .shopfront header:not([data-compact]) > .wrap > nav { display: flex; white-space: nowrap; align-items: center; }
+    .shopfront header > .wrap > nav a { display: flex; align-items: center; min-height: 44px; padding-inline: clamp(7px, .9vw, 14px); }
+    .shopfront header:not([data-compact]) .menu-toggle,
+    .shopfront header:not([data-compact]) #shopfront-menu,
+    .shopfront header:not([data-compact]) #shopfront-menu:checked ~ .menu-panel { display: none; }
+  }
+`;

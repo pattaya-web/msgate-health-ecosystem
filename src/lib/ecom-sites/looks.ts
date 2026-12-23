@@ -300,7 +300,24 @@ const presets: Record<string, [LookId, number, string | null]> = {
   "ugllyg": ["soft", 18, null],
 };
 
-export function presentation(site: { slug: string; manualLook?: boolean; look?: string | null }) {
+type DesignSite = { slug: string; manualLook?: boolean; look?: string | null; composition?: number };
+
+/** Attribue une composition à la création uniquement. Les choix explicites restent prioritaires. */
+export function nextDesign(sites: DesignSite[], requested?: string) {
+  const designs = sites.map(presentation);
+  const recent = new Set(designs.slice(0, LOOKS.length - 1).map(d => d.look?.id));
+  const look = lookOf(requested) ?? LOOKS.find(item => !recent.has(item.id)) ?? LOOKS[0];
+  const used = new Set(designs.filter(d => d.look?.id === look.id).map(d => d.variant));
+  // Alterner cadrage, densité, sens de lecture et cartes horizontales.
+  const cycle = [0, 21, 42, 7, 56, 67, 14, 49, 26, 37, 18, 73, 53, 12, 35, 30];
+  const composition = cycle.find(v => !used.has(v)) ?? cycle[sites.length % cycle.length];
+  return { look: look.id, composition };
+}
+
+export function presentation(site: DesignSite) {
+  if (typeof site.composition === "number" && Number.isInteger(site.composition) && site.composition >= 0 && site.composition < 128) {
+    return { look: lookOf(site.look), variant: site.composition };
+  }
   let hash = 2166136261;
   for (const c of site.slug) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
   const preset = presets[(hash >>> 0).toString(36)];
@@ -437,7 +454,7 @@ function layoutCss(id: LookId, variant: number) {
     ` : ""}
     @media (min-width: 1024px) {
       ${wide ? ".shopfront main .wrap { max-width: 1520px; }" : ""}
-      ${variant & 32 ? ".shopfront header > .wrap { height: auto; flex-wrap: wrap; padding-block: 1rem; row-gap: .75rem; } .shopfront header > .wrap > nav { order: 3; flex-basis: 100%; justify-content: center; flex-wrap: wrap; }" : ""}
+      ${variant & 32 ? ".shopfront header { box-shadow: 0 3px 12px #00000008; }" : ""}
       ${variant & 64 ? ".shopfront [data-catalog] a.card { flex-direction: row; align-items: center; } .shopfront [data-catalog] a.card > div:first-child { width: 42%; flex-shrink: 0; } .shopfront [data-catalog] { grid-template-columns: repeat(2,minmax(0,1fr)); }" : ""}
     }
   `.replace(/\.shopfront/g, ".shopfront.shopfront.shopfront");

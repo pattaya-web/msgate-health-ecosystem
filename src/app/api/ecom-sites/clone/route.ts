@@ -16,6 +16,7 @@ type Body = {
   domain?: string;
   brandName?: string;
   themeId?: EcomThemeId;
+  look?: string;
   /**
    * Identité posée avant la copie, pas après.
    *
@@ -533,6 +534,7 @@ export async function POST(request: Request) {
       brandName,
       modelDomain: read.domain,
       themeId: body.themeId || "glow",
+      look: body.look,
       // Le site naît déjà brandé : les générations qui suivent ont de quoi travailler.
       logoDataUrl: body.logoDataUrl || "",
       brandColors: body.brandColors ?? null,
