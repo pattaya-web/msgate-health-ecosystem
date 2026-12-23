@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { sessionFromRequest } from "@/lib/auth/request";
 import { partnerFor } from "@/lib/tresorerie-ma/access";
-import { addExpense, deleteExpense, expensesVersion, listExpenses, updateExpense } from "@/lib/tresorerie-ma/store";
+import { addExpense, deleteExpense, expensesVersion, listExpenses, stopExpense, updateExpense } from "@/lib/tresorerie-ma/store";
+import { reportToday } from "@/lib/report-tz";
 import { sanitizeInput } from "@/lib/tresorerie-ma/types";
 
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ export async function GET(request: Request) {
   return NextResponse.json({ expenses: await listExpenses(), version, me });
 }
 
-/** { action: "add", expense } · { action: "update", id, expense } · { action: "delete", id } */
+/** { action: "add", expense } · { action: "update", id, expense } · { action: "delete", id } · { action: "stop", id } (abonnement) */
 export async function POST(request: Request) {
   const session = sessionFromRequest(request);
   if (!session) return NextResponse.json({ error: "Connexion requise" }, { status: 401 });
@@ -40,6 +41,8 @@ export async function POST(request: Request) {
   try {
     if (body.action === "delete") {
       if (!id || !(await deleteExpense(id))) return NextResponse.json({ error: "Dépense introuvable" }, { status: 404 });
+    } else if (body.action === "stop") {
+      if (!id || !(await stopExpense(id, reportToday().slice(0, 7)))) return NextResponse.json({ error: "Abonnement introuvable" }, { status: 404 });
     } else if (body.action === "add" || body.action === "update") {
       const input = sanitizeInput(body.expense);
       if (!input.ok) return NextResponse.json({ error: input.error }, { status: 400 });

@@ -2,19 +2,21 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Landmark, Loader2, Lock, Pencil, Plus, Scale, Trash2, Wallet, X } from "lucide-react";
+import { Landmark, Loader2, Lock, Pencil, Plus, Repeat, Scale, Square, Trash2, Wallet, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { reportToday } from "@/lib/report-tz";
 import {
   balanceOf,
   CATEGORIES,
   CURRENCIES,
+  expandRecurring,
   groupByMonth,
   PARTNER_LABEL,
   PARTNERS,
   totalsOf,
   type Currency,
   type Expense,
+  type Frequency,
   type Partner,
   type PartnerTotals,
   type TotalsByCurrency,
@@ -45,10 +47,10 @@ function dayLabel(date: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-type Draft = { date: string; who: Partner; amount: string; currency: Currency; category: string; label: string; note: string };
+type Draft = { date: string; who: Partner; amount: string; currency: Currency; category: string; label: string; note: string; frequency: Frequency };
 
 function emptyDraft(who: Partner, currency: Currency): Draft {
-  return { date: reportToday(), who, amount: "", currency, category: "", label: "", note: "" };
+  return { date: reportToday(), who, amount: "", currency, category: "", label: "", note: "", frequency: "once" };
 }
 
 type Payload = { expenses?: Expense[]; version?: number; me?: Partner; unchanged?: boolean; error?: string };
@@ -159,7 +161,7 @@ export default function TresorerieMAPage() {
   }
 
   async function submit() {
-    const expense = { date: draft.date, who: draft.who, amount: draft.amount, currency: draft.currency, category: draft.category, label: draft.label, note: draft.note };
+    const expense = { date: draft.date, who: draft.who, amount: draft.amount, currency: draft.currency, category: draft.category, label: draft.label, note: draft.note, frequency: draft.frequency };
     try {
       localStorage.setItem(CURRENCY_KEY, draft.currency);
     } catch {
@@ -184,8 +186,14 @@ export default function TresorerieMAPage() {
       category: expense.category,
       label: expense.label,
       note: expense.note,
+      frequency: expense.frequency === "monthly" ? "monthly" : "once",
     });
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
+  /** La ligne enregistrée derrière une échéance d'abonnement (date de départ comprise). */
+  function source(expense: Expense) {
+    return (expenses ?? []).find((item) => item.id === (expense.sourceId ?? expense.id)) ?? expense;
   }
 
   function cancelEdit() {
@@ -193,10 +201,12 @@ export default function TresorerieMAPage() {
     setDraft((current) => emptyDraft(current.who, current.currency));
   }
 
-  const months = useMemo(() => [...new Set((expenses ?? []).map((expense) => expense.date.slice(0, 7)))].sort().reverse(), [expenses]);
+  // Un abonnement compte une fois par mois depuis sa date : on déroule ses échéances.
+  const all = useMemo(() => expandRecurring(expenses ?? [], reportToday()), [expenses]);
+  const months = useMemo(() => [...new Set(all.map((expense) => expense.date.slice(0, 7)))].sort().reverse(), [all]);
   // Un mois choisi qui n'a plus de dépense retombe sur « Tout ».
   const activePeriod = period !== "all" && !months.includes(period) ? "all" : period;
-  const shown = useMemo(() => (expenses ?? []).filter((expense) => activePeriod === "all" || expense.date.startsWith(activePeriod)), [expenses, activePeriod]);
+  const shown = useMemo(() => all.filter((expense) => activePeriod === "all" || expense.date.startsWith(activePeriod)), [all, activePeriod]);
   const totals = useMemo(() => totalsOf(shown), [shown]);
   const groups = useMemo(() => groupByMonth(shown), [shown]);
   const categories = useMemo(() => [...new Set([...CATEGORIES, ...(expenses ?? []).map((expense) => expense.category).filter(Boolean)])], [expenses]);
@@ -360,6 +370,30 @@ export default function TresorerieMAPage() {
             <span className="r-label">Libellé</span>
             <input required placeholder="ex. Shopify, billet d'avion, LLC…" value={draft.label} onChange={(event) => setDraft({ ...draft, label: event.target.value })} className={inputClass} style={inputStyle} />
           </label>
+          <div className="block space-y-1.5 sm:col-span-2 lg:col-span-5">
+            <span className="r-label">Paiement</span>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <div className="flex h-10 overflow-hidden rounded-xl border" style={{ borderColor: "var(--line)" }}>
+                {(
+                  [
+                    { id: "once", label: "Paiement unique" },
+                    { id: "monthly", label: "Par mois" },
+                  ] as const
+                ).map((option) => (
+                  <button
+                    key={option.id}
+                    type="button"
+                    onClick={() => setDraft({ ...draft, frequency: option.id })}
+                    className="px-4 text-[13px] font-medium transition-colors"
+                    style={draft.frequency === option.id ? { background: "var(--r-accent, #233137)", color: "white" } : { color: "var(--ink-2)" }}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              {draft.frequency === "monthly" ? <span className="r-sub">Abonnement : compté tous les mois à partir de la date, jusqu&apos;à ce qu&apos;on l&apos;arrête.</span> : null}
+            </div>
+          </div>
           <label className="block space-y-1.5 sm:col-span-1 lg:col-span-2">
             <span className="r-label">Catégorie</span>
             <input list="tresorerie-ma-categories" placeholder="Pub, Logiciels…" value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} className={inputClass} style={inputStyle} />
@@ -406,7 +440,7 @@ export default function TresorerieMAPage() {
                   </div>
                   <ul className="divide-y" style={{ borderColor: "var(--line)" }}>
                     {day.expenses.map((expense) => (
-                      <li key={expense.id} className={cn("flex items-center gap-3 py-2", editing === expense.id && "opacity-60")}>
+                      <li key={expense.id} className={cn("flex items-center gap-3 py-2", editing === (expense.sourceId ?? expense.id) && "opacity-60")}>
                         <span
                           className="w-20 shrink-0 rounded-full px-2 py-0.5 text-center text-[11px] font-semibold"
                           style={expense.who === "mady" ? { background: "rgba(35,49,55,0.10)", color: "var(--ink)" } : { background: "rgba(196,120,40,0.14)", color: "var(--ink)" }}
@@ -415,20 +449,40 @@ export default function TresorerieMAPage() {
                         </span>
                         <span className="min-w-0 flex-1 truncate text-[13px]" style={{ color: "var(--ink)" }}>
                           {expense.label}
+                          {expense.frequency === "monthly" ? (
+                            <span className="ml-1.5 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 align-middle text-[10.5px] font-semibold" style={{ background: "rgba(35,49,55,0.08)", color: "var(--ink-2)" }}>
+                              <Repeat className="h-3 w-3" />
+                              <span>{expense.until ? "Abonnement arrêté" : "Par mois"}</span>
+                            </span>
+                          ) : null}
                           {expense.category ? <span style={{ color: "var(--ink-3)" }}> · {expense.category}</span> : null}
                           {expense.note ? <span style={{ color: "var(--ink-3)" }}> · {expense.note}</span> : null}
                         </span>
                         <span className="shrink-0 text-[14px] font-semibold tabular-nums" style={{ color: "var(--ink)" }}>
                           {money(expense.amount, expense.currency)}
                         </span>
-                        <button type="button" disabled={busy} title="Modifier" onClick={() => startEdit(expense)} className="r-icon h-8 w-8 shrink-0 rounded-full">
+                        <button type="button" disabled={busy} title="Modifier" onClick={() => startEdit(source(expense))} className="r-icon h-8 w-8 shrink-0 rounded-full">
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
+                        {expense.frequency === "monthly" && !expense.until ? (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            title="Arrêter l'abonnement"
+                            onClick={() => window.confirm("Arrêter cet abonnement ? Les mois déjà comptés restent.") && void send({ action: "stop", id: expense.sourceId ?? expense.id }, "Abonnement arrêté")}
+                            className="r-icon h-8 w-8 shrink-0 rounded-full"
+                          >
+                            <Square className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null}
                         <button
                           type="button"
                           disabled={busy}
                           title="Supprimer"
-                          onClick={() => window.confirm("Supprimer cette dépense ?") && void send({ action: "delete", id: expense.id }, "Dépense supprimée").then((ok) => ok && editing === expense.id && cancelEdit())}
+                          onClick={() =>
+                            window.confirm(expense.frequency === "monthly" ? "Supprimer cet abonnement ? Tous ses mois disparaissent des comptes." : "Supprimer cette dépense ?") &&
+                            void send({ action: "delete", id: expense.sourceId ?? expense.id }, "Dépense supprimée").then((ok) => ok && editing === (expense.sourceId ?? expense.id) && cancelEdit())
+                          }
                           className="r-icon h-8 w-8 shrink-0 rounded-full"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

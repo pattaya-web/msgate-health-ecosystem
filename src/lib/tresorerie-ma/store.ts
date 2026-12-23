@@ -76,6 +76,18 @@ export function updateExpense(id: string, input: ExpenseInput) {
   });
 }
 
+/** Arrête un abonnement : il ne compte plus après le mois donné (AAAA-MM). */
+export function stopExpense(id: string, until: string) {
+  return serial(async () => {
+    const expenses = await listExpenses();
+    const index = expenses.findIndex((expense) => expense.id === id);
+    if (index < 0 || expenses[index].frequency !== "monthly") return null;
+    const next = { ...expenses[index], until, updatedAt: new Date().toISOString() };
+    await persist(expenses.map((expense, i) => (i === index ? next : expense)));
+    return next;
+  });
+}
+
 export function deleteExpense(id: string) {
   return serial(async () => {
     const expenses = await listExpenses();

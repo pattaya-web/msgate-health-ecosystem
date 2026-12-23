@@ -20,8 +20,17 @@ export type Currency = (typeof CURRENCIES)[number];
 /** Les catégories proposées (le champ reste libre). */
 export const CATEGORIES = ["Pub", "Logiciels / abonnements", "Fournisseurs", "LLC / administratif", "Banque / frais", "Déplacements", "Repas", "Autre"];
 
+/** Paiement unique, ou abonnement payé tous les mois. */
+export type Frequency = "once" | "monthly";
+
 export type Expense = {
   id: string;
+  /** Absent sur les anciennes lignes = paiement unique. */
+  frequency?: Frequency;
+  /** Abonnement arrêté : dernier mois compté, AAAA-MM. */
+  until?: string;
+  /** Sur une échéance d'abonnement affichée : l'id de la ligne enregistrée. */
+  sourceId?: string;
   /** Jour de la dépense, AAAA-MM-JJ. */
   date: string;
   /** Qui a payé. */
@@ -36,7 +45,7 @@ export type Expense = {
   updatedAt: string;
 };
 
-export type ExpenseInput = Pick<Expense, "date" | "who" | "amount" | "currency" | "category" | "label" | "note">;
+export type ExpenseInput = Pick<Expense, "date" | "who" | "amount" | "currency" | "category" | "label" | "note"> & { frequency: Frequency };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_AMOUNT = 10_000_000;
@@ -65,7 +74,46 @@ export function sanitizeInput(input: unknown): { ok: true; value: ExpenseInput }
   if (!currency) return { ok: false, error: "Devise invalide" };
   const label = text(body.label, 140);
   if (!label) return { ok: false, error: "Indique ce qui a été payé" };
-  return { ok: true, value: { date, who, amount, currency, category: text(body.category, 60), label, note: text(body.note, 500) } };
+  const frequency: Frequency = body.frequency === "monthly" ? "monthly" : "once";
+  return { ok: true, value: { date, who, amount, currency, frequency, category: text(body.category, 60), label, note: text(body.note, 500) } };
+}
+
+/** Le jour d'un mois, ramené au dernier jour quand le mois est plus court (31 → 30, 28). */
+function dayInMonth(month: string, day: number) {
+  const [year, m] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  return `${month}-${String(Math.min(day, last)).padStart(2, "0")}`;
+}
+
+function nextMonth(month: string) {
+  const [year, m] = month.split("-").map(Number);
+  return m === 12 ? `${year + 1}-01` : `${year}-${String(m + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Un abonnement compte une fois par mois, le même jour, depuis sa date jusqu'à
+ * aujourd'hui (ou jusqu'au mois où il a été arrêté). Les paiements uniques
+ * passent tels quels. Chaque échéance garde l'id de sa ligne dans sourceId.
+ */
+export function expandRecurring(expenses: Expense[], today: string): Expense[] {
+  const out: Expense[] = [];
+  for (const expense of expenses) {
+    if (expense.frequency !== "monthly") {
+      out.push(expense);
+      continue;
+    }
+    const day = Number(expense.date.slice(8, 10));
+    let month = expense.date.slice(0, 7);
+    for (let guard = 0; guard < 600; guard += 1) {
+      const date = month === expense.date.slice(0, 7) ? expense.date : dayInMonth(month, day);
+      if (date > today || (expense.until && month > expense.until)) break;
+      out.push({ ...expense, id: `${expense.id}@${month}`, sourceId: expense.id, date });
+      month = nextMonth(month);
+    }
+    // Un abonnement daté dans le futur reste visible à sa date de départ.
+    if (expense.date > today) out.push({ ...expense, sourceId: expense.id });
+  }
+  return out;
 }
 
 export type PartnerTotals = { mady: number; alexander: number; total: number };
