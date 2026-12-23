@@ -24,6 +24,7 @@ import { MessagesInbox } from "@/components/ecom-sites/messages-inbox";
 import { ExpressBuilder, llcDoc } from "@/components/ecom-sites/express-builder";
 import { LOOKS, lookOf } from "@/lib/ecom-sites/looks";
 import { ProductFactsPanel, PublishPanel } from "@/components/ecom-sites/review-panels";
+import { ShopifyPush } from "@/components/ecom-sites/shopify-push";
 import { assuranceItems, BLOCK_LABELS, newSectionId, sectionsOf } from "@/lib/ecom-sites/sections";
 import { blankPage, navItems } from "@/lib/ecom-sites/pages";
 import { applyTextEdit } from "@/lib/ecom-sites/text-edits";
@@ -1939,6 +1940,10 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
           </div>
 
           {/* Identité */}
+          <Section title="Envoyer vers Shopify" fold>
+            <ShopifyPush key={draft.id} siteId={draft.id} dirty={JSON.stringify(draft) !== saved} />
+          </Section>
+
           {/* La checklist de l'underwriter d'abord : c'est ce qu'on vient chercher. */}
           <Section
             title="Checklist underwriter"
