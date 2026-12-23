@@ -9,7 +9,7 @@ type Status = {
   shop: string;
   clientId: string;
   scopes: string;
-  lastPush: { at: string; shopName: string; counts: { products: number; collections: number; pages: number; policies: number }; warnings: string[] } | null;
+  lastPush: { at: string; shopName: string; counts: { products: number; collections: number; pages: number }; warnings: string[] } | null;
   job: { running: boolean; label: string; done: number; total: number; error?: string } | null;
 };
 
@@ -59,7 +59,7 @@ export function ShopifyPush({ siteId, dirty }: { siteId: string; dirty: boolean 
       if (body.needsConfirm) {
         await load();
         const ok = window.confirm(
-          `${body.shopName} contient déjà ${body.products} produit(s). L'envoi ajoute les tiens et remplace le menu, les politiques et les pages About et Contact. Continuer ?`
+          `${body.shopName} contient déjà ${body.products} produit(s). L'envoi ajoute les tiens et remplace le menu et les pages About, Contact et politiques. Continuer ?`
         );
         if (ok) {
           const again = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmed: true }) });
@@ -182,7 +182,7 @@ export function ShopifyPush({ siteId, dirty }: { siteId: string; dirty: boolean 
       {last && !running && !editing ? (
         <div className="space-y-1.5 rounded-lg bg-slate-50 p-2.5 text-[11px] dark:bg-slate-800/60">
           <p className="font-semibold">
-            {last.shopName} · {last.counts.products} produits, {last.counts.collections} collections, {last.counts.pages} pages, {last.counts.policies} politiques
+            {last.shopName} · {last.counts.products} produits, {last.counts.collections} collections, {last.counts.pages} pages
           </p>
           {last.warnings.map((warning) => (
             <p key={warning} className="flex gap-1.5 text-amber-700 dark:text-amber-400">

@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { publicBase } from "@/lib/ecom-sites/media-store";
-import { absoluteImage, footerMenuOf, mainMenuOf, pagesOf, policiesOf, productInput, type MenuTarget } from "@/lib/ecom-sites/shopify-map";
+import { absoluteImage, footerMenuOf, mainMenuOf, pagesOf, productInput, type MenuTarget } from "@/lib/ecom-sites/shopify-map";
 import type { EcomSite } from "@/lib/ecom-sites/types";
 import { decryptSecret, encryptSecret } from "@/lib/relais/secret";
 import { STORAGE_ROOT } from "@/lib/storage-root";
@@ -17,9 +17,9 @@ import { STORAGE_ROOT } from "@/lib/storage-root";
  */
 
 const API_VERSION = "2026-10";
-export const PUSH_SCOPES = ["write_products", "write_publications", "write_files", "write_content", "write_online_store_navigation", "write_legal_policies"];
+export const PUSH_SCOPES = ["write_products", "write_publications", "write_files", "write_content", "write_online_store_navigation"];
 
-type Counts = { products: number; collections: number; pages: number; policies: number };
+type Counts = { products: number; collections: number; pages: number };
 type LastPush = { at: string; shopName: string; counts: Counts; warnings: string[] };
 type Link = { shop: string; clientId: string; secret: string; lastPush?: LastPush };
 export type PushJob = { running: boolean; label: string; done: number; total: number; error?: string };
@@ -148,7 +148,6 @@ export const QUERIES = {
   pages: `query($query: String!) { pages(first: 5, query: $query) { nodes { id handle } } }`,
   pageCreate: `mutation($page: PageCreateInput!) { pageCreate(page: $page) { page { id } userErrors { message } } }`,
   pageUpdate: `mutation($id: ID!, $page: PageUpdateInput!) { pageUpdate(id: $id, page: $page) { page { id } userErrors { message } } }`,
-  policy: `mutation($shopPolicy: ShopPolicyInput!) { shopPolicyUpdate(shopPolicy: $shopPolicy) { shopPolicy { id } userErrors { message } } }`,
   menus: `query { menus(first: 50) { nodes { id handle title } } }`,
   menuUpdate: `mutation($id: ID!, $title: String!, $items: [MenuItemUpdateInput!]!) { menuUpdate(id: $id, title: $title, items: $items) { userErrors { message } } }`,
   menuCreate: `mutation($title: String!, $handle: String!, $items: [MenuItemCreateInput!]!) { menuCreate(title: $title, handle: $handle, items: $items) { userErrors { message } } }`,
@@ -163,12 +162,11 @@ type ShopInfo = {
 async function run(site: EcomSite, gql: Gql, info: ShopInfo, job: PushJob): Promise<LastPush> {
   const base = publicBase();
   const warnings: string[] = [];
-  const counts: Counts = { products: 0, collections: 0, pages: 0, policies: 0 };
+  const counts: Counts = { products: 0, collections: 0, pages: 0 };
   const pages = pagesOf(site, base);
-  const policies = policiesOf(site);
   // Une catégorie sans produit ferait une collection vide.
   const categories = site.categories.filter((category) => site.products.some((product) => product.category === category.id));
-  job.total = categories.length + site.products.length + pages.length + policies.length + 2;
+  job.total = categories.length + site.products.length + pages.length + 2;
   const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
   /** Un élément refusé n'arrête pas les autres : il est nommé dans le bilan. */
@@ -245,22 +243,12 @@ async function run(site: EcomSite, gql: Gql, info: ShopInfo, job: PushJob): Prom
     });
   }
 
-  const policyIds = new Map<string, string>();
-  for (const policy of policies) {
-    await step(policy.title, async () => {
-      const data = await gql<{ shopPolicyUpdate: { shopPolicy: { id: string } | null; userErrors: UserError[] } }>(QUERIES.policy, { shopPolicy: { type: policy.type, body: policy.body } });
-      check(data.shopPolicyUpdate.userErrors);
-      if (data.shopPolicyUpdate.shopPolicy) policyIds.set(policy.type, data.shopPolicyUpdate.shopPolicy.id);
-      counts.policies += 1;
-    });
-  }
-
   const menuItem = (item: MenuTarget) => {
     if (item.kind === "home") return { title: item.title, type: "FRONTPAGE", url: "/" };
     if (item.kind === "catalog") return { title: item.title, type: "CATALOG", url: "/collections/all" };
     if (item.kind === "url") return { title: item.title, type: "HTTP", url: item.url };
-    const resourceId = item.kind === "page" ? pageIds.get(item.handle) : policyIds.get(item.policy);
-    return resourceId ? { title: item.title, type: item.kind === "page" ? "PAGE" : "SHOP_POLICY", resourceId } : null;
+    const resourceId = pageIds.get(item.handle);
+    return resourceId ? { title: item.title, type: "PAGE", resourceId } : null;
   };
   for (const [handle, title, targets] of [
     ["main-menu", "Main menu", mainMenuOf(site)],

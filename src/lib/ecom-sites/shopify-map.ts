@@ -1,5 +1,5 @@
 import { navItems } from "@/lib/ecom-sites/pages";
-import { buildAllPolicies, type PolicyDoc, type PolicySlug } from "@/lib/ecom-sites/policies";
+import { POLICY_SLUGS, buildAllPolicies, type PolicyDoc } from "@/lib/ecom-sites/policies";
 import { pillarsOf } from "@/lib/ecom-sites/sections";
 import { editedText, fullAddress, type EcomProduct, type EcomSite, type PageBlock } from "@/lib/ecom-sites/types";
 import type { ShopifyProduct } from "@/lib/shopify-scraper/client";
@@ -112,14 +112,6 @@ export function productInput(site: EcomSite, product: EcomProduct, base: string,
   };
 }
 
-export const POLICY_TYPES: Record<PolicySlug, string> = {
-  "shipping-policy": "SHIPPING_POLICY",
-  "refund-policy": "REFUND_POLICY",
-  terms: "TERMS_OF_SERVICE",
-  "privacy-policy": "PRIVACY_POLICY",
-  "legal-notice": "LEGAL_NOTICE",
-};
-
 export function policyHtml(doc: PolicyDoc) {
   return [
     `<p>Last updated: ${escapeHtml(doc.updated)}</p>`,
@@ -127,8 +119,13 @@ export function policyHtml(doc: PolicyDoc) {
   ].join("");
 }
 
-export function policiesOf(site: EcomSite) {
-  return buildAllPolicies(site).map((doc) => ({ slug: doc.slug, type: POLICY_TYPES[doc.slug], title: doc.title, body: policyHtml(doc) }));
+/**
+ * Les politiques partent en pages ordinaires, liées dans le pied de page.
+ * Celles des réglages Shopify refusent l'écriture tant que leur gestion
+ * automatique est allumée : une page passe toujours.
+ */
+function policyPages(site: EcomSite): PageDraft[] {
+  return buildAllPolicies(site).map((doc) => ({ handle: doc.slug, title: doc.title, body: policyHtml(doc) }));
 }
 
 export type PageDraft = { handle: string; title: string; body: string; templateSuffix?: string };
@@ -157,6 +154,7 @@ export function pagesOf(site: EcomSite, base: string): PageDraft[] {
     // Le modèle « contact » du thème Shopify porte le formulaire.
     { handle: "contact", title: "Contact", body: contact, templateSuffix: "contact" },
     ...(site.pages ?? []).map((page) => ({ handle: page.slug, title: text(page.title), body: blocksToHtml(site, page.blocks, base) })),
+    ...policyPages(site),
   ];
 }
 
@@ -164,7 +162,6 @@ export type MenuTarget = { title: string } & (
   | { kind: "catalog" }
   | { kind: "home" }
   | { kind: "page"; handle: string }
-  | { kind: "policy"; policy: string }
   | { kind: "url"; url: string }
 );
 
@@ -173,8 +170,7 @@ function menuTarget(site: EcomSite, title: string, href: string): MenuTarget | n
   const slug = href.replace(/[?#].*$/, "").replace(/^\/+|\/+$/g, "");
   if (!slug) return { title, kind: "home" };
   if (slug === "shop") return { title, kind: "catalog" };
-  if (slug in POLICY_TYPES) return { title, kind: "policy", policy: POLICY_TYPES[slug as PolicySlug] };
-  if (slug === "about" || slug === "contact" || site.pages?.some((page) => page.slug === slug)) return { title, kind: "page", handle: slug };
+  if (slug === "about" || slug === "contact" || POLICY_SLUGS.some((policy) => policy === slug) || site.pages?.some((page) => page.slug === slug)) return { title, kind: "page", handle: slug };
   return null;
 }
 
@@ -188,7 +184,7 @@ export function footerMenuOf(site: EcomSite) {
   return [
     { title: "About", kind: "page", handle: "about" } as MenuTarget,
     { title: "Contact", kind: "page", handle: "contact" } as MenuTarget,
-    ...policiesOf(site).map((doc) => ({ title: doc.title, kind: "policy", policy: doc.type }) as MenuTarget),
+    ...policyPages(site).map((page) => ({ title: page.title, kind: "page", handle: page.handle }) as MenuTarget),
   ];
 }
 
