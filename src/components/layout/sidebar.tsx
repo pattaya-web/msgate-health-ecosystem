@@ -166,7 +166,6 @@ const ASSISTANT_SECTIONS: NavSection[] = [
     label: "Moosha · Instagram",
     items: [
       { href: "/noah", label: "Tâches du jour", icon: ListChecks },
-      { href: "/moosha/studio", label: "Studio IA", icon: Clapperboard },
       { href: "/moosha/montage", label: "Montage", icon: Film },
       { href: "/moosha/drive", label: "Drive", icon: HardDrive },
     ],
@@ -204,7 +203,6 @@ const ADMIN_SECTIONS: NavSection[] = [
     id: "admin-moosha",
     label: "Créative",
     items: [
-      { href: "/moosha/studio", label: "Studio IA", icon: Clapperboard },
       { href: "/moosha/montage", label: "Montage", icon: Film },
       { href: "/moosha/drive", label: "Drive", icon: HardDrive },
     ],

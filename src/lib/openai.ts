@@ -1,3 +1,4 @@
+import { padAudioStart } from "./audio-pad";
 import { getSettings } from "./db";
 import { formatTranscript } from "./format";
 
@@ -57,7 +58,8 @@ interface TranscriptionResponse {
 export async function transcribe(
   data: ArrayBuffer,
   filename: string,
-  opts: { model?: string; prompt?: string } = {},
+  /** `padded` : l'audio a déjà son silence de tête (lib/transcribe-checked). */
+  opts: { model?: string; prompt?: string; padded?: boolean } = {},
 ): Promise<{ text: string; language: string }> {
   const key = getOpenAiKey();
   if (!key) {
@@ -65,6 +67,14 @@ export async function transcribe(
       "Aucune clé OpenAI configurée (Réglages, ou OPENAI_API_KEY dans .env.local).",
       401,
     );
+  }
+
+  // Une seconde de silence en tête : sans elle, la première phrase saute.
+  // Au passage la vidéo devient une piste audio seule, bien plus légère.
+  const padded = opts.padded ? { data, filename } : await padAudioStart(data, filename);
+  if (padded) {
+    data = padded.data;
+    filename = padded.filename;
   }
 
   if (data.byteLength > MAX_UPLOAD_BYTES) {
@@ -78,7 +88,7 @@ export async function transcribe(
   const model = opts.model?.trim() || getSettings().transcribeModel || "gpt-4o-mini-transcribe";
 
   const form = new FormData();
-  form.append("file", new Blob([data], { type: "video/mp4" }), filename);
+  form.append("file", new Blob([data], { type: padded ? "audio/mp4" : "video/mp4" }), filename);
   form.append("model", model);
   form.append("response_format", "json");
   // Le prompt sert de lexique. Il doit rester une LISTE DE TERMES : une phrase
@@ -87,12 +97,29 @@ export async function transcribe(
   const hint = opts.prompt?.trim();
   if (hint) form.append("prompt", hint.slice(0, 300));
 
-  const res = await fetch(`${OPENAI_BASE}/audio/transcriptions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}` },
-    body: form,
-    cache: "no-store",
-  });
+  /*
+   * Quatre minutes maximum. Sans borne, un DNS qui ne repond pas ou une
+   * connexion qui se fige laissaient la requete ouverte pour toujours, et le
+   * bouton « Transcrire » tournait a l'infini cote navigateur.
+   */
+  let res: Response;
+  try {
+    res = await fetch(`${OPENAI_BASE}/audio/transcriptions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+      cache: "no-store",
+      signal: AbortSignal.timeout(240_000),
+    });
+  } catch (e) {
+    const name = (e as Error).name;
+    throw new OpenAiError(
+      name === "TimeoutError" || name === "AbortError"
+        ? "OpenAI n'a pas répondu en 4 minutes. Réessaie dans un instant."
+        : `Impossible de joindre OpenAI : ${(e as Error).message}`,
+      504,
+    );
+  }
 
   const text = await res.text();
   let json: TranscriptionResponse;

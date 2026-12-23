@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import type { CollectionName, DB, Settings } from "./types";
@@ -29,6 +30,7 @@ export const DEFAULT_SETTINGS: Settings = {
 const EMPTY_DB: DB = {
   settings: DEFAULT_SETTINGS,
   generations: [],
+  studioMarkers: [],
   studioJobs: [],
   studioCharacters: [],
 };
@@ -123,8 +125,20 @@ export function getSettings(): Settings {
   return readDB().settings;
 }
 
+/*
+ * Clé KIE propre à une requête (Studio par élève sur mvdyprince.fr). Gardé pour
+ * que le code du Studio soit repris tel quel ; ici personne ne s'en sert.
+ */
+const kieKeyContext = new AsyncLocalStorage<string>();
+
+export function withKieKey<T>(key: string, fn: () => Promise<T> | T): Promise<T> {
+  return Promise.resolve(kieKeyContext.run(key, fn));
+}
+
 /** Clé KIE effective : la variable d'env gagne sur celle saisie dans la base. */
 export function getApiKey(): string {
+  const scoped = kieKeyContext.getStore();
+  if (scoped) return scoped;
   return process.env.KIE_API_KEY?.trim() || getSettings().kieApiKey.trim();
 }
 

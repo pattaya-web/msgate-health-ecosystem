@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { tagJobs, tick } from "@/lib/studio-ia/jobs";
-import { workspaceFromRequest } from "@/lib/workspace";
+import { tick } from "@/lib/studio-ia/jobs";
 import { createCreationJobs, CreationError } from "@/lib/studio-ia/creation";
+import { scopeError, studioScope } from "@/lib/studio-tenant";
 import type { CreateRequest } from "@/lib/studio-ia/types";
 
 export const dynamic = "force-dynamic";
 
 /** « Création » : une image de départ + un script → vidéo Seedance 2.5 avec la voix, dans la même file. */
 export async function POST(req: NextRequest) {
+  let scope;
+  try {
+    scope = studioScope(req);
+  } catch (e) {
+    const { error, status } = scopeError(e);
+    return NextResponse.json({ error }, { status });
+  }
   const body = (await req.json().catch(() => null)) as CreateRequest | null;
   if (!body) return NextResponse.json({ error: "Requête illisible." }, { status: 400 });
   try {
-    const jobs = tagJobs(createCreationJobs(body), workspaceFromRequest(req)?.id);
+    const jobs = createCreationJobs(body, scope.ownerId);
     void tick();
     return NextResponse.json({ jobs });
   } catch (e) {

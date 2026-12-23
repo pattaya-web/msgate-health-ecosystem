@@ -3,6 +3,8 @@ import { newId, readDB, writeDB } from "@/lib/db";
 import { CREATION } from "./config";
 import { ensureLocal, isAllowedRemote, localMediaPath, publishToKie } from "./media";
 import { toEnglish } from "./prompt-enhancer";
+import { missingReferenceNote, numberReferences } from "./ref-numbering";
+import { parseCreationScript } from "./script-parse";
 import type { CreateRequest, StudioJob } from "./types";
 
 /**
@@ -40,10 +42,15 @@ export function estimatedSeconds(script: string, durationSec: number): number {
   return Math.min(CREATION.maxDurationSec, Math.max(CREATION.minDurationSec, Math.ceil(script.trim().length / 15)));
 }
 
-export function createCreationJobs(req: CreateRequest): StudioJob[] {
+export function createCreationJobs(req: CreateRequest, ownerId = ""): StudioJob[] {
   if (!req.startImage || !validSource(req.startImage)) throw new CreationError("Image de départ manquante ou invalide.");
-  const script = (req.script ?? "").trim();
-  if (!script) throw new CreationError("Écris ce que la personne doit dire.");
+  const raw = (req.script ?? "").trim();
+  if (!raw) throw new CreationError("Écris ce que la personne doit dire.");
+  if (raw.length > 8000) throw new CreationError("Texte trop long : 8 000 caractères maximum.");
+  // Un prompt complet collé ici : la réplique entre guillemets est dite, le reste met en scène.
+  const parsed = parseCreationScript(raw);
+  const script = parsed.spoken;
+  if (!script) throw new CreationError("Aucune réplique trouvée : mets ce que la personne dit entre guillemets.");
   if (script.length > 2000) throw new CreationError("Script trop long : 2 000 caractères maximum (30 secondes de parole, c'est environ 450 caractères).");
   const duration = Number(req.durationSec);
   if (!(duration === -1 || (Number.isInteger(duration) && duration >= CREATION.minDurationSec && duration <= CREATION.maxDurationSec))) {
@@ -55,18 +62,40 @@ export function createCreationJobs(req: CreateRequest): StudioJob[] {
   const variants = Math.min(4, Math.max(1, Math.round(Number(req.variants) || 1)));
   const productImages = (Array.isArray(req.productImages) ? req.productImages : []).filter(validSource).slice(0, 4);
   const mode: StudioJob["createMode"] = productImages.length ? "references" : "first-frame";
+  /*
+   * En mode « first frame » (pas de photos produit), Seedance 2.5 n'accepte
+   * plus qu'« adaptive » : la vidéo suit le format de l'image de départ. Un
+   * ratio fixe est refusé avant génération (« first-frame and
+   * first-last-frame tasks only support adaptive aspect ratio »). Le mode
+   * références garde le format choisi.
+   */
+  const effectiveAspect = mode === "first-frame" ? "adaptive" : aspect;
   const seconds = estimatedSeconds(script, duration);
   const credits = Math.round(CREATION.creditsPerSec[resolution] * seconds);
 
   const db = readDB();
-  const batchId = newId();
+  /*
+   * Le navigateur tire un requestId et le renvoie tel quel s'il doit
+   * réessayer (502 du proxy pendant un redéploiement, connexion coupée) :
+   * la même demande rend les mêmes jobs au lieu d'en créer (et facturer)
+   * d'autres. Il sert de batchId.
+   */
+  const requestId = typeof req.requestId === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(req.requestId) ? req.requestId : "";
+  if (requestId) {
+    const existing = db.studioJobs.filter((j) => j.batchId === requestId && (ownerId ? j.ownerId === ownerId : !j.ownerId));
+    if (existing.length) return existing;
+  }
+  const batchId = requestId || newId();
   const created: StudioJob[] = [];
   for (let i = 0; i < variants; i++) {
     const t = now();
     const job: StudioJob = {
       id: newId(),
+      ...(ownerId ? { ownerId } : {}),
       type: "creation",
       batchId,
+      fps: req.fps === "30" || req.fps === "60" ? req.fps : "",
+      upscale: req.upscale === "1080p" ? "1080p" : "",
       provider: "seedance25",
       requestedProvider: "seedance25",
       transform: "full",
@@ -81,7 +110,8 @@ export function createCreationJobs(req: CreateRequest): StudioJob[] {
       referenceSheet: "",
       sceneImage: "",
       remoteSceneImageUrl: "",
-      userPrompt: (req.scenePrompt ?? "").trim(),
+      userPrompt: [(req.scenePrompt ?? "").trim(), parsed.directions].filter(Boolean).join("\n"),
+      createDirections: parsed.directions,
       prompt: "",
       negativePrompt: "",
       voiceMode: "keep",
@@ -102,7 +132,7 @@ export function createCreationJobs(req: CreateRequest): StudioJob[] {
       createDurationSec: duration,
       createMode: mode,
       createLanguage: language,
-      aspectRatio: aspect === "adaptive" ? "original" : aspect,
+      aspectRatio: effectiveAspect === "adaptive" ? "original" : effectiveAspect,
       status: "queued",
       progress: 0,
       providerJobId: "",
@@ -141,6 +171,8 @@ export function buildCreationPrompt(opts: {
   language: string;
   productCount: number;
   productDescription: string;
+  /** Vrai quand `sceneEn` vient d'un prompt complet : il pilote caméra, gestes et ambiance. */
+  directed?: boolean;
 }): string {
   const lang = LANGUAGES[opts.language] ?? "French";
   const parts: string[] = [];
@@ -153,11 +185,44 @@ export function buildCreationPrompt(opts: {
       `The next ${opts.productCount} reference image${opts.productCount > 1 ? "s show" : " shows"} the product (${opts.productDescription || "the product"}): reproduce it exactly, same shape, colors, materials and text, whenever it is visible.`,
     );
   }
-  if (opts.sceneEn) parts.push(opts.sceneEn);
-  parts.push(
-    `The person looks at the camera and speaks in ${lang}, lips perfectly synchronized with the words, natural pauses, small natural hand gestures and head movements, steady framing.`,
-  );
-  parts.push("Audio: only the person's voice, clear and close, with light room ambience. No music, no subtitles, no captions, no on-screen text, no logo.");
+  /*
+   * « Photo 1 », « photo 2 » dans la consigne : l'image de départ est la 1,
+   * les photos produit suivent dans l'ordre réglé à la souris (voir
+   * lib/studio/ref-numbering). En « first frame », seule la 1 existe.
+   */
+  const refCount = opts.mode === "references" ? 1 + opts.productCount : 1;
+  const refs = numberReferences(opts.sceneEn, refCount);
+  const sceneEn = refs.prompt;
+  if (refs.cited.length) {
+    const products =
+      opts.productCount > 1
+        ? `, [Image 2] to [Image ${refCount}] are the product reference images, in the order attached`
+        : opts.productCount === 1
+          ? ", [Image 2] is the product reference image"
+          : "";
+    parts.push(
+      opts.mode === "references"
+        ? `Numbered images in the direction below: [Image 1] is the first reference image (the opening shot)${products}.`
+        : "[Image 1] in the direction below is the first frame.",
+    );
+  }
+  // « Image 3 » sans troisième photo : facultatif, le modèle l'ignore.
+  if (refs.missing.length) parts.push(missingReferenceNote(refs.missing, refCount));
+  if (sceneEn) parts.push(opts.directed ? `Direction, follow it closely (camera, movement, gestures, sound): ${sceneEn}` : sceneEn);
+  if (opts.directed) {
+    parts.push(`The person speaks in ${lang}, lips perfectly synchronized with the words, natural pauses.`);
+    const soundDirected = /\b(sound|audio|music|ambien|noise)\b/i.test(sceneEn);
+    parts.push(
+      soundDirected
+        ? "Audio: the person's voice, clear and close, plus the sound described in the direction. No subtitles, no captions, no on-screen text, no logo."
+        : "Audio: only the person's voice, clear and close, with light room ambience. No music, no subtitles, no captions, no on-screen text, no logo.",
+    );
+  } else {
+    parts.push(
+      `The person looks at the camera and speaks in ${lang}, lips perfectly synchronized with the words, natural pauses, small natural hand gestures and head movements, steady framing.`,
+    );
+    parts.push("Audio: only the person's voice, clear and close, with light room ambience. No music, no subtitles, no captions, no on-screen text, no logo.");
+  }
   parts.push(`Spoken lines, said exactly in this order and nothing else: "${opts.script.replace(/\s+/g, " ").trim()}"`);
   return parts.join("\n");
 }
@@ -168,7 +233,8 @@ export function buildCreationPayload(job: StudioJob, urls: { start: string; prod
     prompt: prompt.slice(0, 30000),
     generate_audio: true,
     resolution: job.createResolution ?? "720p",
-    aspect_ratio: job.aspectRatio === "original" ? "adaptive" : job.aspectRatio,
+    // First frame : « adaptive » obligatoire côté KIE (voir createCreationJobs).
+    aspect_ratio: job.createMode === "references" && job.aspectRatio !== "original" ? job.aspectRatio : "adaptive",
     duration: job.createDurationSec ?? -1,
     return_last_frame: false,
   };
@@ -219,6 +285,7 @@ export async function startCreation(job: StudioJob, onProgress: (patch: Partial<
     language: job.createLanguage ?? "fr",
     productCount: remoteProductUrls.length,
     productDescription: job.productDescription,
+    directed: Boolean(job.createDirections?.trim()),
   });
   await onProgress({ prompt });
 

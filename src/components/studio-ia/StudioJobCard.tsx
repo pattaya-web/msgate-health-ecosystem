@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { engineLabel, engineModel, engineVendor } from "@/lib/studio-ia/config";
 import { STATUS_LABEL, stepsOf, VOICE_AMBIENCE_LABEL, VOICE_ENGINE_LABEL, VOICE_MODE_LABEL } from "@/lib/studio-ia/labels";
-import type { VoiceAmbience, VoiceInfo } from "@/lib/studio-ia/types";
+import type { VoiceAmbience, VoiceInfo, UpscaleChoice } from "@/lib/studio-ia/types";
 import { STYLE_PROMPTS, TRANSFORM_LABELS } from "@/lib/studio-ia/prompts";
 import type { StudioJob } from "@/lib/studio-ia/types";
 import { duration, fmtInt, relative } from "@/lib/format";
@@ -23,6 +23,8 @@ import { loadVoices } from "@/lib/client";
  */
 
 export interface JobActions {
+  /** Studio d'un élève : les actions voix (ElevenLabs, clés du compte) sont masquées. */
+  student?: boolean;
   onOpen: (job: StudioJob) => void;
   onRedo: (job: StudioJob) => void;
   onUseAsReference: (job: StudioJob) => void;
@@ -30,6 +32,84 @@ export interface JobActions {
   /** Ouvre le choix de voix pour l'appliquer sur une video deja generee. */
   onChangeVoice: (job: StudioJob) => void;
   onDelete: (job: StudioJob) => void;
+  /** Finition de la vidéo livrée : 1080p et / ou 30-60 i/s ; tout à zéro = retour à l'original. */
+  onFinish: (job: StudioJob, wish: FinishWish) => void;
+}
+
+export interface FinishWish {
+  fps: 0 | 30 | 60;
+  upscale: UpscaleChoice;
+}
+
+/** Ce que dit la carte de la finition : en cours, obtenue, ou rien. */
+export function fpsBadge(job: StudioJob): string {
+  const label = (fps: number, up: string) => [up === "1080p" ? "1080p" : "", fps ? `${fps} i/s` : ""].filter(Boolean).join(" · ");
+  if (typeof job.fpsPending === "number") return label(job.fpsPending, job.upscalePending ?? "") ? `${label(job.fpsPending, job.upscalePending ?? "")}…` : "retour…";
+  return label(job.fpsApplied ?? 0, job.upscaleApplied ?? "");
+}
+
+/** Finition actuelle d'une vidéo livrée (ce qui a été appliqué, pas la cadence mesurée du modèle). */
+export function currentFinish(job: StudioJob): FinishWish {
+  const fps = job.fpsBaseOutput && (job.fpsApplied === 30 || job.fpsApplied === 60) ? job.fpsApplied : 0;
+  const upscale: UpscaleChoice = job.upscaleApplied === "1080p" ? "1080p" : "";
+  return { fps, upscale };
+}
+
+/**
+ * Finition d'une vidéo livrée : définition (modèle ou 1080p par l'upscale KIE)
+ * et cadence (modèle, 30 ou 60 i/s par interpolation). Le son ne bouge pas.
+ */
+export function FinishControl({ job, actions }: { job: StudioJob; actions: JobActions }) {
+  const pending = typeof job.fpsPending === "number";
+  const cur = currentFinish(job);
+  const shown: FinishWish = pending ? { fps: (job.fpsPending ?? 0) as FinishWish["fps"], upscale: job.upscalePending ?? "" } : cur;
+  const reel = cur.fps === 60 && cur.upscale === "1080p";
+  const chip = (active: boolean) => (active ? { background: "var(--accent)", color: "var(--accent-on)" } : { border: "1px solid var(--border)" });
+  return (
+    <div>
+      <span className="label-xs block mb-1.5">Finition</span>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="dim text-[11.5px] w-[70px]">Définition</span>
+          {(["", "1080p"] as const).map((u) => (
+            <button key={u || "model"} type="button" className="px-2.5 h-[26px] rounded-full text-[12px]" disabled={pending || shown.upscale === u} onClick={() => actions.onFinish(job, { fps: cur.fps, upscale: u })} style={chip(shown.upscale === u)}>
+              {u ? "1080p" : "Modèle"}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="dim text-[11.5px] w-[70px]">Cadence</span>
+          {([0, 30, 60] as const).map((f) => (
+            <button key={f} type="button" className="px-2.5 h-[26px] rounded-full text-[12px]" disabled={pending || shown.fps === f} onClick={() => actions.onFinish(job, { fps: f, upscale: cur.upscale })} style={chip(shown.fps === f)}>
+              {f ? `${f} i/s` : "Modèle"}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!reel && !pending && (
+        <button type="button" className="btn btn-sm mt-2" onClick={() => actions.onFinish(job, { fps: 60, upscale: "1080p" })}>
+          ✦ Finition reel : 1080p · 60 i/s
+        </button>
+      )}
+      <p className="dim text-[11px] mt-1.5 leading-snug">
+        {pending
+          ? "Finition en cours : upscale chez KIE puis calcul des images intermédiaires (3 à 8 min pour 15 s). La vidéo actuelle reste disponible."
+          : "1080p : upscale KIE, 1,5 crédit par seconde (≈ 0,10 € pour 15 s). 30 / 60 i/s : images calculées sur le serveur, gratuit. Le son ne bouge pas."}
+      </p>
+      {job.fpsError && <p className="text-[11px] mt-1" style={{ color: "var(--critical)" }}>{job.fpsError}</p>}
+    </div>
+  );
+}
+
+/** Les entrées « finition » du menu ⋯ d'une vidéo terminée. */
+function finishMenu(job: StudioJob): [FinishWish, string][] {
+  const cur = currentFinish(job);
+  const items: [FinishWish, string][] = [];
+  if (!(cur.fps === 60 && cur.upscale === "1080p")) items.push([{ fps: 60, upscale: "1080p" }, "✦ Finition reel : 1080p · 60 i/s"]);
+  if (cur.upscale !== "1080p") items.push([{ fps: cur.fps, upscale: "1080p" }, "Passer en 1080p"]);
+  for (const f of [30, 60] as const) if (cur.fps !== f) items.push([{ fps: f, upscale: cur.upscale }, `Passer en ${f} i/s`]);
+  if (job.fpsBaseOutput) items.push([{ fps: 0, upscale: "" }, "Revenir à la vidéo d'origine"]);
+  return items;
 }
 
 export function jobDownloadHref(job: StudioJob) {
@@ -138,7 +218,20 @@ function Steps({ job }: { job: StudioJob }) {
   );
 }
 
-export function StudioJobCard({ job, actions }: { job: StudioJob; actions: JobActions }) {
+export function StudioJobCard({
+  job,
+  actions,
+  aspect = "4 / 5",
+  sizes,
+  onRatio,
+}: {
+  job: StudioJob;
+  actions: JobActions;
+  /** Format de la tuile (mosaique : celui du rendu). */
+  aspect?: string;
+  sizes?: string;
+  onRatio?: (ratio: number) => void;
+}) {
   const done = job.status === "completed";
   const failed = job.status === "failed";
   const running = !done && !failed;
@@ -159,13 +252,13 @@ export function StudioJobCard({ job, actions }: { job: StudioJob; actions: JobAc
   return (
     <article
       className="tile card-flat relative overflow-hidden"
-      style={{ aspectRatio: "4 / 5", background: "var(--surface-3)" }}
+      style={{ aspectRatio: aspect, background: "var(--surface-3)" }}
       title={jobTitle(job)}
     >
       {done && output ? (
         <>
           <button type="button" onClick={() => actions.onOpen(job)} className="block w-full h-full" title="Voir" style={{ cursor: "zoom-in" }}>
-            <VideoThumb src={output} />
+            <VideoThumb src={output} sizes={sizes} onRatio={onRatio} />
           </button>
           <span
             className="absolute top-1.5 left-1.5 rounded-full grid place-items-center text-[11px] pointer-events-none"
@@ -173,11 +266,23 @@ export function StudioJobCard({ job, actions }: { job: StudioJob; actions: JobAc
           >
             ▶
           </span>
-          {job.voiceError && (
-            <span className="absolute top-1.5 right-1.5 badge badge-warn !text-[10px] !py-0" title={job.voiceError}>
-              voix ✕
-            </span>
-          )}
+          <div className="absolute top-1.5 right-1.5 flex gap-1 pointer-events-none">
+            {fpsBadge(job) && (
+              <span className="badge !text-[10px] !py-0" title={typeof job.fpsPending === "number" ? "Passage à la nouvelle cadence en cours" : "Images par seconde de la vidéo livrée"}>
+                {fpsBadge(job)}
+              </span>
+            )}
+            {job.fpsError && (
+              <span className="badge badge-warn !text-[10px] !py-0" title={job.fpsError}>
+                i/s ✕
+              </span>
+            )}
+            {job.voiceError && (
+              <span className="badge badge-warn !text-[10px] !py-0" title={job.voiceError}>
+                voix ✕
+              </span>
+            )}
+          </div>
           <div className="tile-actions absolute bottom-1.5 left-1.5 right-1.5 flex items-center gap-1">
             <button className="btn btn-sm !px-1.5" onClick={() => actions.onOpen(job)} title="Voir">▶</button>
             <a href={jobDownloadHref(job)} download className="btn btn-sm !px-1.5" title="Télécharger">⬇</a>
@@ -192,14 +297,22 @@ export function StudioJobCard({ job, actions }: { job: StudioJob; actions: JobAc
                   <button className="px-3 py-2 text-[12px] text-left hover:bg-[var(--surface-2)]" onClick={() => { setMenu(false); actions.onUseAsReference(job); }}>
                     Utiliser comme nouvelle référence
                   </button>
-                  {job.voiceMode === "transform" && (
+                  {typeof job.fpsPending !== "number" &&
+                    finishMenu(job).map(([wish, label]) => (
+                      <button key={label} className="px-3 py-2 text-[12px] text-left hover:bg-[var(--surface-2)]" onClick={() => { setMenu(false); actions.onFinish(job, wish); }}>
+                        {label}
+                      </button>
+                    ))}
+                  {job.voiceMode === "transform" && !actions.student && (
                     <button className="px-3 py-2 text-[12px] text-left hover:bg-[var(--surface-2)]" onClick={() => { setMenu(false); actions.onRetry(job, "voice"); }}>
                       Réessayer la voix
                     </button>
                   )}
-                  <button className="px-3 py-2 text-[12px] text-left hover:bg-[var(--surface-2)]" onClick={() => { setMenu(false); actions.onChangeVoice(job); }}>
-                    {job.voiceMode === "transform" ? "Changer de voix" : "Ajouter une voix"}
-                  </button>
+                  {!actions.student && (
+                    <button className="px-3 py-2 text-[12px] text-left hover:bg-[var(--surface-2)]" onClick={() => { setMenu(false); actions.onChangeVoice(job); }}>
+                      {job.voiceMode === "transform" ? "Changer de voix" : "Ajouter une voix"}
+                    </button>
+                  )}
                   <button className="px-3 py-2 text-[12px] text-left hover:bg-[var(--surface-2)]" style={{ color: "var(--critical)" }} onClick={() => { setMenu(false); actions.onDelete(job); }}>
                     Supprimer
                   </button>
@@ -238,6 +351,7 @@ export function StudioJobCard({ job, actions }: { job: StudioJob; actions: JobAc
                   )}
                 </div>
                 <span className="dim text-[10px] truncate">{engineLabel(job.provider)}</span>
+                {job.fallbackNote && <span className="text-[10px] leading-snug" style={{ color: "var(--warning)" }}>{job.fallbackNote}</span>}
               </>
             )}
           </div>
@@ -263,7 +377,7 @@ export function StudioJobPreview({ job, actions, onClose }: { job: StudioJob; ac
         <>
           {!simple && <button className="btn mr-auto" onClick={() => { onClose(); actions.onRedo(job); }}>⟳ Refaire</button>}
           <button className="btn" onClick={() => { onClose(); actions.onUseAsReference(job); }}>Utiliser comme référence</button>
-          {!simple && (
+          {!simple && !actions.student && (
             <button className="btn" onClick={() => { onClose(); actions.onChangeVoice(job); }}>
               {job.voiceMode === "transform" ? "Changer de voix" : "Ajouter une voix"}
             </button>
@@ -290,6 +404,8 @@ export function StudioJobPreview({ job, actions, onClose }: { job: StudioJob; ac
               {jobSheet(job)}
             </pre>
           </div>
+
+          {output && job.status === "completed" && <FinishControl job={job} actions={actions} />}
 
           <div>
             <span className="label-xs block mb-1.5">Technologie</span>

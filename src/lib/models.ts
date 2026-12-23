@@ -86,7 +86,11 @@ export interface ModelDef {
   fields: ModelField[];
 }
 
-const ASPECTS_IMG = ["auto", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "21:9"];
+/**
+ * « 32:9 » n'existe chez aucun modèle : réservé à l'admin (écran ultra-large),
+ * la route demande le format large le plus proche puis recadre (lib/studio/wide).
+ */
+const ASPECTS_IMG = ["auto", "1:1", "9:16", "16:9", "3:4", "4:3", "2:3", "3:2", "4:5", "5:4", "21:9", "32:9"];
 const ASPECTS_VID = ["9:16", "16:9", "1:1"];
 
 const promptField = (placeholder: string, required = true): ModelField => ({
@@ -526,7 +530,7 @@ const IMAGE: ModelDef[] = [
     fields: [
       promptField("Homme 25 ans en hoodie noir devant un laptop dans un café, photo iPhone, grain léger."),
       { key: "image_urls", label: "Images de référence", type: "files", accept: "image", max: 12 },
-      { key: "image_size", label: "Format", type: "select", options: ["square_hd", "square", "portrait_4_3", "portrait_3_2", "portrait_16_9", "landscape_4_3", "landscape_3_2", "landscape_16_9", "landscape_21_9"], default: "portrait_4_3" , compact: true },
+      { key: "image_size", label: "Format", type: "select", options: ["square_hd", "square", "portrait_4_3", "portrait_3_2", "portrait_16_9", "landscape_4_3", "landscape_3_2", "landscape_16_9", "landscape_21_9", "32:9"], default: "portrait_4_3" , compact: true },
     ],
   },
   {
@@ -694,6 +698,30 @@ const VIDEO: ModelDef[] = [
       promptField("Mouvement de caméra cinématique autour du sujet."),
       { key: "image_url", label: "Image de départ", type: "file", accept: "image", required: true },
       durationSel(),
+    ],
+  },
+  {
+    /*
+     * Seedance 2.5 (2026-10-15) : le modele de l'onglet Creation du Studio,
+     * ici en texte-vers-video pour le B-roll genere depuis un swipe. Tarif
+     * releve dans CREATION (studio/config.ts) : 50 credits / s en 720p.
+     */
+    id: "bytedance/seedance-2-5",
+    name: "Seedance 2.5",
+    kind: "video",
+    vendor: "ByteDance",
+    blurb: "Le plus récent : B-roll réaliste depuis un simple texte, 9:16, avec ou sans son.",
+    approxCredits: 300,
+    creditsPerSec: 50,
+    best: true,
+    fields: [
+      promptField("Close-up of hands unboxing a parcel on a kitchen table, morning light, handheld phone footage."),
+      { key: "first_frame_url", label: "Première image (facultatif)", type: "file", accept: "image" },
+      { key: "reference_image_urls", label: "Images de référence", type: "files", accept: "image", max: 9 },
+      resolutionSel(["480p", "720p", "1080p"], "720p"),
+      aspectVid(["9:16", "16:9", "1:1", "adaptive"], "9:16"),
+      { key: "duration", label: "Durée (s)", type: "number", default: 6 , compact: true },
+      { key: "generate_audio", label: "Générer le son", type: "select", options: ["true", "false"], default: "false" , compact: true },
     ],
   },
   {

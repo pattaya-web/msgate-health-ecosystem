@@ -46,6 +46,22 @@ export async function getCredits(): Promise<number> {
   return typeof data === "number" ? data : Number((data as { credits?: number })?.credits ?? 0);
 }
 
+/**
+ * Refus de cadence de KIE (« Your call frequency is too high. Please try
+ * again later. », HTTP 429, « too many requests »…). Vu le 2026-11-17 sur
+ * GPT Image 2 : plusieurs lancements rapprochés, deux cartes rouges avec ce
+ * message alors que la demande était bonne. C'est passager : on retente.
+ */
+export function isRateLimited(msg: string, code?: number): boolean {
+  if (code === 429) return true;
+  return /call frequency|frequency is too high|too many requests|rate limit|try again later/i.test(msg || "");
+}
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Attentes avant de renvoyer la même demande quand KIE refuse la cadence. */
+const CREATE_TASK_BACKOFF_MS = [2_000, 5_000, 10_000];
+
 /** POST /api/v1/jobs/createTask -> taskId */
 export async function createTask(
   model: string,
@@ -54,13 +70,25 @@ export async function createTask(
 ) {
   const body: Record<string, unknown> = { model, input };
   if (callBackUrl) body.callBackUrl = callBackUrl;
-  const data = (await kieFetch("/api/v1/jobs/createTask", {
-    method: "POST",
-    body: JSON.stringify(body),
-  })) as { taskId?: string; task_id?: string };
-  const taskId = data?.taskId || data?.task_id;
-  if (!taskId) throw new KieError("KIE n'a pas renvoye de taskId.");
-  return taskId;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const data = (await kieFetch("/api/v1/jobs/createTask", {
+        method: "POST",
+        body: JSON.stringify(body),
+      })) as { taskId?: string; task_id?: string };
+      const taskId = data?.taskId || data?.task_id;
+      if (!taskId) throw new KieError("KIE n'a pas renvoye de taskId.");
+      return taskId;
+    } catch (e) {
+      const err = e as KieError;
+      // Cadence refusée : quelques secondes de pause, puis la même demande repart.
+      if (attempt < CREATE_TASK_BACKOFF_MS.length && isRateLimited(err.message, err.code)) {
+        await sleep(CREATE_TASK_BACKOFF_MS[attempt]);
+        continue;
+      }
+      throw e;
+    }
+  }
 }
 
 export interface TaskRecord {
@@ -120,19 +148,33 @@ export async function askText(prompt: string, system: string, maxTokens = 8000):
   if (!key) throw new KieError("Aucune cle API KIE configuree.", 401);
   const model = getSettings().kieTextModel;
 
-  const res = await fetch(`${KIE_BASE}/v1/chat/completions`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model,
-      max_tokens: maxTokens,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: prompt },
-      ],
-    }),
-    cache: "no-store",
-  });
+  // Trois minutes maximum : sans borne, un reseau fige laissait « Sortir un
+  // script » tourner a l'infini dans le navigateur.
+  let res: Response;
+  try {
+    res = await fetch(`${KIE_BASE}/v1/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model,
+        max_tokens: maxTokens,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: prompt },
+        ],
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(180_000),
+    });
+  } catch (e) {
+    const name = (e as Error).name;
+    throw new KieError(
+      name === "TimeoutError" || name === "AbortError"
+        ? "Le modele texte KIE n'a pas repondu en 3 minutes. Reessaie dans un instant."
+        : `Impossible de joindre KIE : ${(e as Error).message}`,
+      504,
+    );
+  }
 
   const text = await res.text();
   if (!res.ok) {

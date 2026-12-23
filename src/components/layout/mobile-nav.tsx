@@ -30,7 +30,6 @@ const adminItems = [
 /** L’assistante (Noah) : ses tâches Instagram et les outils Moosha. */
 const assistantItems = [
   { href: "/noah", label: "Tâches", icon: ListChecks },
-  { href: "/moosha/studio", label: "Studio", icon: Clapperboard },
   { href: "/moosha/montage", label: "Montage", icon: Film },
 ];
 

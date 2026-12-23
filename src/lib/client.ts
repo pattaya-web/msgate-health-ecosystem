@@ -4,12 +4,61 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CollectionName } from "./types";
 import { currentWorkspace, workspaceHeaders } from "./workspace";
 
-export async function api<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...init,
-    // L'espace du shop (Moosha…) part avec chaque appel : ses créations restent à part.
-    headers: { "Content-Type": "application/json", ...workspaceHeaders(), ...(init?.headers ?? {}) },
-  });
+/**
+ * Appel JSON vers le serveur.
+ *
+ * `timeoutMs` borne l'attente : au-dela, l'appel echoue avec un message
+ * lisible au lieu de laisser un bouton tourner sans fin quand le serveur ou
+ * le reseau ne repond plus.
+ */
+/**
+ * Appel JSON au serveur.
+ *
+ * `job: true` : la route tourne en tache de fond sur le serveur (voir
+ * lib/bg-jobs). Le premier appel recoit un identifiant, puis on interroge
+ * toutes les 2 s jusqu'a la vraie reponse, rejouee telle quelle. Aucune
+ * requete ne dure plus de quelques secondes : le proxy ne peut plus couper
+ * un traitement long en « Erreur 502 ». `timeoutMs` devient alors la duree
+ * totale acceptee (10 min par defaut).
+ */
+/** Erreur renvoyée par `api` : `gateway` = réponse du proxy sans l'application (redémarrage, connexion coupée). */
+export type ApiError = Error & { status?: number; gateway?: boolean };
+
+export async function api<T>(url: string, init?: RequestInit & { timeoutMs?: number; job?: boolean }): Promise<T> {
+  const { timeoutMs, job, ...rest } = init ?? {};
+  const perCall = job ? 30_000 : timeoutMs;
+  const fetchOnce = async (u: string, opts: RequestInit, signalMs: number | undefined) => {
+    try {
+      return await fetch(u, { ...opts, ...(signalMs ? { signal: AbortSignal.timeout(signalMs) } : {}) });
+    } catch (e) {
+      const name = (e as Error).name;
+      if (name === "TimeoutError" || name === "AbortError") {
+        throw new Error(`Le serveur n'a pas répondu en ${Math.max(1, Math.round((signalMs ?? 0) / 60_000))} min. Réessaie, ou vérifie ta connexion.`);
+      }
+      throw new Error("Connexion au serveur impossible. Vérifie ta connexion et réessaie.");
+    }
+  };
+  let res = await fetchOnce(url, { ...rest, headers: { "Content-Type": "application/json", ...workspaceHeaders(), ...(job ? { "x-bg-job": "1" } : {}), ...(rest.headers ?? {}) } }, perCall);
+  if (job && res.status === 202) {
+    const { jobId } = (await res.json().catch(() => ({}))) as { jobId?: string };
+    if (jobId) {
+      const pollUrl = `${url}${url.includes("?") ? "&" : "?"}job=${encodeURIComponent(jobId)}`;
+      const deadline = Date.now() + (timeoutMs ?? 10 * 60_000);
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        if (Date.now() > deadline) throw new Error("Le traitement n'a pas abouti dans le temps imparti. Réessaie dans un instant.");
+        try {
+          res = await fetchOnce(pollUrl, { method: "GET", cache: "no-store" }, 20_000);
+        } catch {
+          // Coupure passagere (reseau, proxy) : la tache tourne toujours, on reinterroge.
+          continue;
+        }
+        if (res.status === 202) continue;
+        if ([502, 503, 504].includes(res.status) && !(res.headers.get("content-type") ?? "").includes("json")) continue;
+        break;
+      }
+    }
+  }
   const text = await res.text();
   let body: unknown = null;
   try {
@@ -18,8 +67,14 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
     body = null;
   }
   if (!res.ok) {
-    const msg = (body as { error?: string })?.error ?? `Erreur ${res.status}`;
-    throw new Error(msg);
+    const known = (body as { error?: string })?.error;
+    // Pas de corps JSON et 502 / 503 / 504 : la reponse vient du proxy, pas de l'application
+    // (conteneur en cours de redemarrage apres un deploiement, ou requete trop longue pour lui).
+    const gateway = !known && [502, 503, 504].includes(res.status);
+    const err: ApiError = new Error(known ?? (gateway ? `Le serveur a été interrompu (mise à jour en cours ou réponse trop longue, erreur ${res.status}). Réessaie dans une minute.` : `Erreur ${res.status}`));
+    err.status = res.status;
+    err.gateway = gateway;
+    throw err;
   }
   return body as T;
 }
@@ -94,12 +149,12 @@ export function invalidate(name?: CollectionName) {
  */
 export function useCollection<T extends { id: string }>(
   name: CollectionName,
-  opts: { light?: boolean } = {},
+  opts: { light?: boolean; skip?: boolean } = {},
 ) {
   const light = Boolean(opts.light);
-  // Une liste par espace (Studio général, Moosha…) : jamais celle d’un autre shop à l’écran.
-  const ws = currentWorkspace()?.id;
-  const key = `${light ? `${name}:light` : name}${ws ? `@${ws}` : ""}`;
+  /** `skip` : ne rien charger (collection fermée à ce rôle) ; les lignes restent vides. */
+  const skip = Boolean(opts.skip);
+  const key = light ? `${name}:light` : name;
 
   const [rows, setRows] = useState<T[]>(() => (CACHE.get(key) as T[]) ?? []);
   // Deja en cache : rien a attendre, l'ecran s'affiche tout de suite.
@@ -108,17 +163,21 @@ export function useCollection<T extends { id: string }>(
   // Copie persistante : affichee des le montage, en attendant le serveur.
   // (Apres l'hydratation, pour que serveur et client rendent la meme chose.)
   useEffect(() => {
-    if (CACHE.has(key)) return;
+    if (skip || CACHE.has(key)) return;
     const saved = readPersisted(key) as T[] | null;
     if (saved && saved.length) {
       CACHE.set(key, saved);
       setRows(saved);
       setLoading(false);
     }
-  }, [key]);
+  }, [key, skip]);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
+    if (skip) {
+      setLoading(false);
+      return;
+    }
     try {
       const data = await api<T[]>(`/api/data/${name}${light ? "?light=1" : ""}`);
       CACHE.set(key, data);
@@ -130,7 +189,7 @@ export function useCollection<T extends { id: string }>(
     } finally {
       setLoading(false);
     }
-  }, [name, key, light]);
+  }, [name, key, light, skip]);
 
   useEffect(() => {
     void reload();

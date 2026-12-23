@@ -255,9 +255,6 @@ export default function NoahPage() {
         <div className={cn(card, "space-y-2")}>
           <p className="text-[13px] font-semibold">Tes outils</p>
           <div className="grid grid-cols-2 gap-2 text-[13px]">
-            <Link href="/moosha/studio" className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 font-medium hover:bg-slate-100 dark:bg-slate-800/60">
-              <Clapperboard className="h-4 w-4" /> Studio IA
-            </Link>
             <Link href="/moosha/montage" className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 font-medium hover:bg-slate-100 dark:bg-slate-800/60">
               <Film className="h-4 w-4" /> Montage
             </Link>

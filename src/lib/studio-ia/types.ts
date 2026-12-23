@@ -19,6 +19,14 @@ export type VoiceEngine = "elevenlabs-sts" | "kie-tts";
 export type VoiceAmbience = "raw" | "close" | "room" | "far";
 export type Resolution = "720p" | "1080p";
 export type AspectChoice = "original" | "9:16" | "16:9" | "1:1";
+/**
+ * Images par seconde de la vidéo livrée. Les modèles rendent en 24 ou 25 i/s ;
+ * on interpole ensuite (ffmpeg) : « source » = comme la vidéo d'origine (30 ou
+ * 60), vide = la cadence du modèle, sans traitement.
+ */
+export type FpsChoice = "" | "source" | "30" | "60";
+/** Finition en définition : « 1080p » = upscale KIE (1,5 crédit/s) quand la vidéo est en dessous. */
+export type UpscaleChoice = "" | "1080p";
 
 export type StudioJobStatus =
   | "queued"
@@ -68,6 +76,8 @@ export interface TransformRequest {
   resolution: Resolution;
   aspectRatio: AspectChoice;
   variants: number;
+  fps?: FpsChoice;
+  upscale?: UpscaleChoice;
 }
 
 /** Entrée normalisée passée à un provider vidéo. */
@@ -112,6 +122,8 @@ export interface TalkRequest {
 
 /** « Création » : une image de départ + un script → une vidéo où la personne parle, sans rien filmer. */
 export interface CreateRequest {
+  /** Identifiant tiré par le navigateur : renvoyer la même demande ne relance pas une génération (sert de batchId). */
+  requestId?: string;
   startImage: string;
   startImageName?: string;
   /** Photos du produit (0 à 4). Avec, l'image et le produit passent en références. */
@@ -128,17 +140,25 @@ export interface CreateRequest {
   resolution: "480p" | "720p" | "1080p";
   aspectRatio: "9:16" | "16:9" | "1:1" | "adaptive";
   variants: number;
+  fps?: FpsChoice;
+  upscale?: UpscaleChoice;
 }
 
 export interface StudioJob {
   id: string;
   /** Espace de shop (Moosha…) ; absent = Studio général. */
   workspace?: string;
+  /** Élève propriétaire (Studio IA par élève) ; absent = Studio du compte (admin, monteur). */
+  ownerId?: string;
   type: "video-transform" | "talking-photo" | "creation";
   /** Variantes lancées d'un coup : même batchId. */
   batchId: string;
   provider: ProviderId | ExtraEngine;
   requestedProvider: ProviderChoice;
+  /** Modele qui a echoue sans raison avant le repli automatique sur `provider`. */
+  fallbackFrom?: ProviderId;
+  /** Phrase affichee sur la carte : « Genjutsu a échoué, relancé sur Wan Animate ». */
+  fallbackNote?: string;
   transform: TransformType;
   style: StyleId;
 
@@ -184,6 +204,8 @@ export interface StudioJob {
 
   /* --- Photo qui parle (et script de la Création) --- */
   talkText?: string;
+  /** Création : mise en scène extraite d'un prompt complet collé dans le script (caméra, gestes, ambiance). */
+  createDirections?: string;
   talkAudio?: string;
   remoteAudioUrl?: string;
   talkResolution?: "480p" | "720p";
@@ -213,6 +235,23 @@ export interface StudioJob {
   videoOutput: string;
   audioOutput: string;
   finalOutput: string;
+
+  /** Images par seconde demandées pour la vidéo livrée (interpolation après l'assemblage). */
+  fps?: FpsChoice;
+  /** Définition demandée pour la vidéo livrée (upscale KIE avant l'interpolation). */
+  upscale?: UpscaleChoice;
+  /** Cadence réelle de la vidéo livrée quand on l'a traitée ou mesurée (30, 60). */
+  fpsApplied?: number;
+  /** « 1080p » quand la vidéo livrée y est (upscalée ou déjà en HD). */
+  upscaleApplied?: string;
+  /** Vidéo avant finition (upscale, interpolation) : on repart d'elle pour changer ou revenir en arrière. */
+  fpsBaseOutput?: string;
+  /** Finition demandée après coup, en cours : cadence 30, 60 ou 0 (celle du modèle)… */
+  fpsPending?: number;
+  /** … et définition (« 1080p » ou vide). */
+  upscalePending?: UpscaleChoice;
+  /** Une finition ratée garde la vidéo : l'erreur vit à part. */
+  fpsError?: string;
 
   error: string;
   /** Une voix ratée ne détruit pas la vidéo : l'erreur vit à part. */

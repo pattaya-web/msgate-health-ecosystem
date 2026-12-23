@@ -1,11 +1,13 @@
 "use client";
 
+import { DictateButton } from "@/components/studio-ia/Dictate";
+
 /* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, useCollection, useLocalState } from "@/lib/client";
 import { uploadFile } from "@/lib/upload-client";
-import { fmtInt, fmtUsd } from "@/lib/format";
+import { fmtInt, fmtUsdInEur } from "@/lib/format";
 import { TALKING_PHOTO } from "@/lib/studio-ia/config";
 import type { StudioCharacter, StudioJob, TalkRequest, VoiceInfo } from "@/lib/studio-ia/types";
 import { toSupportedImage } from "./MediaField";
@@ -233,6 +235,9 @@ export function TalkingPhoto({ jobs, onQueued }: { jobs: StudioJob[]; onQueued: 
           {mode === "text" ? (
             <>
               <textarea className="textarea" style={{ minHeight: 96 }} placeholder="Le texte exact à dire. Phrases courtes, ponctuation naturelle : les pauses suivent la ponctuation." value={text} onChange={(e) => setText(e.target.value)} disabled={busy} />
+              <div className="flex justify-end -mt-1">
+                <DictateButton onText={(t) => setText((v) => (v ? `${v} ${t}` : t))} disabled={busy} />
+              </div>
               <div className="flex flex-col gap-2 rounded-[10px] p-3" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
                 {voices === null ? (
                   <span className="dim text-[12px]"><span className="spinner" /> Chargement des voix…</span>
@@ -297,11 +302,11 @@ export function TalkingPhoto({ jobs, onQueued }: { jobs: StudioJob[]; onQueued: 
 
       {error && <ErrorNote>{error}</ErrorNote>}
 
-      <div className="flex items-center justify-between gap-3 pt-3 flex-wrap" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className="studio-sticky-actions flex items-center justify-between gap-3 pt-3 flex-wrap" style={{ borderTop: "1px solid var(--border)" }}>
         <span className="dim text-[12px] leading-snug">
           {mode === "text" && text.trim() ? (
             <>
-              <span className="font-medium" style={{ color: "var(--text)" }}>≈ {fmtInt(credits)} crédits</span> · {fmtUsd(credits * 0.005)}
+              <span className="font-medium" style={{ color: "var(--text)" }}>≈ {fmtInt(credits)} crédits</span> · {fmtUsdInEur(credits * 0.005)}
               {variants > 1 && <> · {variants} vidéos</>}
               <br /><span className="opacity-80">InfiniteTalk · ≈ {seconds} s de parole · {resolution} · tarif estimé, plus les caractères ElevenLabs</span>
             </>

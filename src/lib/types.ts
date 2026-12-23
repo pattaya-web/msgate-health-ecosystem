@@ -52,11 +52,42 @@ export interface Generation {
   costTimeSec: number;
   createdAt: string;
   updatedAt: string;
+  /** Propriétaire (Studio par élève sur mvdyprince.fr) ; jamais renseigné ici. */
+  ownerId?: string;
+  /** Nom donné à la création : affiché sur la tuile, sert de nom de fichier et dans le zip. */
+  title?: string;
+  /** « 32:9 » : format obtenu en recadrant le résultat du modèle après coup (lib/studio-ia/wide). */
+  crop?: string;
+  /** Relances automatiques déjà faites après un refus de cadence KIE (lib/studio-ia/relaunch). */
+  relaunches?: number;
+  /** Date ISO de la prochaine relance automatique ; vide quand la tâche KIE est bien en cours. */
+  relaunchAt?: string;
+  /** Résultats recopiés sur le serveur : les liens d'origine chez KIE, qui expirent. */
+  remoteUrls?: string[];
+}
+
+/**
+ * Marqueur de la galerie du Studio : une bande posée entre deux créations
+ * pour se repérer dans la production. Classé avec les générations par `at`.
+ */
+export interface StudioMarker {
+  id: ID;
+  label: string;
+  at: string;
+  createdAt: string;
+}
+
+/** Session vue par le Studio (voir lib/studio-tenant) : ici toujours le compte du CRM. */
+export interface Session {
+  isAdmin: boolean;
+  role: "admin" | "editor" | "student" | "studio";
+  memberId: string;
 }
 
 export interface DB {
   settings: Settings;
   generations: Generation[];
+  studioMarkers: StudioMarker[];
   /* --- Studio : swap vidéo, talking photo, création --- */
   studioJobs: StudioJob[];
   studioCharacters: StudioCharacter[];

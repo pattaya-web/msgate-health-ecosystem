@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { uploadToKie, KieError } from "@/lib/kie";
+import { scopeError, studioScope, withScope } from "@/lib/studio-tenant";
 
 export const dynamic = "force-dynamic";
 /** Une vidéo de rush peut être longue à monter : on laisse largement le temps. */
@@ -16,6 +17,15 @@ const MAX_BYTES = 100 * 1024 * 1024;
  * qui purge au bout de trois jours.
  */
 export async function POST(req: NextRequest) {
+  // Eleve : le fichier part sur le stockage KIE avec SA cle, rien ne reste ici.
+  let scope;
+  try {
+    scope = studioScope(req);
+  } catch (e) {
+    const { error, status } = scopeError(e);
+    return NextResponse.json({ error }, { status });
+  }
+
   let form: FormData;
   try {
     form = await req.formData();
@@ -35,7 +45,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const url = await uploadToKie(file);
+    const url = await withScope(scope, () => uploadToKie(file, scope.ownerId ? `${scope.member ? "studio" : "eleve"}-${scope.ownerId}` : "princexd"));
     return NextResponse.json({ url, name: file.name, size: file.size });
   } catch (e) {
     const err = e as KieError;

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { inWorkspace, workspaceFromRequest } from "@/lib/workspace";
-import { getTask, KieError } from "@/lib/kie";
-import { readDB, writeDB } from "@/lib/db";
+import { getTask, isRateLimited, KieError } from "@/lib/kie";
+import { readDB, withKieKey, writeDB } from "@/lib/db";
+import { keyForOwner, ownGenerations, scopeError, studioScope } from "@/lib/studio-tenant";
+import { relaunchAllDue, relaunchNow, relaunchPending, scheduleRelaunch } from "@/lib/studio-ia/relaunch";
+import { applyWideCrop } from "@/lib/studio-ia/wide";
+import { keepPending } from "@/lib/studio-ia/keep-results";
 import { warmThumb } from "@/lib/thumbs";
 import { autosaveGeneration } from "@/lib/drive/autosave";
 
@@ -22,29 +25,56 @@ export async function GET(req: NextRequest) {
    * Le dock ne rediffusait rien, la case restait sur le chrono jusqu'a F5.
    */
   const wantList = req.nextUrl.searchParams.get("list") === "1";
-  const db = readDB();
-  const pending = db.generations.filter(
-    (g) => (one ? g.taskId === one : g.state !== "success" && g.state !== "fail"),
-  );
-  if (!pending.length) {
-    return NextResponse.json(
-      wantList
-        ? { updated: [], remaining: 0, generations: db.generations.filter((g) => inWorkspace(g, workspaceFromRequest(req))).slice(0, 60) }
-        : { updated: [], remaining: 0 },
-    );
+  // Chacun ne sonde et ne voit que ses generations (eleve : les siennes, avec sa cle).
+  let scope;
+  try {
+    scope = studioScope(req);
+  } catch (e) {
+    const { error, status } = scopeError(e);
+    return NextResponse.json({ error }, { status });
   }
-
+  const db = readDB();
+  const mine = ownGenerations(db, scope.ownerId);
   const updated: string[] = [];
   let changed = false;
+
+  // Refus de cadence KIE : les relances programmées dont l'heure est venue repartent ici.
+  const relaunched = await relaunchAllDue(db, mine);
+  if (relaunched.length) {
+    changed = true;
+    for (const g of relaunched) updated.push(g.taskId);
+  }
+
+  // Une génération en attente de relance n'a pas encore de tâche à sonder.
+  const pending = mine.filter(
+    (g) => (one ? g.taskId === one : g.state !== "success" && g.state !== "fail" && !relaunchPending(g)),
+  );
+  if (!pending.length) {
+    if (changed) writeDB(db);
+    keepPending(mine);
+    const remaining = mine.filter((g) => g.state !== "success" && g.state !== "fail").length;
+    return NextResponse.json(
+      wantList || changed
+        ? { updated, remaining, generations: mine.slice(0, 60) }
+        : { updated, remaining },
+    );
+  }
   // Les taches sont interrogees en parallele : en serie, douze appels de
   // 300 ms depassaient l'intervalle de sondage et empilaient les requetes.
   const batch = pending.slice(0, 12);
-  const results = await Promise.allSettled(batch.map((gen) => getTask(gen.taskId)));
+  const results = await Promise.allSettled(
+    batch.map((gen) => {
+      const key = keyForOwner(db, gen.ownerId);
+      return key ? withKieKey(key, () => getTask(gen.taskId)) : getTask(gen.taskId);
+    }),
+  );
   for (const [i, gen] of batch.entries()) {
     const r = results[i];
     if (r.status === "rejected") {
       // Une tâche qui échoue à répondre ne doit pas bloquer les autres.
       const msg = (r.reason as KieError)?.message ?? String(r.reason);
+      // Cadence de sondage refusée : rien à noter, le tour suivant repassera.
+      if (isRateLimited(msg, (r.reason as KieError)?.code)) continue;
       if (gen.failMsg !== msg) {
         gen.failMsg = msg;
         changed = true;
@@ -63,9 +93,11 @@ export async function GET(req: NextRequest) {
     changed = true;
     gen.state = rec.state;
     gen.resultUrls = rec.resultUrls;
-    for (const u of rec.resultUrls ?? []) warmThumb(u);
+    // Format 32:9 demandé : recadrage avant d'exposer le résultat.
+    await applyWideCrop(gen);
+    for (const u of gen.resultUrls ?? []) warmThumb(u);
     // Génération réussie : copie automatique dans le Drive (une seule fois, avant que le lien Kie n'expire).
-    if (rec.state === "success") autosaveGeneration(gen);
+    if (gen.state === "success") autosaveGeneration(gen);
     gen.creditsConsumed = rec.creditsConsumed;
     gen.failMsg = rec.failMsg;
     gen.progress = rec.progress;
@@ -84,10 +116,39 @@ export async function GET(req: NextRequest) {
       );
     }
     gen.updatedAt = new Date().toISOString();
+    // Échec passager (cadence) : la même tâche sera reposée un peu plus tard.
+    if (rec.state === "fail") scheduleRelaunch(gen, rec.failMsg);
     updated.push(gen.taskId);
   }
   if (changed) writeDB(db);
+  // Les réussites encore hébergées chez KIE sont recopiées sur le serveur avant que le lien n'expire.
+  keepPending(mine);
 
-  const remaining = db.generations.filter((g) => g.state !== "success" && g.state !== "fail").length;
-  return NextResponse.json({ updated, remaining, generations: db.generations.filter((g) => inWorkspace(g, workspaceFromRequest(req))).slice(0, 60) });
+  const remaining = mine.filter((g) => g.state !== "success" && g.state !== "fail").length;
+  return NextResponse.json({ updated, remaining, generations: mine.slice(0, 60) });
+}
+
+/**
+ * Relance à la main une génération en échec (bouton « Relancer » de la
+ * tuile) : même modèle, mêmes entrées, nouvelle tâche KIE tout de suite.
+ */
+export async function POST(req: NextRequest) {
+  let scope;
+  try {
+    scope = studioScope(req);
+  } catch (e) {
+    const { error, status } = scopeError(e);
+    return NextResponse.json({ error }, { status });
+  }
+  const { id } = (await req.json().catch(() => ({}))) as { id?: string };
+  const db = readDB();
+  const gen = ownGenerations(db, scope.ownerId).find((g) => g.id === id);
+  if (!gen) return NextResponse.json({ error: "Génération introuvable." }, { status: 404 });
+  if (gen.state !== "fail") return NextResponse.json({ error: "Cette génération n'est pas en échec." }, { status: 409 });
+  gen.relaunches = 0;
+  await relaunchNow(db, gen);
+  writeDB(db);
+  // 422 et non 502 : derrière Cloudflare, un 502 est remplacé par sa page HTML et le message se perd.
+  if (gen.state === "fail") return NextResponse.json({ error: gen.failMsg || "KIE a refusé la relance." }, { status: 422 });
+  return NextResponse.json(gen);
 }

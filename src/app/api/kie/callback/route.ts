@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readDB, writeDB } from "@/lib/db";
 import { onProviderCallback } from "@/lib/studio-ia/jobs";
+import { scheduleRelaunch } from "@/lib/studio-ia/relaunch";
+import { applyWideCrop } from "@/lib/studio-ia/wide";
 import { warmThumb } from "@/lib/thumbs";
+import { keepResults } from "@/lib/studio-ia/keep-results";
 import { autosaveGeneration } from "@/lib/drive/autosave";
 
 export const dynamic = "force-dynamic";
@@ -36,12 +39,20 @@ export async function POST(req: NextRequest) {
 
   gen.state = (data.state as typeof gen.state) ?? "success";
   gen.resultUrls = urls;
-  for (const u of urls) warmThumb(u);
+  // Format 32:9 demandé : recadrage avant d'exposer le résultat.
+  await applyWideCrop(gen);
+  for (const u of gen.resultUrls) warmThumb(u);
   gen.failMsg = data.failMsg ?? "";
   gen.creditsConsumed = Number(data.creditsConsumed ?? gen.creditsConsumed);
   gen.updatedAt = new Date().toISOString();
+  // Refus de cadence KIE : la même tâche sera reposée par le sondage un peu plus tard.
+  if (gen.state === "fail") scheduleRelaunch(gen, gen.failMsg);
   writeDB(db);
-  if (gen.state === "success") autosaveGeneration(gen);
+  if (gen.state === "success") {
+    autosaveGeneration(gen);
+    // Copie sur le serveur : le lien KIE expire en quelques jours.
+    keepResults(gen);
+  }
 
   return NextResponse.json({ ok: true });
 }

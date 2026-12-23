@@ -1,16 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
-import { countByStatus, createJobs, deleteJob, JobError, tagJobs, tick } from "@/lib/studio-ia/jobs";
-import { inWorkspace, workspaceFromRequest } from "@/lib/workspace";
+import { countByStatus, createJobs, deleteJob, JobError, tick } from "@/lib/studio-ia/jobs";
+import { scopeError, studioScope, type StudioScope } from "@/lib/studio-tenant";
 import type { TransformRequest } from "@/lib/studio-ia/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-/** Liste + un tour de file : c'est ce sondage qui fait avancer les jobs. */
+/**
+ * Périmètre du demandeur : l'admin et le monteur voient les jobs du compte,
+ * un élève seulement les siens (et uniquement s'il a posé sa clé KIE).
+ */
+function scoped(req: NextRequest): StudioScope | NextResponse {
+  try {
+    return studioScope(req);
+  } catch (e) {
+    const { error, status } = scopeError(e);
+    return NextResponse.json({ error }, { status });
+  }
+}
+
+/** Liste + un tour de file : c'est ce sondage qui fait avancer les jobs (de tout le monde). */
 export async function GET(req: NextRequest) {
-  // Chaque espace (Studio général, Moosha…) ne voit que ses rendus ; la file, elle, avance pour tous.
-  const ws = workspaceFromRequest(req);
-  const jobs = (await tick()).filter((job) => inWorkspace(job, ws));
+  const scope = scoped(req);
+  if (scope instanceof NextResponse) return scope;
+  const all = await tick();
+  const jobs = all.filter((j) => (j.ownerId ?? "") === scope.ownerId);
   /*
    * `providerInput` (la requete brute envoyee au fournisseur) pesait la
    * moitie de la liste et l'interface ne la lit jamais : 190 Ko par sondage
@@ -25,10 +39,12 @@ export async function GET(req: NextRequest) {
  * chez le fournisseur et la génération tournent en arrière-plan.
  */
 export async function POST(req: NextRequest) {
+  const scope = scoped(req);
+  if (scope instanceof NextResponse) return scope;
   const body = (await req.json().catch(() => null)) as TransformRequest | null;
   if (!body) return NextResponse.json({ error: "Requête illisible." }, { status: 400 });
   try {
-    const jobs = tagJobs(createJobs(body), workspaceFromRequest(req)?.id);
+    const jobs = createJobs(body, scope.ownerId);
     // Coup de pouce immédiat : pas besoin d'attendre le prochain sondage.
     void tick();
     return NextResponse.json({ jobs });
@@ -39,7 +55,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const scope = scoped(req);
+  if (scope instanceof NextResponse) return scope;
   const id = req.nextUrl.searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id manquant" }, { status: 400 });
-  return NextResponse.json({ ok: deleteJob(id) });
+  return NextResponse.json({ ok: deleteJob(id, scope.ownerId) });
 }

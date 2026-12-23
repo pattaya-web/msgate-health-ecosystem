@@ -162,7 +162,8 @@ function StudioLine({ job }: { job: StudioJob }) {
   );
 }
 
-export function JobsDock() {
+/** `studioJobs` : sonder aussi la file du Swap video (faux pour un eleve, qui n'y a pas acces). */
+export function JobsDock({ studioJobs = true }: { studioJobs?: boolean } = {}) {
   const [jobs, setJobs] = useState<Generation[]>([]);
   const [history, setHistory] = useState<Generation[]>([]);
   const [studio, setStudio] = useState<StudioJob[]>([]);
@@ -213,7 +214,7 @@ export function JobsDock() {
       } catch {
         // Coupure reseau ponctuelle : on retentera au prochain tour.
       }
-      try {
+      if (studioJobs) try {
         // Le meme appel fait avancer la file du Swap video cote serveur.
         // Premier tour juste apres l'appel initial de la page Studio : on reprend sa liste.
         const body = await fetchStudioJobs(2000);
@@ -225,7 +226,7 @@ export function JobsDock() {
             window.dispatchEvent(new CustomEvent(STUDIO_JOBS_EVENT, { detail: body.jobs }));
             setStudio(body.jobs.filter((j) => ACTIVE_STATUSES.includes(j.status)));
           }
-          if (body.jobs.some((j) => ACTIVE_STATUSES.includes(j.status))) active = true;
+          if (body.jobs.some((j) => ACTIVE_STATUSES.includes(j.status) || typeof j.fpsPending === "number")) active = true;
         }
       } catch {
         // Idem : on retentera.

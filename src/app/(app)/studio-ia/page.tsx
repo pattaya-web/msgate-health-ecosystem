@@ -1,9 +1,12 @@
 "use client";
 
+import { DictateButton } from "@/components/studio-ia/Dictate";
+
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { workspaceFromPath } from "@/lib/workspace";
 import { api, useCollection, useLocalState } from "@/lib/client";
+import { setUploadViaKie } from "@/lib/upload-client";
+import { useSession } from "@/lib/studio-ia/session-client";
 import { getModel, MODELS, modelsOfKind, type ModelDef, type ModelKind } from "@/lib/models";
 import {
   Card,
@@ -27,15 +30,17 @@ const TalkingPhoto = dynamic(() => import("@/components/studio-ia/TalkingPhoto")
 const VideoCreate = dynamic(() => import("@/components/studio-ia/VideoCreate").then((m) => m.VideoCreate), { ssr: false });
 import { ACTIVE_STATUSES, type StudioJob } from "@/lib/studio-ia/types";
 import { MediaField } from "@/components/studio-ia/MediaField";
-import { AvatarBoard } from "@/components/studio-ia/AvatarBoard";
 import { ElementField, ELEMENT_NAME, EMPTY_ELEMENT, type ElementValue } from "@/components/studio-ia/ElementField";
 import { SkPage } from "@/components/studio-ia/Skeleton";
+import { StudioQuickPrompts } from "@/components/studio-ia/StudioQuickPrompts";
 import { fetchStudioJobs, GENERATIONS_EVENT, JobsDock, readStudioJobsCache, STUDIO_JOBS_EVENT } from "@/components/studio-ia/JobsDock";
+import { duration, estimateSec, fmtInt, fmtUsdInEur, label, relative } from "@/lib/format";
+import type { Generation, StudioMarker } from "@/lib/types";
 // Styles du Studio, limités au conteneur `.studio-ia` : la page les porte, le reste de l'application garde sa charte.
 import "./studio-ia.css";
-import { duration, estimateSec, fmtInt, fmtUsd, label, relative } from "@/lib/format";
-import type { Generation } from "@/lib/types";
 import { ThumbImg, VideoThumb } from "@/components/studio-ia/MediaThumb";
+import { ZipDownloadButton } from "@/components/studio-ia/ZipDownload";
+import { DEFAULT_GALLERY_VIEW, GalleryViewMenu, parseRatio, StudioGallery, type GalleryItem, type GalleryView } from "@/components/studio-ia/StudioGallery";
 
 const CREDIT_USD = 0.005;
 
@@ -88,9 +93,75 @@ function StudioInner() {
   // « Création » : image de depart + script → video Seedance avec la voix, sans rien filmer.
   const [createTab, setCreateTab] = useState(false);
   /* Monteur : un rappel des trois gestes du swap, qu'il peut fermer. */
-  // Pas de rôles ici : le Studio est ouvert au propriétaire, le guide du monteur n'a pas lieu d'être.
-  const isEditor = false;
+  const { session } = useSession();
+  const isEditor = session?.role === "editor";
+  /*
+   * Eleve (Studio IA par eleve) ou membre Studio IA (acces Studio seul) : sur sa
+   * cle KIE ; pas de swap de visage, de voix, de photo qui parle ni de dictee
+   * (cles du compte : ElevenLabs, OpenAI).
+   */
+  const isMember = session?.role === "studio";
+  const isStudent = session?.role === "student" || isMember;
+  /*
+   * Marqueurs de la galerie (admin) : une bande « ça commence là / ça
+   * termine là » posée entre deux créations pour se repérer dans la
+   * production, puis enlevée. Rangés avec les générations par date.
+   */
+  const markers = useCollection<StudioMarker>("studioMarkers", { skip: isStudent || !session });
+  const addMarker = async (at: string, label?: string) => {
+    const when = new Date(at);
+    const stamp = when.toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    try {
+      await markers.create({ label: label ?? `Marqueur · ${stamp}`, at });
+      toast("Marqueur posé. Clique sur son nom pour le renommer.");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
+  };
+  // Élève : les fichiers du Swap et de la Création partent sur le stockage KIE avec sa clé.
+  useEffect(() => {
+    setUploadViaKie(isStudent);
+    return () => setUploadViaKie(false);
+  }, [isStudent]);
   const [guideClosed, setGuideClosed] = useLocalState("studio-editor-guide-closed", false);
+  /* Onglets à côté du titre (admin) : le Studio, ou les prompts à copier-coller. */
+  const [topTabRaw, setTopTab] = useLocalState<"studio" | "prompts">("studio-top-tab", "studio");
+  const topTab = session?.isAdmin ? topTabRaw : "studio";
+  /* Panneau flottant replie sur sa ligne d'onglets : la galerie en entier. */
+  const [dockMin, setDockMin] = useLocalState("studio-dock-min", false);
+  /*
+   * Telephone : la bulle « Assistant » occupe le coin bas droit, exactement
+   * la ou se trouve « Générer ». Tant que le formulaire est deplie, le CSS la
+   * retire (body.studio-dock-open) ; « ▾ Réduire » la fait revenir.
+   */
+  const dockRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    document.body.classList.add("studio-page");
+    return () => {
+      document.body.classList.remove("studio-page");
+      document.body.style.removeProperty("--studio-dock-h");
+    };
+  }, []);
+  useEffect(() => {
+    const cls = "studio-dock-open";
+    document.body.classList.toggle(cls, !dockMin);
+    return () => document.body.classList.remove(cls);
+  }, [dockMin]);
+  /*
+   * Replie, le panneau laisse une barre en bas : les boutons flottants
+   * (« Assistant », TODO) se posent juste au-dessus, sinon ils recouvrent
+   * « ▴ Ouvrir » et le formulaire ne se rouvre plus.
+   */
+  useEffect(() => {
+    const el = dockRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const publish = () =>
+      document.body.style.setProperty("--studio-dock-h", `${Math.round(el.getBoundingClientRect().height)}px`);
+    publish();
+    const ro = new ResizeObserver(publish);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [modelId, setModelId] = useState(() => firstOfKind("image").id);
   const [input, setInput] = useState<Record<string, unknown>>(() => defaultsFor(firstOfKind("image")));
   const [swap, setSwap] = useState(false);
@@ -104,6 +175,8 @@ function StudioInner() {
   const [jobPreview, setJobPreview] = useState<string | null>(null);
   const [voiceJob, setVoiceJob] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "running" | "done" | "failed">("all");
+  /* Photos ou vidéos seulement (les jobs Swap / Création sont des vidéos). */
+  const [mediaFilter, setMediaFilter] = useLocalState<"all" | "image" | "video">("studio-gallery-media", "all");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -140,7 +213,7 @@ function StudioInner() {
     if (seeded.current) return;
     const prompt = params.get("prompt");
     const wanted = params.get("kind");
-    if (wanted === "talk") {
+    if (wanted === "talk" && !isStudent) {
       setTalkTab(true);
     } else if (wanted === "create") {
       setCreateTab(true);
@@ -174,6 +247,29 @@ function StudioInner() {
     setSwap(false);
     setModelId(first.id);
     setInput((prev) => ({ ...defaultsFor(first), prompt: carryPrompt(prev.prompt, model, first) }));
+  };
+
+  /* Renommer une créa : affiché tout de suite, enregistré en fond, remis si le serveur refuse. */
+  const rename = async (id: string, title: string) => {
+    const before = rows.find((g) => g.id === id)?.title;
+    setRows((prev) => prev.map((g) => (g.id === id ? { ...g, title } : g)));
+    try {
+      await api("/api/data/generations", { method: "PATCH", body: JSON.stringify({ id, title }) });
+    } catch (e) {
+      setRows((prev) => prev.map((g) => (g.id === id ? { ...g, title: before } : g)));
+      toast((e as Error).message, "err");
+    }
+  };
+
+  /* Relancer une créa en échec : même modèle, mêmes entrées, nouvelle tâche KIE. */
+  const relaunch = async (id: string) => {
+    try {
+      const gen = await api<Generation>("/api/kie/task", { method: "POST", body: JSON.stringify({ id }) });
+      setRows((prev) => prev.map((g) => (g.id === id ? gen : g)));
+      toast("Génération relancée. Le résultat arrive dans la galerie.");
+    } catch (e) {
+      toast((e as Error).message, "err");
+    }
   };
 
   /**
@@ -266,8 +362,22 @@ function StudioInner() {
    */
   useEffect(() => {
     const onJobs = (e: Event) => {
-      const rows = (e as CustomEvent<Generation[]>).detail;
-      if (Array.isArray(rows)) setRows(rows);
+      const fresh = (e as CustomEvent<Generation[]>).detail;
+      if (!Array.isArray(fresh)) return;
+      /*
+       * Le dock ne diffuse que les 60 dernières générations : on les fusionne
+       * dans la liste complète au lieu de la remplacer. Avant, dès qu'un rendu
+       * tournait, la galerie se réduisait à ces 60 tuiles et toutes les créas
+       * plus anciennes « disparaissaient » jusqu'au prochain rechargement
+       * (vu le 2026-11-17 : seules les S47 du jour restaient).
+       */
+      setRows((prev) => {
+        const byId = new Map(fresh.map((g) => [g.id, g]));
+        const merged = prev.map((g) => byId.get(g.id) ?? g);
+        const known = new Set(prev.map((g) => g.id));
+        const added = fresh.filter((g) => !known.has(g.id));
+        return added.length ? [...added, ...merged].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : merged;
+      });
     };
     window.addEventListener(GENERATIONS_EVENT, onJobs);
     return () => window.removeEventListener(GENERATIONS_EVENT, onJobs);
@@ -297,6 +407,8 @@ function StudioInner() {
 
   const jobActions = useMemo<JobActions>(
     () => ({
+      // Studio d'un élève : pas de voix ElevenLabs (clés du compte).
+      student: isStudent,
       onOpen: (j) => setJobPreview(j.id),
       onRedo: (j) => {
         setKind("swap");
@@ -331,6 +443,16 @@ function StudioInner() {
           toast((e as Error).message, "err");
         }
       },
+      onFinish: async (j, wish) => {
+        try {
+          const r = await api<{ job: StudioJob }>(`/api/studio-ia/jobs/${j.id}/fps`, { method: "POST", body: JSON.stringify(wish) });
+          setJobs((prev) => prev.map((x) => (x.id === r.job.id ? r.job : x)));
+          const what = [wish.upscale, wish.fps ? `${wish.fps} i/s` : ""].filter(Boolean).join(" · ");
+          toast(what ? `Finition ${what} lancée : quelques minutes, la vidéo actuelle reste dispo.` : "Retour à la vidéo d'origine.");
+        } catch (e) {
+          toast((e as Error).message, "err");
+        }
+      },
       onDelete: async (j) => {
         if (!window.confirm("Supprimer ce résultat ?")) return;
         setJobs((prev) => prev.filter((x) => x.id !== j.id));
@@ -338,7 +460,7 @@ function StudioInner() {
         await api(`/api/studio-ia/jobs?id=${encodeURIComponent(j.id)}`, { method: "DELETE" }).catch((e: Error) => toast(e.message, "err"));
       },
     }),
-    [toast],
+    [toast, isStudent],
   );
 
   const jobCounts = useMemo(() => {
@@ -352,21 +474,51 @@ function StudioInner() {
     return c;
   }, [jobs]);
 
-  /* Galerie unifiee : jobs de swap et generations classiques, du plus recent au plus ancien. */
-  /* 24 tuiles d'abord : une galerie de 200 rendus ne charge pas 200 vignettes d'un coup. */
-  const PAGE = 24;
-  const [shown, setShown] = useState(PAGE);
-  useEffect(() => setShown(PAGE), [filter]);
+  /*
+   * Galerie unifiee : jobs de swap et generations classiques, du plus recent au
+   * plus ancien, toutes sur la page (chargees au fil du defilement, voir
+   * StudioGallery). Le format annonce par les reglages dessine la tuile avant
+   * meme que l'image arrive.
+   */
+  const [view, setView] = useLocalState<GalleryView>("studio-gallery-view", DEFAULT_GALLERY_VIEW);
   const gallery = useMemo(() => {
-    type Item = { at: string; job?: StudioJob; gen?: Generation };
+    type Item = GalleryItem & { job?: StudioJob; gen?: Generation };
     const genState = (g: Generation) => (g.state === "success" ? "done" : g.state === "fail" ? "failed" : "running");
     const jobState = (j: StudioJob) => (j.status === "completed" ? "done" : j.status === "failed" ? "failed" : "running");
+    const genRatio = (g: Generation) => {
+      const i = (g.input ?? {}) as Record<string, unknown>;
+      return parseRatio(i.aspect_ratio) ?? parseRatio(i.image_size) ?? parseRatio(i.aspectRatio) ?? parseRatio(i.size);
+    };
     const items: Item[] = [
-      ...jobs.filter((j) => filter === "all" || jobState(j) === filter).map((j) => ({ at: j.createdAt, job: j })),
-      ...rows.filter((g) => filter === "all" || genState(g) === filter).map((g) => ({ at: g.createdAt, gen: g })),
+      ...jobs
+        .filter((j) => (filter === "all" || jobState(j) === filter) && mediaFilter !== "image")
+        .map((j) => ({ key: `job:${j.id}`, at: j.createdAt, ratio: parseRatio(j.aspectRatio), settled: j.status === "completed" && !!(j.finalOutput || j.videoOutput), job: j })),
+      ...rows
+        .filter((g) => (filter === "all" || genState(g) === filter) && (mediaFilter === "all" || g.kind === mediaFilter))
+        .map((g) => ({ key: `gen:${g.id}`, at: g.createdAt, ratio: genRatio(g), settled: g.state === "success" && !!g.resultUrls[0], gen: g })),
+      // Marqueurs : une bande entre deux créations, classée à sa date.
+      ...markers.rows.map((m) => ({
+        key: `marker:${m.id}`,
+        at: m.at,
+        ratio: null,
+        settled: true,
+        divider: {
+          label: m.label,
+          count: 0,
+          onRename: (label: string) => void markers.patch(m.id, { label }).catch((e: Error) => toast(e.message, "err")),
+          onRemove: () => void markers.destroy(m.id).catch((e: Error) => toast(e.message, "err")),
+        },
+      })),
     ];
-    return items.sort((a, b) => b.at.localeCompare(a.at));
-  }, [jobs, rows, filter]);
+    items.sort((a, b) => b.at.localeCompare(a.at));
+    // Chaque marqueur compte les créations en dessous de lui, jusqu'au suivant.
+    let current: Item["divider"] | undefined;
+    for (const it of items) {
+      if (it.divider) current = it.divider;
+      else if (current) current.count++;
+    }
+    return items;
+  }, [jobs, rows, filter, mediaFilter, markers, toast]);
   const previewedJob = jobs.find((j) => j.id === jobPreview) ?? null;
   const voicePickedJob = jobs.find((j) => j.id === voiceJob) ?? null;
 
@@ -428,64 +580,22 @@ function StudioInner() {
     }
   };
 
-  // Le même Studio, ouvert dans l'espace d'un shop (/moosha/studio) : titre et créations de ce shop seulement.
-  const workspace = workspaceFromPath(pathname ?? "");
-
-  /*
-   * Avatar du shop → photo de référence en un clic : l'image est envoyée comme
-   * un fichier collé (URL fraîche), puis posée dans le premier champ photo du
-   * modèle affiché, ou du premier modèle image si celui-ci n'en a pas.
-   */
-  const applyAvatar = async (src: string, name: string) => {
-    const isPhoto = (f: (typeof model.fields)[number]) =>
-      (f.type === "file" || f.type === "files") && (f.accept ?? "image") === "image" && !f.hidden;
-    const stay = kind !== "swap" && !talkTab && !createTab && !swap && model.fields.some(isPhoto);
-    const target = stay ? model : firstOfKind("image");
-    const field = target.fields.find(isPhoto);
-    if (!field) {
-      toast("Aucun champ photo dans ce modèle.", "err");
-      return;
-    }
-    let url: string;
-    try {
-      const blob = await (await fetch(src)).blob();
-      const form = new FormData();
-      form.append("file", new File([blob], name, { type: blob.type || "image/png" }), name);
-      const res = await fetch("/api/kie/upload", { method: "POST", body: form });
-      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!res.ok || !body.url) throw new Error(body.error ?? `Erreur ${res.status}`);
-      url = body.url;
-    } catch (e) {
-      toast(`Envoi de l'avatar impossible : ${(e as Error).message}`, "err");
-      return;
-    }
-    setTalkTab(false);
-    setCreateTab(false);
-    setSwap(false);
-    if (!stay) {
-      setKind("image");
-      setModelId(target.id);
-    }
-    setInput((prev) => {
-      const base = stay ? prev : { ...defaultsFor(target), prompt: carryPrompt(prev.prompt, model, target) };
-      const current = base[field.key];
-      const value =
-        field.type === "files"
-          ? [...(Array.isArray(current) ? (current as string[]) : []), url].slice(-(field.max ?? 4))
-          : url;
-      return { ...base, [field.key]: value };
-    });
-    setMediaNonce((n) => n + 1);
-    toast("Avatar ajouté en photo de référence : écris ton prompt et lance.");
-    // Le formulaire est sous les résultats : on y descend, comme pour « Réutiliser ».
-    window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
-  };
-  const studioTitle = workspace ? `Studio IA · ${workspace.label}` : "Studio IA";
-
   return (
     <>
       <PageHeader
-        title={studioTitle}
+        title="Studio IA"
+        titleAside={
+          session?.isAdmin ? (
+            <Tabs
+              value={topTab}
+              onChange={setTopTab}
+              options={[
+                { value: "studio", label: "Studio" },
+                { value: "prompts", label: "Prompts" },
+              ]}
+            />
+          ) : undefined
+        }
         actions={
           <>
             {pending.length > 0 && (
@@ -498,8 +608,16 @@ function StudioInner() {
         }
       />
 
-      <div className="flex flex-col gap-4">
-        {workspace?.avatars?.length ? <AvatarBoard avatars={workspace.avatars} onUse={applyAvatar} /> : null}
+      {topTab === "prompts" && <StudioQuickPrompts />}
+      {/* Caché plutôt que démonté : le formulaire en cours reste rempli en revenant. */}
+      <div className="flex flex-col gap-4" style={topTab === "prompts" ? { display: "none" } : undefined}>
+        {isStudent && !isMember && (
+          <div className="rounded-[10px] px-3.5 py-2.5 text-[12.5px] leading-relaxed" style={{ background: "color-mix(in srgb, var(--accent) 8%, transparent)", border: "1px solid color-mix(in srgb, var(--accent) 25%, transparent)" }}>
+            <strong>Ton Studio.</strong> Image, Vidéo, Swap vidéo et Création tournent sur ta clé KIE (tes crédits) et toi seul vois tes résultats. Les prompts sont sur la page{" "}
+            <a href="/formation/creatives" className="underline">Créatives</a> : Claude t&apos;écrit le prompt, tu le colles ici avec ton image de référence. Clé et solde :{" "}
+            <a href="/formation/studio" className="underline">Studio IA</a>.
+          </div>
+        )}
         <Card
           title="Résultats"
           subtitle={
@@ -522,6 +640,12 @@ function StudioInner() {
                 >
                   Tout
                 </button>
+                <ZipDownloadButton
+                  className="btn btn-sm btn-primary"
+                  files={rows
+                    .filter((g) => picked.has(g.id) && g.state === "success")
+                    .flatMap((g) => g.resultUrls.map((url) => ({ url, name: fileName(g) })))}
+                />
                 <button
                   className="btn btn-sm btn-danger"
                   onClick={() => {
@@ -535,82 +659,133 @@ function StudioInner() {
                 </button>
               </>
             ) : (
-              <Tabs
-                value={filter}
-                onChange={setFilter}
-                options={[
-                  { value: "all", label: "Toutes" },
-                  { value: "running", label: "En cours" },
-                  { value: "done", label: "Terminées" },
-                  { value: "failed", label: "Échec" },
-                ]}
-              />
+              <>
+                {!isStudent && (
+                  <button
+                    className="btn btn-sm"
+                    title="Poser un marqueur en haut de la galerie (début ou fin d'un batch). Le drapeau d'une tuile le pose juste au-dessus d'elle."
+                    onClick={() => void addMarker(new Date().toISOString())}
+                  >
+                    ⚑ Marqueur
+                  </button>
+                )}
+                <Tabs
+                  value={mediaFilter}
+                  onChange={setMediaFilter}
+                  options={[
+                    { value: "all", label: "Tout" },
+                    { value: "image", label: "Photos" },
+                    { value: "video", label: "Vidéos" },
+                  ]}
+                />
+                <Tabs
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    { value: "all", label: "Toutes" },
+                    { value: "running", label: "En cours" },
+                    { value: "done", label: "Terminées" },
+                    { value: "failed", label: "Échec" },
+                  ]}
+                />
+                <GalleryViewMenu view={view} onChange={setView} />
+              </>
             )
           }
         >
           {!gallery.length ? (
-            <Empty>{filter === "all" ? "Rien de généré pour l'instant. Lance ta première génération ci-dessous." : "Rien dans ce filtre."}</Empty>
+            <Empty>{filter === "all" && mediaFilter === "all" ? "Rien de généré pour l'instant. Lance ta première génération ci-dessous." : "Rien dans ce filtre."}</Empty>
           ) : (
-            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8 gap-2 p-3">
-              {gallery.slice(0, shown).map((it) =>
-                it.job ? (
-                  <StudioJobCard key={it.job.id} job={it.job} actions={jobActions} />
-                ) : it.gen ? (
-                <GenerationCard
-                  key={it.gen.id}
-                  gen={it.gen}
-                  eta={etaByModel.get(it.gen.model) ?? null}
-                  picking={picking}
-                  picked={picked.has(it.gen.id)}
-                  onPick={() =>
-                    setPicked((prev) => {
-                      const next = new Set(prev);
-                      if (next.has(it.gen!.id)) next.delete(it.gen!.id);
-                      else next.add(it.gen!.id);
-                      return next;
-                    })
-                  }
-                  onOpen={() => setPreview(it.gen!.id)}
-                />
-                ) : null,
-              )}
-            </div>
-          )}
-          {gallery.length > shown && (
-            <div className="px-3 pb-3 flex justify-center">
-              <button type="button" className="btn btn-sm" onClick={() => setShown((n) => n + PAGE)}>
-                Afficher plus ({gallery.length - shown} restants)
-              </button>
+            <div className="p-3">
+              <StudioGallery
+                items={gallery}
+                view={view}
+                resetKey={`${filter}:${mediaFilter}`}
+                render={(it, tile) =>
+                  it.job ? (
+                    <StudioJobCard job={it.job} actions={jobActions} aspect={tile.aspect} sizes={tile.sizes} onRatio={tile.onRatio} />
+                  ) : it.gen ? (
+                    <GenerationCard
+                      gen={it.gen}
+                      eta={etaByModel.get(it.gen.model) ?? null}
+                      aspect={tile.aspect}
+                      sizes={tile.sizes}
+                      onRatio={tile.onRatio}
+                      picking={picking}
+                      picked={picked.has(it.gen.id)}
+                      onPick={() =>
+                        setPicked((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(it.gen!.id)) next.delete(it.gen!.id);
+                          else next.add(it.gen!.id);
+                          return next;
+                        })
+                      }
+                      onOpen={() => setPreview(it.gen!.id)}
+                      onRelaunch={() => void relaunch(it.gen!.id)}
+                      // Marqueur juste au-dessus de cette création (1 ms après elle dans l'ordre décroissant).
+                      onMark={isStudent ? undefined : () => void addMarker(new Date(new Date(it.gen!.createdAt).getTime() + 1).toISOString())}
+                    />
+                  ) : null
+                }
+              />
             </div>
           )}
         </Card>
 
         {/*
-          Le panneau de swap reste collé en bas de l'écran : on parcourt les
-          résultats au-dessus sans redescendre pour relancer. Borné en hauteur,
-          il défile à l'intérieur si le mode détaillé est déplié.
+          Le formulaire (Image, Vidéo, Swap, Création…) flotte en bas de
+          l'écran au-dessus de la galerie : on écrit son prompt en parcourant
+          les créations, sans redescendre pour relancer. Borné en hauteur, il
+          défile à l'intérieur quand il est long.
         */}
         <div
-          className={kind === "swap" && !advancedSwap && !talkTab && !createTab ? "swap-dock sticky z-20" : undefined}
-          style={kind === "swap" && !advancedSwap && !talkTab && !createTab ? { bottom: 12, maxHeight: "78vh", overflowY: "auto", borderRadius: 14, boxShadow: "var(--shadow-lg)" } : undefined}
+          ref={dockRef}
+          data-min={dockMin ? "true" : "false"}
+          className="swap-dock sticky z-20 w-full max-w-[920px] mx-auto"
+          style={{ bottom: 12, maxHeight: "78vh", overflowY: "auto", borderRadius: 14, boxShadow: "0 18px 50px -12px rgb(0 0 0 / 0.35), var(--shadow-lg)" }}
         >
-          <Card>
-            <div className="flex flex-col gap-3.5">
+          <Card padded={false}>
+            <div className="flex flex-col gap-2.5 p-3 sm:p-3.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <Tabs<StudioTab>
                 value={talkTab ? "talk" : createTab ? "create" : kind}
                 onChange={(t) => {
+                  setDockMin(false);
                   if (t === "talk") { setTalkTab(true); setCreateTab(false); return; }
                   if (t === "create") { setCreateTab(true); setTalkTab(false); return; }
                   setTalkTab(false);
                   setCreateTab(false);
                   switchKind(t);
                 }}
-                options={[
-                  ...(["image", "video", "swap"] as ModelKind[]).map((k) => ({ value: k as StudioTab, label: KIND_LABEL[k] })),
-                  { value: "create" as StudioTab, label: "Création" },
-                  { value: "talk" as StudioTab, label: "Photo qui parle" },
-                ]}
+                options={
+                  isStudent
+                    ? [
+                        ...(["image", "video", "swap"] as ModelKind[]).map((k) => ({ value: k as StudioTab, label: KIND_LABEL[k] })),
+                        { value: "create" as StudioTab, label: "Création" },
+                      ]
+                    : [
+                        ...(["image", "video", "swap"] as ModelKind[]).map((k) => ({ value: k as StudioTab, label: KIND_LABEL[k] })),
+                        { value: "create" as StudioTab, label: "Création" },
+                        { value: "talk" as StudioTab, label: "Photo qui parle" },
+                      ]
+                }
               />
+              {kind === "image" && !talkTab && !createTab && !isStudent && !dockMin && (
+                <Toggle checked={swap} onChange={setSwap} label="Swap de visage" />
+              )}
+              <button
+                type="button"
+                className="studio-dock-toggle btn btn-ghost btn-sm ml-auto"
+                onClick={() => setDockMin((v) => !v)}
+                title={dockMin ? "Ouvrir le formulaire" : "Réduire le formulaire pour voir la galerie"}
+              >
+                {dockMin ? "▴ Ouvrir" : "▾ Réduire"}
+              </button>
+              </div>
+
+              {!dockMin && (
+              <>
 
               {isEditor && !guideClosed && kind === "swap" && !talkTab && !createTab && (
                 <div
@@ -628,81 +803,37 @@ function StudioInner() {
                   </button>
                 </div>
               )}
-              {kind === "image" && !talkTab && !createTab && (
-                <Toggle checked={swap} onChange={setSwap} label="Swap de visage" />
-              )}
               {kind === "swap" && advancedSwap && (
                 <button type="button" className="link text-[12px] self-start" onClick={() => setAdvancedSwap(false)}>
                   ← Retour au mode simple
                 </button>
               )}
 
-              {talkTab ? (
+              {talkTab && !isStudent ? (
                 <TalkingPhoto jobs={jobs} onQueued={(created) => setJobs((prev) => [...created, ...prev])} />
               ) : createTab ? (
-                <VideoCreate jobs={jobs} onQueued={(created) => setJobs((prev) => [...created, ...prev])} />
+                <VideoCreate jobs={jobs} student={isStudent} onQueued={(created) => setJobs((prev) => [...created, ...prev])} />
               ) : swap && kind === "image" ? (
                 <FaceSwap onQueued={(g) => setRows((prev) => [g, ...prev])} />
               ) : kind === "swap" && !advancedSwap ? (
                 <VideoSwap
                   prefill={prefill}
                   prefillKey={prefillKey}
+                  student={isStudent}
                   jobs={jobs}
                   onQueued={(created) => setJobs((prev) => [...created, ...prev])}
                   onAdvanced={() => setAdvancedSwap(true)}
                 />
               ) : (
                 <>
-                  <div className="flex items-end gap-2.5 flex-wrap">
-                    <select
-                      className="select !w-auto !min-w-[220px] font-medium"
-                      value={modelId}
-                      onChange={(e) => switchModel(e.target.value)}
-                    >
-                      {visible.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.best ? "★ " : ""}
-                          {m.name} — {m.vendor}
-                        </option>
-                      ))}
-                    </select>
-
-                    {media.length === 0 &&
-                      compact.map((f) => (
-                      <label key={f.key} className="flex flex-col gap-1" title={f.help}>
-                        <span className="label-xs">{f.label}</span>
-                        {f.type === "text" ? (
-                          <input
-                            className="input !w-[210px] !h-[34px] !text-[12px] !py-0"
-                            placeholder={f.placeholder}
-                            value={String(input[f.key] ?? "")}
-                            onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                          />
-                        ) : f.type === "select" ? (
-                          <select
-                            className="select !w-auto !h-[34px] !text-[12px] !py-0"
-                            value={String(input[f.key] ?? "")}
-                            onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                          >
-                            {f.options?.map((o) => (
-                              <option key={o} value={o}>{f.optionLabels?.[o] ?? (o || "Auto")}</option>
-                            ))}
-                          </select>
-                        ) : (
-                          <input
-                            className="input !w-[84px] !h-[34px] !text-[12px] !py-0"
-                            type="number"
-                            value={String(input[f.key] ?? "")}
-                            onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                          />
-                        )}
-                        </label>
-                      ))}
-                  </div>
-
-                  {/* Sources d'abord : on choisit ses images avant d'ecrire. */}
+                  {/*
+                    Facon Higgsfield : petites vignettes de reference a gauche,
+                    prompt a droite sans cadre, qui grandit avec le texte.
+                    Rien ne prend de place pour rien au-dessus de la galerie.
+                  */}
+                  <div className="studio-prompt-row flex items-start gap-3 rounded-[12px] p-2" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }}>
                   {media.length > 0 && (
-                    <div className="flex flex-wrap gap-x-6 gap-y-3 items-start">
+                    <div className="flex flex-wrap gap-2 items-start shrink-0">
                       {media.map((f) =>
                         f.type === "element" ? (
                           <ElementField
@@ -719,102 +850,109 @@ function StudioInner() {
                             value={(input[f.key] as string | string[]) ?? (f.type === "files" ? [] : "")}
                             onChange={(v) => setInput((prev) => ({ ...prev, [f.key]: v }))}
                             disabled={busy}
+                            compact
                           />
                         ),
                       )}
                     </div>
                   )}
-
-                  {/* Consignes : pleine largeur, c'est le coeur du travail. */}
-                  {texts.map((f) => (
-                    <Field key={f.key} label={f.label}>
-                      <textarea
-                        className="textarea"
-                        style={{ minHeight: f.key === "prompt" ? 104 : 76 }}
-                        placeholder={f.placeholder}
-                        value={String(input[f.key] ?? "")}
-                        onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                      />
-                    </Field>
+                  {texts.filter((f) => f.key === "prompt").map((f) => (
+                    <PromptBox
+                      key={f.key}
+                      label={f.label}
+                      placeholder={f.placeholder || "Décris ce que tu veux créer…"}
+                      value={String(input[f.key] ?? "")}
+                      onChange={(t) => setInput((v) => ({ ...v, [f.key]: t }))}
+                    />
                   ))}
+                  </div>
 
-                  {/* Reglages en pied, quand les sources occupent le haut. */}
-                  {media.length > 0 && (compact.length > 0 || others.length > 0) && (
-                    <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
-                      {[...compact, ...others].map((f) => (
-                        <label key={f.key} className="flex flex-col gap-1" title={f.help}>
-                          <span className="label-xs">{f.label}</span>
-                          {f.type === "select" ? (
-                            <select
-                              className="select !w-auto !h-[34px] !text-[12px] !py-0"
-                              value={String(input[f.key] ?? "")}
-                              onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                            >
-                              {f.options?.map((o) => (
-                                <option key={o} value={o}>{f.optionLabels?.[o] ?? (o || "Auto")}</option>
-                              ))}
-                            </select>
-                          ) : f.type === "number" ? (
-                            <input
-                              className="input !w-[84px] !h-[34px] !text-[12px] !py-0"
-                              type="number"
-                              value={String(input[f.key] ?? "")}
-                              onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                            />
-                          ) : (
-                            <input
-                              className="input !w-[210px] !h-[34px] !text-[12px] !py-0"
-                              placeholder={f.placeholder}
-                              value={String(input[f.key] ?? "")}
-                              onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                            />
-                          )}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Sans source, le reste tient sur la ligne du modele. */}
-                  {media.length === 0 && others.length > 0 && (
-                    <div className="grid sm:grid-cols-2 gap-x-4 gap-y-3">
-                      {others.map((f) => (
-                        <Field key={f.key} label={f.label}>
-                          <input
-                            className="input"
-                            placeholder={f.placeholder}
-                            value={String(input[f.key] ?? "")}
-                            onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
-                          />
-                        </Field>
-                      ))}
-                    </div>
+                  {texts.map((f) =>
+                    f.key === "prompt" ? null : (
+                      <Field key={f.key} label={f.label}>
+                        <textarea
+                          className="textarea"
+                          style={{ minHeight: 60 }}
+                          placeholder={f.placeholder}
+                          value={String(input[f.key] ?? "")}
+                          onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
+                        />
+                      </Field>
+                    ),
                   )}
 
                   {error && <ErrorNote>{error}</ErrorNote>}
 
-                  <div
-                    className="flex items-center justify-between gap-3 pt-3"
-                    style={{ borderTop: "1px solid var(--border)" }}
-                  >
-                    <span className="dim text-[12px] leading-snug">
-                      {eta && (
-                        <>
-                          ≈ {duration(eta.sec)} d&apos;attente
-                          <span className="opacity-70">
-                            {" "}
-                            (médiane sur {eta.sample} génération{eta.sample > 1 ? "s" : ""})
-                          </span>
-                          <br />
-                        </>
-                      )}
+                  {/*
+                    Une seule barre en pied, comme une barre d'outils : modele,
+                    reglages courts, dictee, cout, Generer. Le panneau flotte
+                    au-dessus de la galerie, chaque ligne gagnee s'y voit.
+                  */}
+                  <div className="studio-actions flex items-end gap-3">
+                  <div className="studio-settings flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                    <select
+                      className="select !w-auto !h-[34px] !text-[12.5px] !py-0 font-medium"
+                      style={{ maxWidth: 190 }}
+                      value={modelId}
+                      onChange={(e) => switchModel(e.target.value)}
+                      title="Modèle"
+                    >
+                      {visible.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.best ? "★ " : ""}
+                          {m.name} — {m.vendor}
+                        </option>
+                      ))}
+                    </select>
+
+                    {[...compact, ...others].map((f) => (
+                      <label key={f.key} className="inline-flex items-center gap-1.5" title={f.help}>
+                        <span className="dim text-[11.5px]">{f.label}</span>
+                        {f.type === "select" ? (
+                          <select
+                            className="select !w-auto !h-[34px] !text-[12px] !py-0"
+                            style={{ maxWidth: 108 }}
+                            value={String(input[f.key] ?? "")}
+                            onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
+                          >
+                            {f.options?.filter((o) => !isStudent || o !== "32:9").map((o) => (
+                              <option key={o} value={o}>{f.optionLabels?.[o] ?? (o === "32:9" ? "32:9 · ultra-large" : o || "Auto")}</option>
+                            ))}
+                          </select>
+                        ) : f.type === "number" ? (
+                          <input
+                            className="input !w-[76px] !h-[34px] !text-[12px] !py-0"
+                            type="number"
+                            value={String(input[f.key] ?? "")}
+                            onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
+                          />
+                        ) : (
+                          <input
+                            className="input !w-[170px] !h-[34px] !text-[12px] !py-0"
+                            placeholder={f.placeholder}
+                            value={String(input[f.key] ?? "")}
+                            onChange={(e) => setInput((v) => ({ ...v, [f.key]: e.target.value }))}
+                          />
+                        )}
+                      </label>
+                    ))}
+
+                    {!isStudent && texts[0] && (
+                      <DictateButton onText={(t) => setInput((v) => ({ ...v, [texts[0].key]: String(v[texts[0].key] ?? "") ? `${String(v[texts[0].key])} ${t}` : t }))} />
+                    )}
+                  </div>
+
+                  {/* Cout + Generer : toujours colles a droite, jamais renvoyes a la ligne. */}
+                  <div className="studio-go flex flex-col items-end gap-1 shrink-0">
+                    <span className="dim text-[11px] leading-none whitespace-nowrap">
+                      {eta && <>≈ {duration(eta.sec)} · </>}
                       {model.creditsPerSec ? (
                         <>
-                          {fmtInt(model.creditsPerSec)} crédits/s — soit ≈{" "}
-                          {fmtInt(model.approxCredits)} · {fmtUsd(model.approxCredits * CREDIT_USD)} pour 10 s
+                          {fmtInt(model.creditsPerSec)} crédits/s · ≈ {fmtUsdInEur(model.approxCredits * CREDIT_USD)} pour 10 s
                         </>
                       ) : (
                         <>
-                          ≈ {fmtInt(model.approxCredits)} crédits · {fmtUsd(model.approxCredits * CREDIT_USD)}
+                          {fmtInt(model.approxCredits)} crédits · {fmtUsdInEur(model.approxCredits * CREDIT_USD)}
                         </>
                       )}
                     </span>
@@ -822,7 +960,10 @@ function StudioInner() {
                       {busy ? <span className="spinner" /> : "✦"} {kind === "swap" ? "Swap" : "Générer"}
                     </button>
                   </div>
+                  </div>
                 </>
+              )}
+              </>
               )}
             </div>
           </Card>
@@ -830,7 +971,7 @@ function StudioInner() {
         </div>
       </div>
 
-      {previewed && <Preview gen={previewed} onClose={() => setPreview(null)} onReuse={reuse} onRestore={restore} />}
+      {previewed && <Preview gen={previewed} onClose={() => setPreview(null)} onReuse={reuse} onRestore={restore} onRename={(title) => void rename(previewed.id, title)} />}
       {previewedJob && <StudioJobPreview job={previewedJob} actions={jobActions} onClose={() => setJobPreview(null)} />}
       {voicePickedJob && (
         <VoicePicker
@@ -843,8 +984,10 @@ function StudioInner() {
   );
 }
 
-/** Nom de fichier lisible, construit a partir du prompt. */
+/** Nom de fichier lisible : le nom donne a la creation, sinon construit a partir du prompt. */
 function fileName(gen: Generation) {
+  const named = (gen.title ?? "").replace(/[/\\?%*:|"<>]/g, "").trim();
+  if (named) return named.slice(0, 80);
   const slug = gen.prompt
     .toLowerCase()
     .normalize("NFD")
@@ -856,19 +999,114 @@ function fileName(gen: Generation) {
 }
 
 function downloadHref(gen: Generation, url: string) {
+  // Résultat recopié sur le serveur : servi tel quel, sans passer par le relais KIE.
+  if (url.startsWith("/")) return url;
   return `/api/kie/download?url=${encodeURIComponent(url)}&name=${encodeURIComponent(fileName(gen))}`;
+}
+
+/*
+ * Prompt du panneau flottant : sans cadre, deux lignes au repos, il grandit
+ * avec le texte jusqu'a ~7 lignes puis defile. Un long prompt colle ne
+ * pousse plus le panneau sur la moitie de l'ecran.
+ */
+function PromptBox({
+  label,
+  placeholder,
+  value,
+  onChange,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  /*
+   * Dernier prompt efface : « Effacer » vide la zone en un geste (au lieu de
+   * tout selectionner au doigt), « Rétablir » le remet si c'etait une
+   * fausse manoeuvre. Des qu'on reecrit, la sauvegarde n'a plus lieu d'etre.
+   */
+  const [cleared, setCleared] = useState<string | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+  }, [value]);
+  useEffect(() => {
+    if (value) setCleared(null);
+  }, [value]);
+  const filled = value.trim().length > 0;
+  return (
+    <div className="flex-1 min-w-0 flex flex-col">
+      <textarea
+        ref={ref}
+        rows={2}
+        className="w-full bg-transparent outline-none resize-none text-[13px] px-1.5 py-1"
+        style={{ lineHeight: 1.5, minHeight: 52, maxHeight: 168, overflowY: "auto", color: "var(--text)" }}
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {(filled || cleared !== null) && (
+        <div className="flex justify-end px-1">
+          {filled ? (
+            <button
+              type="button"
+              className="prompt-clear link text-[11.5px]"
+              title="Vider la zone de texte"
+              onClick={() => {
+                setCleared(value);
+                onChange("");
+                ref.current?.focus();
+              }}
+            >
+              ✕ Effacer
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="prompt-clear link text-[11.5px]"
+              title="Remettre le prompt que tu viens d'effacer"
+              onClick={() => {
+                onChange(cleared ?? "");
+                setCleared(null);
+                ref.current?.focus();
+              }}
+            >
+              ↩ Rétablir
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function GenerationCard({
   gen,
   eta,
+  aspect = "4 / 5",
+  sizes,
+  onRatio,
   onOpen,
   picking,
   picked,
   onPick,
+  onRelaunch,
+  onMark,
 }: {
   gen: Generation;
   eta: number | null;
+  /** Relancer une génération en échec (même demande, nouvelle tâche KIE). */
+  onRelaunch?: () => void;
+  /** Poser un marqueur juste au-dessus de cette création. */
+  onMark?: () => void;
+  /** Format de la tuile (mosaique : celui du rendu). */
+  aspect?: string;
+  sizes?: string;
+  onRatio?: (ratio: number) => void;
   onOpen: () => void;
   picking: boolean;
   picked: boolean;
@@ -878,12 +1116,11 @@ function GenerationCard({
   const failed = gen.state === "fail";
   const url = gen.resultUrls[0];
   const isVideo = gen.kind === "video";
-
   return (
     <article
       className="tile card-flat relative overflow-hidden"
       style={{
-        aspectRatio: "4 / 5",
+        aspectRatio: aspect,
         background: "var(--surface-3)",
         outline: picked ? "2px solid var(--accent)" : undefined,
         outlineOffset: -2,
@@ -905,6 +1142,20 @@ function GenerationCard({
       >
         {picked ? "✓" : ""}
       </button>
+      {onMark && (
+        <button
+          type="button"
+          hidden={picking}
+          onClick={(e) => {
+            e.stopPropagation();
+            onMark();
+          }}
+          className="tile-actions absolute top-1.5 right-1.5 z-10 btn btn-sm"
+          title="Poser un marqueur juste au-dessus de cette créa"
+        >
+          ⚑
+        </button>
+      )}
       {done && url ? (
         <>
           <button
@@ -915,10 +1166,10 @@ function GenerationCard({
             style={{ cursor: picking ? "pointer" : "zoom-in" }}
           >
             {isVideo ? (
-              <VideoThumb src={url} />
+              <VideoThumb src={url} sizes={sizes} onRatio={onRatio} />
             ) : (
               // eslint-disable-next-line @next/next/no-img-element
-              <ThumbImg src={url} />
+              <ThumbImg src={url} sizes={sizes} onRatio={onRatio} />
             )}
           </button>
           <a
@@ -941,10 +1192,24 @@ function GenerationCard({
           )}
         </>
       ) : failed ? (
-        <div className="w-full h-full grid place-items-center text-center px-3">
+        <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-center px-3">
           <p className="text-[11.5px] leading-snug" style={{ color: "var(--critical)" }}>
             {gen.failMsg || "Génération échouée"}
           </p>
+          {onRelaunch && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              hidden={picking}
+              onClick={(e) => {
+                e.stopPropagation();
+                onRelaunch();
+              }}
+              title="Relancer la même demande (nouvelle tâche KIE)"
+            >
+              ↻ Relancer
+            </button>
+          )}
         </div>
       ) : (
         <Working gen={gen} eta={eta} />
@@ -1005,7 +1270,11 @@ function Working({ gen, eta }: { gen: Generation; eta: number | null }) {
     <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 px-4">
       <span className="num text-[19px] font-semibold tabular-nums">{mmss(elapsed)}</span>
       <span className="dim text-[11px]">
-        {opaque ? `En cours chez ${vendor ?? "le fournisseur"}` : label(gen.state)}
+        {gen.relaunchAt
+          ? `Cadence KIE dépassée : relance automatique (${gen.relaunches ?? 1}/3)`
+          : opaque
+            ? `En cours chez ${vendor ?? "le fournisseur"}`
+            : label(gen.state)}
       </span>
 
       <div className="w-full rounded-full overflow-hidden" style={{ height: 5, background: "var(--border)" }}>
@@ -1111,11 +1380,13 @@ function Preview({
   onClose,
   onReuse,
   onRestore,
+  onRename,
 }: {
   gen: Generation;
   onClose: () => void;
   onReuse: (url: string, from: "image" | "video") => void;
   onRestore: (gen: Generation) => void;
+  onRename: (title: string) => void;
 }) {
   const url = gen.resultUrls[0];
   const def = getModel(gen.model);
@@ -1175,6 +1446,22 @@ function Preview({
         </div>
 
         <div className="flex flex-col gap-3.5 min-w-0">
+          <label className="block">
+            <span className="label-xs block mb-1.5">Nom de la créa</span>
+            <input
+              key={gen.id}
+              className="input"
+              defaultValue={gen.title ?? ""}
+              placeholder="Ex. Collier python — hook 1"
+              maxLength={80}
+              data-nodraft
+              onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+              onBlur={(e) => {
+                const v = e.currentTarget.value.trim();
+                if (v !== (gen.title ?? "")) onRename(v);
+              }}
+            />
+          </label>
           <div>
             <span className="label-xs block mb-1.5">Technologie</span>
             <p className="text-[13px] font-medium">{def?.name ?? gen.model}</p>

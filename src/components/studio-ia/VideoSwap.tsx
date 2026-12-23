@@ -1,12 +1,14 @@
 "use client";
 
+import { DictateButton } from "@/components/studio-ia/Dictate";
+
 /* eslint-disable @next/next/no-img-element */
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { api, useCollection, useLocalState } from "@/lib/client";
 import { uploadFile } from "@/lib/upload-client";
-import { fmtInt, fmtUsd } from "@/lib/format";
-import { PROVIDERS, PROVIDER_IDS, MAX_VARIANTS } from "@/lib/studio-ia/config";
+import { fmtInt, fmtUsdInEur } from "@/lib/format";
+import { PROVIDERS, PROVIDER_IDS, MAX_VARIANTS, UPSCALE_CREDITS_PER_SEC } from "@/lib/studio-ia/config";
 import { DEFAULT_NEGATIVE_PROMPT, STYLE_PROMPTS, TRANSFORM_LABELS } from "@/lib/studio-ia/prompts";
 import { VOICE_AMBIENCE_LABEL, VOICE_MODE_LABEL } from "@/lib/studio-ia/labels";
 import type {
@@ -22,6 +24,8 @@ import type {
   VoiceAmbience,
   VoiceInfo,
   VoiceMode,
+  FpsChoice,
+  UpscaleChoice,
 } from "@/lib/studio-ia/types";
 import { toSupportedImage } from "./MediaField";
 import { ErrorNote, Field, useToast } from "./ui";
@@ -67,6 +71,8 @@ export interface SwapPrefill {
   resolution?: Resolution;
   aspectRatio?: AspectChoice;
   variants?: number;
+  fps?: FpsChoice;
+  upscale?: UpscaleChoice;
 }
 
 /** « Refaire » : tout ce qu'il faut pour relancer un job à l'identique. */
@@ -90,6 +96,8 @@ export function prefillFromJob(job: StudioJob): SwapPrefill {
     resolution: job.resolution,
     aspectRatio: job.aspectRatio,
     variants: 1,
+    fps: job.fps ?? "",
+    upscale: job.upscale ?? "",
   };
 }
 
@@ -98,6 +106,15 @@ const STYLES = Object.keys(STYLE_PROMPTS) as StyleId[];
 const VOICE_MODES: VoiceMode[] = ["keep", "transform", "none"];
 const AMBIENCES: VoiceAmbience[] = ["room", "close", "far", "raw"];
 const RESOLUTIONS: Resolution[] = ["720p", "1080p"];
+/** Images par seconde livrées : les modèles rendent en 24-25 i/s, le reste est interpolé. */
+const FPS_OPTIONS: { id: FpsChoice; label: string; short: string }[] = [
+  { id: "source", label: "🎞 Comme l'original", short: "Comme l'original" },
+  { id: "30", label: "🎞 30 i/s", short: "30" },
+  { id: "60", label: "🎞 60 i/s", short: "60" },
+  { id: "", label: "🎞 Cadence du modèle", short: "Modèle" },
+];
+const UPSCALE_HINT = "Finition 1080p : la vidéo du modèle (720p) passe par l'upscale vidéo de KIE, 1,5 crédit par seconde (≈ 0,10 € pour 15 s), avant le passage en 60 i/s.";
+const FPS_HINT = "Images par seconde de la vidéo livrée. Les modèles rendent en 24-25 i/s : les images manquantes sont calculées à partir du mouvement (2 à 4 min de plus pour 10 s), le son ne bouge pas.";
 const ASPECTS: { id: AspectChoice; label: string }[] = [
   { id: "original", label: "Original" },
   { id: "9:16", label: "9:16" },
@@ -263,21 +280,34 @@ function SourceZone({
 
 /* ------------------------------ Composant ------------------------------ */
 
+/**
+ * `student` : Studio d'un élève. Tout tourne sur sa clé KIE ; ce qui passe
+ * par les clés du compte est masqué : voix ElevenLabs, dictée, Genjutsu
+ * (Higgsfield), personnages enregistrés du compte.
+ */
 export function VideoSwap({
   prefill,
   prefillKey,
   jobs,
   onQueued,
   onAdvanced,
+  student = false,
 }: {
   prefill: SwapPrefill | null;
   prefillKey: number;
   jobs: StudioJob[];
   onQueued: (jobs: StudioJob[]) => void;
   onAdvanced: () => void;
+  student?: boolean;
 }) {
   const toast = useToast();
-  const characters = useCollection<StudioCharacter>("studioCharacters");
+  const allCharacters = useCollection<StudioCharacter>("studioCharacters", { skip: student });
+  const characters = useMemo(
+    () => (student ? { ...allCharacters, rows: [] as StudioCharacter[] } : allCharacters),
+    [student, allCharacters],
+  );
+  const providerIds = useMemo(() => (student ? PROVIDER_IDS.filter((id) => id !== "genjutsu") : PROVIDER_IDS), [student]);
+  const voiceModes = useMemo(() => (student ? VOICE_MODES.filter((m) => m !== "transform") : VOICE_MODES), [student]);
 
   const [image, setImage] = useState<Media | null>(null);
   /** Vues supplementaires du meme personnage (profil, dos, tenue), 2 au plus. */
@@ -327,7 +357,20 @@ export function VideoSwap({
   const [productDesc, setProductDesc] = useState("");
   const [productBusy, setProductBusy] = useState(0);
   const [resolution, setResolution] = useLocalState<Resolution>("swap-resolution", "720p");
+  useEffect(() => {
+    if (provider !== "auto" && !PROVIDERS[provider].resolutions.includes(resolution)) {
+      setResolution(PROVIDERS[provider].resolutions[0] as Resolution);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider]);
   const [aspectRatio, setAspectRatio] = useLocalState<AspectChoice>("swap-aspect", "original");
+  /*
+   * Finition reel par défaut pour l'admin : 1080p (upscale KIE) et 60 i/s. Élève :
+   * rien par défaut, l'interpolation occupe le serveur et l'upscale coûte des crédits.
+   */
+  const [fps, setFps] = useLocalState<FpsChoice>(student ? "swap-fps-eleve" : "swap-fps-reel", student ? "" : "60");
+  const [upscale, setUpscale] = useLocalState<UpscaleChoice>(student ? "swap-upscale-eleve" : "swap-upscale", student ? "" : "1080p");
+  const upscaleOn = upscale === "1080p" && resolution !== "1080p";
   const [variants, setVariants] = useState(1);
 
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null);
@@ -362,12 +405,22 @@ export function VideoSwap({
     if (prefill.resolution) setResolution(prefill.resolution);
     if (prefill.aspectRatio) setAspectRatio(prefill.aspectRatio);
     if (prefill.variants) setVariants(prefill.variants);
+    if (prefill.fps !== undefined) setFps(prefill.fps);
+    if (prefill.upscale !== undefined) setUpscale(prefill.upscale);
     setError(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillKey]);
 
+  /* Élève : ni voix transformée ni Genjutsu, quoi qu'ait mémorisé le navigateur. */
+  useEffect(() => {
+    if (!student) return;
+    if (voiceMode === "transform") setVoiceMode("keep");
+    if (provider === "genjutsu") setProvider("auto");
+  }, [student, voiceMode, provider, setVoiceMode, setProvider]);
+
   /* Voix ElevenLabs, chargées à la demande. */
   useEffect(() => {
+    if (student) return;
     if ((voiceMode !== "transform" && !simple) || voices !== null) return;
     void (async () => {
       try {
@@ -381,7 +434,7 @@ export function VideoSwap({
         setVoicesError((e as Error).message);
       }
     })();
-  }, [voiceMode, voices]);
+  }, [voiceMode, voices, simple, student]);
 
   /* Devis serveur, à chaque changement utile. */
   useEffect(() => {
@@ -406,16 +459,19 @@ export function VideoSwap({
     const batch = files.filter((f) => isImageName(f.name) || f.type.startsWith("image/")).slice(0, Math.max(0, 2 - extraViews.length));
     if (!batch.length) return;
     setViewBusy((n) => n + batch.length);
-    for (const f of batch) {
-      try {
-        const up = await uploadFile(await toSupportedImage(f));
-        setExtraViews((v) => (v.length < 2 ? [...v, { url: up.url, name: f.name }] : v));
-      } catch (e) {
-        toast((e as Error).message, "err");
-      } finally {
-        setViewBusy((n) => n - 1);
-      }
-    }
+    // En parallele : chaque photo arrive des que son envoi est fini.
+    await Promise.all(
+      batch.map(async (f) => {
+        try {
+          const up = await uploadFile(await toSupportedImage(f));
+          setExtraViews((v) => (v.length < 2 ? [...v, { url: up.url, name: f.name }] : v));
+        } catch (e) {
+          toast((e as Error).message, "err");
+        } finally {
+          setViewBusy((n) => n - 1);
+        }
+      }),
+    );
   };
 
   const setSceneFile = async (f: File) => {
@@ -499,17 +555,19 @@ export function VideoSwap({
     const batch = files.filter((f) => isImageName(f.name) || f.type.startsWith("image/")).slice(0, Math.max(0, 4 - product.length));
     if (!batch.length) return;
     setProductBusy((n) => n + batch.length);
-    for (const f of batch) {
-      try {
-        const norm = await toSupportedImage(f);
-        const up = await uploadFile(norm);
-        setProduct((p) => (p.length < 4 ? [...p, { url: up.url, name: f.name }] : p));
-      } catch (e) {
-        toast((e as Error).message, "err");
-      } finally {
-        setProductBusy((n) => n - 1);
-      }
-    }
+    await Promise.all(
+      batch.map(async (f) => {
+        try {
+          const norm = await toSupportedImage(f);
+          const up = await uploadFile(norm);
+          setProduct((p) => (p.length < 4 ? [...p, { url: up.url, name: f.name }] : p));
+        } catch (e) {
+          toast((e as Error).message, "err");
+        } finally {
+          setProductBusy((n) => n - 1);
+        }
+      }),
+    );
   };
 
   /** Dépôt n'importe où dans le bloc : l'extension décide de la case. */
@@ -710,6 +768,7 @@ export function VideoSwap({
 
   /* ---- Lancement ---- */
 
+  const upscaleCredits = upscaleOn && video?.durationSec ? Math.round(video.durationSec * UPSCALE_CREDITS_PER_SEC * variants) : 0;
   const ready = Boolean(image && video) && imgProgress === null && vidProgress === null && (voiceMode !== "transform" || Boolean(voiceId));
 
   const submit = async (mode: "now" | "queue") => {
@@ -739,6 +798,8 @@ export function VideoSwap({
       resolution,
       aspectRatio,
       variants,
+      fps,
+      upscale: upscaleOn ? "1080p" : "",
     };
     try {
       const r = await api<{ jobs: StudioJob[] }>("/api/studio-ia/jobs", { method: "POST", body: JSON.stringify(body) });
@@ -765,7 +826,7 @@ export function VideoSwap({
    * defaut d'ElevenLabs sonnent faux sur une diction francaise : ecartees.
    */
   const isAnglo = (v: VoiceInfo) => /american|british|australian|irish|canadian/i.test(v.accent);
-  const simpleVoices = (voices ?? [])
+  const simpleVoices = (student ? [] : (voices ?? []))
     .filter((v) => v.category === "cloned" || v.category === "generated" || (!isAnglo(v) && v.category !== "premade"))
     .sort((a, b) => Number(b.category === "cloned") - Number(a.category === "cloned"));
 
@@ -882,6 +943,7 @@ export function VideoSwap({
               <button type="button" className="btn btn-sm !h-[24px] !text-[11px]" onClick={() => void enhance()} disabled={disabledAll || enhancing || !video} title="Analyse ta vidéo et tes références, puis écrit une consigne structurée (plan par plan, décor, lumière) avec les balises @Video 1 / @Image N">
                 {enhancing ? <span className="spinner" /> : "✨ Rédiger la consigne"}
               </button>
+              {!student && <DictateButton className="!h-[24px] !text-[11px]" onText={(t) => setUserPrompt((v) => (v ? `${v} ${t}` : t))} disabled={disabledAll} />}
               {userPrompt && <button type="button" className="btn btn-sm btn-ghost !h-[24px] !text-[11px]" onClick={() => setUserPrompt("")} disabled={disabledAll}>Effacer</button>}
             </div>
           </div>
@@ -889,12 +951,12 @@ export function VideoSwap({
           <div className="flex items-center gap-2 flex-wrap">
             <select className="select !w-auto !h-[32px] !text-[12px] !py-0" value={provider} disabled={disabledAll} onChange={(e) => setProvider(e.target.value as ProviderChoice)} title="Modèle">
               <option value="auto">Auto ✨{quote && provider === "auto" ? ` (${quote.providerLabel})` : ""}</option>
-              {PROVIDER_IDS.map((id) => (
+              {providerIds.map((id) => (
                 <option key={id} value={id}>{PROVIDERS[id].label}</option>
               ))}
             </select>
             <div className="inline-flex rounded-full p-0.5" style={{ border: "1px solid var(--border)", background: "var(--surface)" }}>
-              {RESOLUTIONS.map((r) => (
+              {RESOLUTIONS.filter((r) => provider === "auto" || PROVIDERS[provider].resolutions.includes(r)).map((r) => (
                 <button key={r} type="button" className="px-2.5 h-[26px] rounded-full text-[12px]" disabled={disabledAll} onClick={() => setResolution(r)} style={resolution === r ? { background: "var(--accent)", color: "var(--accent-on)" } : undefined}>{r}</button>
               ))}
             </div>
@@ -928,6 +990,13 @@ export function VideoSwap({
                 Lèvres synchro
               </label>
             )}
+            <select className="select !w-auto !h-[32px] !text-[12px] !py-0" value={fps} disabled={disabledAll} onChange={(e) => setFps(e.target.value as FpsChoice)} title={FPS_HINT}>
+              {FPS_OPTIONS.map((o) => <option key={o.id || "model"} value={o.id}>{o.label}</option>)}
+            </select>
+            <label className="inline-flex items-center gap-1.5 text-[12px] cursor-pointer" title={resolution === "1080p" ? "Déjà généré en 1080p" : UPSCALE_HINT}>
+              <input type="checkbox" checked={upscaleOn || resolution === "1080p"} disabled={disabledAll || resolution === "1080p"} onChange={(e) => setUpscale(e.target.checked ? "1080p" : "")} />
+              HD 1080p
+            </label>
             <div className="inline-flex items-center rounded-full ml-auto" style={{ border: "1px solid var(--border)", background: "var(--surface)" }} title="Variantes">
               <button className="btn btn-sm btn-ghost !h-[26px] !px-2" disabled={disabledAll || variants <= 1} onClick={() => setVariants((v) => Math.max(1, v - 1))}>−</button>
               <span className="num text-[12px] font-medium w-[18px] text-center">{variants}</span>
@@ -952,8 +1021,8 @@ export function VideoSwap({
             <span className="swap-quote dim text-[12px] leading-snug">
               {quote ? (
                 quote.billedBy
-                  ? <>≈ {fmtUsd(quote.usd)} · {quote.billedBy}{quote.variants > 1 ? ` · ${quote.variants} vidéos` : ""}</>
-                  : <><span className="font-medium" style={{ color: "var(--text)" }}>{quote.verified ? "" : "≈ "}{fmtInt(quote.credits)} crédits</span> · {fmtUsd(quote.usd)}{quote.variants > 1 ? ` · ${quote.variants} vidéos` : ""} · {quote.providerLabel}</>
+                  ? <>≈ {fmtUsdInEur(quote.usd)} · {quote.billedBy}{quote.variants > 1 ? ` · ${quote.variants} vidéos` : ""}{upscaleCredits ? ` · + ${fmtInt(upscaleCredits)} crédits KIE pour le 1080p` : ""}</>
+                  : <><span className="font-medium" style={{ color: "var(--text)" }}>{quote.verified ? "" : "≈ "}{fmtInt(quote.credits)} crédits</span> · {fmtUsdInEur(quote.usd)}{quote.variants > 1 ? ` · ${quote.variants} vidéos` : ""} · {quote.providerLabel}{upscaleCredits ? ` · + ${fmtInt(upscaleCredits)} crédits 1080p` : ""}</>
               ) : "Dépose une vidéo pour voir le coût."}
               {voiceMode === "transform" && selectedVoice && <> · voix {selectedVoice.name}</>}
             </span>
@@ -1167,6 +1236,9 @@ export function VideoSwap({
           disabled={disabledAll}
           onChange={(e) => setUserPrompt(e.target.value)}
         />
+        <div className="flex justify-end -mt-1">
+          {!student && <DictateButton onText={(t) => setUserPrompt((v) => (v ? `${v} ${t}` : t))} disabled={disabledAll} />}
+        </div>
       </Field>
 
       {/* E. Negative prompt */}
@@ -1178,7 +1250,7 @@ export function VideoSwap({
       <Field label="Son">
         <div className="flex flex-col gap-2.5">
           <div className="flex gap-1.5 flex-wrap">
-            {VOICE_MODES.map((m) => (
+            {voiceModes.map((m) => (
               <Chip key={m} active={voiceMode === m} onClick={() => setVoiceMode(m)} disabled={disabledAll}>
                 {VOICE_MODE_LABEL[m]}{m === "transform" ? " ✨" : ""}
               </Chip>
@@ -1307,7 +1379,7 @@ export function VideoSwap({
           <span className="label-xs">Modèle</span>
           <select className="select !w-auto !h-[34px] !text-[12px] !py-0" value={provider} disabled={disabledAll} onChange={(e) => setProvider(e.target.value as ProviderChoice)}>
             <option value="auto">Auto ✨{quote && provider === "auto" ? ` (${quote.providerLabel})` : ""}</option>
-            {PROVIDER_IDS.map((id) => (
+            {providerIds.map((id) => (
               <option key={id} value={id}>{PROVIDERS[id].label}</option>
             ))}
           </select>
@@ -1315,13 +1387,26 @@ export function VideoSwap({
         <div className="flex flex-col gap-1">
           <span className="label-xs">Résolution</span>
           <div className="flex gap-1.5">
-            {RESOLUTIONS.map((r) => <Chip key={r} active={resolution === r} onClick={() => setResolution(r)} disabled={disabledAll}>{r}</Chip>)}
+            {RESOLUTIONS.filter((r) => provider === "auto" || PROVIDERS[provider].resolutions.includes(r)).map((r) => <Chip key={r} active={resolution === r} onClick={() => setResolution(r)} disabled={disabledAll}>{r}</Chip>)}
           </div>
         </div>
         <div className="flex flex-col gap-1">
           <span className="label-xs">Format</span>
           <div className="flex gap-1.5">
             {ASPECTS.map((a) => <Chip key={a.id} active={aspectRatio === a.id} onClick={() => setAspectRatio(a.id)} disabled={disabledAll}>{a.label}</Chip>)}
+          </div>
+        </div>
+        <div className="flex flex-col gap-1" title={FPS_HINT}>
+          <span className="label-xs">Images / seconde</span>
+          <div className="flex gap-1.5">
+            {FPS_OPTIONS.map((o) => <Chip key={o.id || "model"} active={fps === o.id} onClick={() => setFps(o.id)} disabled={disabledAll}>{o.short}</Chip>)}
+          </div>
+        </div>
+        <div className="flex flex-col gap-1" title={resolution === "1080p" ? "Déjà généré en 1080p" : UPSCALE_HINT}>
+          <span className="label-xs">Finition HD</span>
+          <div className="flex gap-1.5">
+            <Chip active={!upscaleOn && resolution !== "1080p"} onClick={() => setUpscale("")} disabled={disabledAll || resolution === "1080p"}>Non</Chip>
+            <Chip active={upscaleOn || resolution === "1080p"} onClick={() => setUpscale("1080p")} disabled={disabledAll || resolution === "1080p"}>1080p</Chip>
           </div>
         </div>
         <div className="flex flex-col gap-1">
@@ -1359,21 +1444,22 @@ export function VideoSwap({
       {error && <ErrorNote>{error}</ErrorNote>}
 
       {/* H. Bouton principal */}
-      <div className="flex items-center justify-between gap-3 pt-3 flex-wrap" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className="studio-sticky-actions flex items-center justify-between gap-3 pt-3 flex-wrap" style={{ borderTop: "1px solid var(--border)" }}>
         <span className="dim text-[12px] leading-snug">
           {quote ? (
             <>
               {quote.billedBy ? (
-                <span className="font-medium" style={{ color: "var(--text)" }}>≈ {fmtUsd(quote.usd)} facturés par {quote.billedBy}</span>
+                <span className="font-medium" style={{ color: "var(--text)" }}>≈ {fmtUsdInEur(quote.usd)} facturés par {quote.billedBy}</span>
               ) : (
                 <>
                   <span className="font-medium" style={{ color: "var(--text)" }}>
                     {quote.verified ? "" : "≈ "}{fmtInt(quote.credits)} crédits
                   </span>
-                  {" "}· {fmtUsd(quote.usd)}
+                  {" "}· {fmtUsdInEur(quote.usd)}
                 </>
               )}
               {quote.variants > 1 && <> · {quote.variants} vidéos</>}
+              {upscaleCredits > 0 && <> · + {fmtInt(upscaleCredits)} crédits 1080p</>}
               <br />
               <span className="opacity-80">
                 {quote.providerLabel} · {quote.durationSec} s · {resolution}
