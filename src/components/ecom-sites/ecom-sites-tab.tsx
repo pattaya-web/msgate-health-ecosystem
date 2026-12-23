@@ -2,11 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePublishHermesContext } from "@/components/ask-hermes/page-context";
-import { Check, ChevronDown, Copy, ExternalLink, FileText, ImagePlus, Loader2, Monitor, Plus, Sparkles, Trash2, TriangleAlert, X, Zap } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, FileText, ImagePlus, Loader2, Monitor, Plus, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import type { CheckItem, CheckStatus } from "@/lib/ecom-sites/checklist";
 import type { ReferenceProduct as RefProduct } from "@/lib/ecom-sites/reference";
-import type { ReferenceSite } from "@/lib/ecom-sites/reference-store";
 import {
   ECOM_THEMES,
   GENERATED_LADDER,
@@ -67,6 +66,9 @@ const STATUS_STYLE: Record<CheckStatus, string> = {
 };
 
 export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; nonce: number } | null } = {}) {
+  const [search, setSearch] = useState("");
+  const [editorNonce, setEditorNonce] = useState<number | null>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [sites, setSites] = useState<SiteSummary[]>([]);
   const [scores, setScores] = useState<Record<string, Score>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -75,11 +77,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
   usePublishHermesContext("ecom-site", hermesSite ? { storeId: hermesSite.id, storeName: hermesSite.brandName } : null);
   const [checklist, setChecklist] = useState<CheckItem[]>([]);
   const [loading, setLoading] = useState(true);
-  /** L'ancien parcours en cinq étapes, replié derrière le formulaire express. */
-  const [detailed, setDetailed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
-  const [newBrand, setNewBrand] = useState("");
-  const [cloneOf, setCloneOf] = useState("");
   const [niche, setNiche] = useState("");
   /** Pages ajoutées : l'adresse à reprendre, le titre d'une page vide, la page à ouvrir dans l'aperçu. */
   const [pageUrl, setPageUrl] = useState("");
@@ -154,9 +152,6 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
   const [saved, setSaved] = useState("");
   const aboutPollRef = useRef<number | null>(null);
   const clockRef = useRef<number | null>(null);
-  /** Étape de la copie en cours, et depuis combien de temps elle dure. */
-  const [copyStep, setCopyStep] = useState<{ label: string; done: number } | null>(null);
-  const [copySeconds, setCopySeconds] = useState(0);
   /** Domaine à piller pour compléter le catalogue d'un site déjà créé. */
   const [addFrom, setAddFrom] = useState("");
   /** Une de tes boutiques dont on reprend des produits. */
@@ -166,19 +161,6 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
   /** La fiche produit ouverte dans la liste (son adresse). */
   const [openFacts, setOpenFacts] = useState<string | null>(null);
   const [pickFilter, setPickFilter] = useState("");
-
-  /* Modèles : les boutiques déjà en ligne servent de gabarit de catalogue. */
-  const [references, setReferences] = useState<ReferenceSite[]>([]);
-  const [newReference, setNewReference] = useState("");
-  const [copyBrand, setCopyBrand] = useState("");
-  const [copyTheme, setCopyTheme] = useState<EcomThemeId>("glow");
-  /* Identité de la copie, posée avant de lancer : logo, deux couleurs, tri. */
-  const [copyLogo, setCopyLogo] = useState("");
-  const [copyPrimary, setCopyPrimary] = useState("#d9548a");
-  const [copySecondary, setCopySecondary] = useState("#fdeef4");
-  /** Produits retenus dans l'aperçu. Vide = tout le catalogue. */
-  const [copyPicks, setCopyPicks] = useState<string[]>([]);
-  const [preview, setPreview] = useState<{ domain: string; products: RefProduct[] } | null>(null);
 
   /* Dépôt des statuts de la LLC : pré-remplissage, jamais de valeur devinée. */
   const [dropping, setDropping] = useState(false);
@@ -239,12 +221,6 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
     }
   }
 
-  const loadReferences = useCallback(async () => {
-    const res = await fetch("/api/ecom-sites/reference");
-    const body = await res.json();
-    setReferences(body.references || []);
-  }, []);
-
   const loadList = useCallback(async () => {
     const res = await fetch("/api/ecom-sites");
     const body = await res.json();
@@ -265,161 +241,21 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
     setSaved(JSON.stringify(body.site));
     setChecklist(body.checklist || []);
     setSelectedId(id);
-  }, []);
+    setEditorNonce(startUrl?.nonce ?? 0);
+    requestAnimationFrame(() => panel.current?.scrollIntoView({ block: "start" }));
+  }, [startUrl?.nonce]);
 
   // Chargement au tick suivant : pas de setState synchrone dans le corps de l'effet (règle du compilateur React).
   useEffect(() => {
     const timer = setTimeout(() => {
       void loadList();
-      void loadReferences();
     }, 0);
     return () => {
       clearTimeout(timer);
       if (pollRef.current) window.clearInterval(pollRef.current);
     };
-  }, [loadList, loadReferences]);
+  }, [loadList]);
 
-  async function addReference() {
-    if (!newReference.trim()) return;
-    try {
-      const res = await fetch("/api/ecom-sites/reference", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "add", domain: newReference }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
-      setNewReference("");
-      await loadReferences();
-      toast.success(`${body.reference.domain} ajouté aux modèles`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Ajout impossible");
-    }
-  }
-
-  async function removeReference(domain: string) {
-    await fetch(`/api/ecom-sites/reference?domain=${encodeURIComponent(domain)}`, { method: "DELETE" });
-    if (preview?.domain === domain) setPreview(null);
-    await loadReferences();
-  }
-
-  /** Aperçu du catalogue source avant de lancer une copie. */
-  async function readReference(domain: string) {
-    setBusy(`read:${domain}`);
-    try {
-      const res = await fetch("/api/ecom-sites/reference", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "read", domain }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
-      /*
-       * Changer de modèle vide la sélection.
-       *
-       * Les cases cochées désignent des produits d'un catalogue précis. Gardées
-       * en changeant de site, elles ne correspondent plus à rien : le filtre de
-       * la copie écartait alors tout, et la boutique naissait vide sans qu'un
-       * message ne le dise.
-       */
-      setPreview((current) => {
-        if (current?.domain !== domain) setCopyPicks([]);
-        return { domain, products: body.products || [] };
-      });
-      await loadReferences();
-      if (body.warnings?.length) toast.warning(body.warnings.join(" "));
-      toast.success(`${body.products.length} produits lus sur ${domain}`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Lecture impossible");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  /**
-   * Copie fidèle du site modèle, en étapes visibles.
-   *
-   * La lecture est faite à part avant la copie, alors que la copie la referait
-   * elle-même : quelques secondes de plus, en échange d'un vrai décompte de
-   * produits à afficher. Une barre qui avance sur une étape connue vaut mieux
-   * qu'une roue qui tourne une minute sans rien dire.
-   */
-  async function copyReference(domain: string, fast = false) {
-    if (!copyBrand.trim()) {
-      toast.error("Donne un nom de marque à la copie");
-      return;
-    }
-    setBusy(`copy:${domain}`);
-    // Un simple incrément : lire l'horloge ici est vu comme un effet de bord.
-    setCopySeconds(0);
-    const tick = window.setInterval(() => setCopySeconds((value) => value + 1), 1000);
-
-    try {
-      setCopyStep({ label: `Lecture de ${domain}`, done: 0 });
-      const readRes = await fetch("/api/ecom-sites/reference", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "read", domain }),
-      });
-      const read = await readRes.json();
-      if (!readRes.ok) throw new Error(read.error);
-      const count = (read.products || []).length;
-
-      setCopyStep({
-        label: fast ? `${count} produits lus — copie directe` : `${count} produits lus — réécriture des textes`,
-        done: 1,
-      });
-      const res = await fetch("/api/ecom-sites/clone", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          domain,
-          brandName: copyBrand,
-          themeId: copyTheme,
-          logoDataUrl: copyLogo || undefined,
-          brandColors: { primary: copyPrimary, secondary: copySecondary },
-          // Une sélection faite dans l'aperçu restreint la copie — mais elle ne
-          // vaut que pour le catalogue où elle a été faite.
-          handles:
-            preview?.domain === domain && copyPicks.length ? copyPicks : undefined,
-          // Copie éclair : aucun appel au modèle de langage.
-          fast,
-        }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
-
-      setCopyStep({ label: "Création du site", done: 2 });
-      setCopyBrand("");
-      await loadList();
-      await loadSite(body.site.id);
-      toast.success(
-        `${body.site.brandName} créé depuis ${body.copiedFrom} — ${body.site.products.length} produits repris`
-      );
-      // Un repli de textes doit se voir : sinon on croit la réécriture faite.
-      if (body.warnings?.length) toast.warning(body.warnings.join(" "));
-
-      setCopyPicks([]);
-
-      /*
-       * Les visuels attendent les packagings, sans exception.
-       *
-       * Ils partaient dès la copie « pour habiller le site en attendant ». Sans
-       * un seul pack à montrer, le modèle d'image comblait la scène avec des
-       * flacons inventés, sans marque : des visuels payés, à jeter, et pris
-       * pour le résultat final. Une seule chaîne désormais — packagings, puis
-       * scènes — déclenchée à la fin de la fournée dans `startPolling`.
-       */
-      if (copyLogo) await generatePackaging();
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Copie impossible");
-    } finally {
-      window.clearInterval(tick);
-      setCopyStep(null);
-      setCopySeconds(0);
-      setBusy(null);
-    }
-  }
 
   /**
    * Visuels d'ambiance du site : bannière, une image par catégorie, deux scènes.
@@ -903,32 +739,6 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
       );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Enregistrement impossible");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function create() {
-    if (!newBrand.trim()) {
-      toast.error("Nom de marque requis");
-      return;
-    }
-    setBusy("create");
-    try {
-      const res = await fetch("/api/ecom-sites", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ brandName: newBrand, cloneOf: cloneOf || undefined }),
-      });
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
-      setNewBrand("");
-      setCloneOf("");
-      await loadList();
-      await loadSite(body.site.id);
-      toast.success(cloneOf ? "Site dupliqué" : "Site créé");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Création impossible");
     } finally {
       setBusy(null);
     }
@@ -1490,369 +1300,33 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
   })();
 
   const score = selectedId ? scores[selectedId] : null;
-
+  const editing = draft && editorNonce === (startUrl?.nonce ?? 0);
+  const query = search.trim().toLowerCase();
+  const visible = sites.filter(site => [site.brandName, site.domain, site.slug].join(" ").toLowerCase().includes(query));
 
   return (
-    <div className="space-y-4">
-      {/* L'essentiel d'abord : une boutique complète d'un seul bouton. */}
-      <ExpressBuilder onOpen={loadSite} onListChange={loadList} startUrl={startUrl} />
-
-      <button
-        type="button"
-        onClick={() => setDetailed((value) => !value)}
-        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-      >
-        <ChevronDown className={cn("h-3.5 w-3.5 transition-transform", detailed && "rotate-180")} />
-        Mode détaillé : modèles enregistrés, choix produit par produit
-      </button>
-
-      {detailed ? (
-      <>
-      {/* Le parcours, énoncé une fois en haut.
-          Un écran qui offre douze boutons sans dire par lequel commencer se
-          traverse à tâtons. Cinq lignes suffisent à savoir où on va. */}
-      <ol className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-slate-900 px-3 py-2.5 text-[12px] text-white dark:bg-slate-800">
-        {[
-          "Nomme ta marque, charge ton logo et tes couleurs",
-          "Lis un modèle et coche les produits voulus",
-          "Copie",
-          "Remplis LLC, adresse et support",
-          "Publie",
-        ].map((step, index) => (
-          <li key={step} className="flex items-center gap-2">
-            {index ? <span className="text-white/30">→</span> : null}
-            <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-white text-[9px] font-bold text-slate-900">
-              {index + 1}
-            </span>
-            <span className="text-white/85">{step}</span>
-          </li>
-        ))}
-      </ol>
-
-      {/* ---------------- Modèles ---------------- */}
-      <div className="rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
-        <div className="mb-2.5 flex flex-wrap items-center gap-2">
-          <h3 className="text-[12px] font-semibold">1 · Ta marque, puis le modèle à copier</h3>
-          <span className="text-[11px] text-slate-400">
-            Mêmes produits, mêmes prix — packagings et visuels refaits à tes couleurs.
-          </span>
-          <div className="ml-auto flex items-center gap-1.5">
-            <input
-              value={newReference}
-              onChange={(e) => setNewReference(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void addReference();
-              }}
-              placeholder="ajouter un site modèle.com"
-              className={cn(field, "w-52")}
-            />
-            <button
-              type="button"
-              onClick={() => void addReference()}
-              className="inline-flex h-8 items-center gap-1 rounded-lg bg-slate-100 px-2.5 text-[11px] font-semibold dark:bg-slate-800"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Ajouter
-            </button>
-          </div>
-        </div>
-
-        {/* Marque + thème appliqués à la copie qu'on lance juste après.
-
-            Tant que le nom manque, le bandeau se signale et les boutons Copier
-            restent fermés : c'est la seule chose à faire en arrivant, et une
-            interface qui laisse tout cliquable ne le dit pas. */}
-        <div
-          className={cn(
-            "mb-2.5 flex flex-wrap items-end gap-2 rounded-xl p-2",
-            copyBrand.trim()
-              ? "bg-slate-50 dark:bg-slate-800/60"
-              : "bg-amber-50 ring-1 ring-amber-300 dark:bg-amber-500/10 dark:ring-amber-500/40"
-          )}
-        >
-          <Labelled text="Marque de la copie">
-            <input
-              value={copyBrand}
-              onChange={(e) => setCopyBrand(e.target.value)}
-              placeholder="GlowProof"
-              autoFocus
-              className={cn(field, "w-44")}
-            />
-          </Labelled>
-          <Labelled text="Couleurs">
-            <select
-              value={copyTheme}
-              onChange={(e) => setCopyTheme(e.target.value as EcomThemeId)}
-              className={cn(field, "w-44")}
-            >
-              {ECOM_THEMES.map((theme) => (
-                <option key={theme.id} value={theme.id}>{theme.label}</option>
-              ))}
-            </select>
-          </Labelled>
-          {/* Le logo est posé ici, avant la copie. C'est ce qui permet aux
-              packagings et aux visuels de partir tout seuls derrière : sans lui,
-              ils sortiraient sans marque. */}
-          <Labelled text="Logo">
-            <label className="flex h-8 w-40 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-white text-[11px] font-semibold dark:bg-slate-900">
-              {copyLogo ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={copyLogo} alt="" className="h-5 w-auto max-w-[80px] object-contain" />
-                  <span className="text-emerald-600">✓</span>
-                </>
-              ) : (
-                <>
-                  <ImagePlus className="h-3.5 w-3.5" />
-                  Charger
-                </>
-              )}
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = async () => setCopyLogo(await trimLogo(String(reader.result || "")));
-                  reader.readAsDataURL(file);
-                }}
-              />
-            </label>
-          </Labelled>
-
-          <Labelled text="Couleurs de marque">
-            <div className="flex h-8 items-center gap-1.5">
-              <input
-                type="color"
-                value={copyPrimary}
-                onChange={(event) => setCopyPrimary(event.target.value)}
-                title="Couleur principale"
-                className="h-8 w-10 cursor-pointer rounded border-0 bg-transparent p-0"
-              />
-              <input
-                type="color"
-                value={copySecondary}
-                onChange={(event) => setCopySecondary(event.target.value)}
-                title="Couleur secondaire"
-                className="h-8 w-10 cursor-pointer rounded border-0 bg-transparent p-0"
-              />
-            </div>
-          </Labelled>
-
-          {/* La phrase dit ce qu'il reste à faire, pas ce que fait le champ. */}
-          {copyBrand.trim() ? (
-            <span className="pb-1.5 text-[11px] text-slate-400">
-              Logo et couleurs posés ici : packagings et visuels s&apos;enchaînent après la copie.
-            </span>
-          ) : (
-            <span className="pb-1.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-              Commence ici : nomme ta marque, puis clique « Copier » sur le site à reproduire.
-            </span>
-          )}
-        </div>
-
-        <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
-          {references.map((reference) => (
-            <div key={reference.domain} className="rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
-              <div className="flex items-start gap-1">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-[12px] font-semibold">{reference.label}</p>
-                  <p className="truncate text-[11px] text-slate-400">{reference.domain}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void removeReference(reference.domain)}
-                  className="text-slate-300 hover:text-rose-600"
-                  aria-label={`Retirer ${reference.domain}`}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-              <p className="mt-1 text-[11px] text-slate-400">
-                {reference.productCount === null ? "jamais lu" : `${reference.productCount} produits`}
-              </p>
-              <div className="mt-2 flex gap-1">
-                <button
-                  type="button"
-                  onClick={() => void readReference(reference.domain)}
-                  disabled={busy === `read:${reference.domain}`}
-                  className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md bg-white text-[11px] font-semibold disabled:opacity-50 dark:bg-slate-900"
-                >
-                  {busy === `read:${reference.domain}` ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
-                  Lire
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void copyReference(reference.domain)}
-                  disabled={busy === `copy:${reference.domain}` || !copyBrand.trim()}
-                  title={
-                    copyBrand.trim()
-                      ? `Copier ${reference.domain} sous le nom ${copyBrand.trim()}`
-                      : "Donne d'abord un nom à ta marque, en haut"
-                  }
-                  className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-md bg-slate-900 text-[11px] font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
-                >
-                  {busy === `copy:${reference.domain}` ? (
-                    <Loader2 className="h-3 w-3 animate-spin" />
-                  ) : (
-                    <Copy className="h-3 w-3" />
-                  )}
-                  Copier
-                </button>
-              </div>
-
-              {/* Copie éclair : le catalogue sans l'étape de réécriture.
-
-                  C'est la même copie — mêmes produits, mêmes prix, mêmes photos
-                  — moins les textes de marque, qui sont écrits d'avance. Deux
-                  secondes au lieu de deux minutes, et elle aboutit même quand
-                  le fournisseur de modèles est en carafe. */}
-              <button
-                type="button"
-                onClick={() => void copyReference(reference.domain, true)}
-                disabled={busy === `copy:${reference.domain}` || !copyBrand.trim()}
-                title="Même copie, sans passer par l'IA pour les textes : 2 secondes au lieu de 2 minutes"
-                className="mt-1 inline-flex h-6 w-full items-center justify-center gap-1 rounded-md bg-emerald-50 text-[10.5px] font-semibold text-emerald-700 disabled:opacity-40 dark:bg-emerald-500/15 dark:text-emerald-300"
-              >
-                <Zap className="h-3 w-3" />
-                Copie immédiate
-              </button>
-
-              {/* La copie prend une bonne minute : on dit à quelle étape on en
-                  est et depuis combien de temps, plutôt que de laisser tourner
-                  une roue muette. */}
-              {busy === `copy:${reference.domain}` && copyStep ? (
-                <div className="mt-2 rounded-lg bg-slate-100 p-2 dark:bg-slate-800">
-                  <div className="mb-1.5 flex items-center gap-2">
-                    <Loader2 className="h-3 w-3 shrink-0 animate-spin text-slate-500" />
-                    <span className="min-w-0 flex-1 truncate text-[11px] font-medium">
-                      {copyStep.label}
-                    </span>
-                    <span className="shrink-0 text-[10px] tabular-nums text-slate-400">
-                      {copySeconds}s
-                    </span>
-                  </div>
-                  <div className="h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
-                    <div
-                      className="h-full rounded-full bg-emerald-500 transition-[width] duration-500"
-                      style={{ width: `${Math.round((copyStep.done / 3) * 100)}%` }}
-                    />
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </div>
-
-        {preview ? (
-          <div className="mt-3 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
-            <p className="mb-1.5 text-[11px] font-semibold">
-              {`Catalogue source · ${preview.domain} · ${preview.products.length} produits`}
-            </p>
-            {/* Choisir avant de copier, plutôt que d'importer vingt références
-                pour en supprimer quinze ensuite. Rien de coché = tout. */}
-            <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() =>
-                  setCopyPicks(
-                    copyPicks.length === preview.products.length
-                      ? []
-                      : preview.products.map((product) => product.handle)
-                  )
-                }
-                className="rounded-md bg-white px-2 py-0.5 text-[10px] font-semibold dark:bg-slate-900"
-              >
-                {copyPicks.length === preview.products.length ? "Tout décocher" : "Tout cocher"}
-              </button>
-              <span className="text-[10px] text-slate-400">
-                {copyPicks.length
-                  ? `${copyPicks.length} retenu(s) — seuls ceux-là seront copiés`
-                  : "aucun coché : tout le catalogue sera copié"}
-              </span>
-            </div>
-
-            <div className="space-y-1">
-              {preview.products.map((product) => (
-                <label
-                  key={product.handle}
-                  className="flex cursor-pointer items-baseline gap-2 rounded px-1 text-[11px] hover:bg-white dark:hover:bg-slate-900"
-                >
-                  <input
-                    type="checkbox"
-                    checked={copyPicks.includes(product.handle)}
-                    onChange={() =>
-                      setCopyPicks((current) =>
-                        current.includes(product.handle)
-                          ? current.filter((handle) => handle !== product.handle)
-                          : [...current, product.handle]
-                      )
-                    }
-                    className="shrink-0 self-center"
-                  />
-                  <span className="w-14 shrink-0 font-bold">${product.price}</span>
-                  <span className="w-40 shrink-0 truncate text-slate-400">{product.dosage}</span>
-                  <span className="min-w-0 flex-1 truncate">{product.name}</span>
-                </label>
-              ))}
-            </div>
-          </div>
-        ) : null}
-      </div>
-      </>
-      ) : null}
-
-      {/* Trois colonnes quand l'apercu est ouvert : la liste, les reglages,
-          la boutique. En dessous de 1536 px il n'y a pas la place pour les
-          trois, l'apercu passe alors sous les reglages. */}
-      <div
-        className={cn(
-          "grid gap-4",
-          showPreview && draft
-            ? "lg:grid-cols-[200px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,440px)_minmax(0,1fr)]"
-            : "lg:grid-cols-[280px_minmax(0,1fr)]"
-        )}
-      >
-      {/* ---------------- Colonne gauche : liste + création ---------------- */}
-      <div className="space-y-3">
-        {detailed ? (
-        <div className="space-y-2 rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
-          <p className={label}>Nouveau site</p>
-          <input
-            value={newBrand}
-            onChange={(e) => setNewBrand(e.target.value)}
-            placeholder="Nom de marque"
-            className={field}
-          />
-          <select value={cloneOf} onChange={(e) => setCloneOf(e.target.value)} className={field}>
-            <option value="">Partir de zéro</option>
-            {sites.map((site) => (
-              <option key={site.id} value={site.id}>
-                Dupliquer · {site.brandName}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => void create()}
-            disabled={busy === "create"}
-            className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 text-[12px] font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
-          >
-            {busy === "create" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            Créer
+    <div>
+      <div ref={panel} className={cn("grid items-start gap-4 scroll-mt-4",
+        editing && showPreview
+          ? "lg:grid-cols-[210px_minmax(0,1fr)] xl:grid-cols-[210px_minmax(0,440px)_minmax(0,1fr)]"
+          : "lg:grid-cols-[260px_minmax(0,1fr)]"
+      )}>
+      <aside className="order-last min-w-0 space-y-3 lg:sticky lg:top-4 lg:order-first">
+        {editing && (
+          <button type="button" className="hidden w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-3 py-3 text-sm font-semibold text-white hover:bg-sky-700 lg:flex"
+            onClick={() => { setEditorNonce(null); requestAnimationFrame(() => panel.current?.scrollIntoView({ block:"start" })); }}>
+            <Plus className="h-4 w-4" /> Nouvelle boutique
           </button>
-        </div>
-        ) : null}
-
-        <div className="space-y-1.5">
+        )}
+        <h2 className="flex items-center justify-between text-sm font-semibold">Mes boutiques <span className="text-xs text-slate-500">{sites.length}</span></h2>
+        <input className={field} type="search" placeholder="Rechercher une boutique" aria-label="Rechercher une boutique" value={search} onChange={e => setSearch(e.target.value)} />
+        <div className="max-h-[52dvh] space-y-1.5 overflow-y-auto overscroll-contain p-1 lg:max-h-[calc(100dvh-13rem)]">
           {loading ? (
             <p className="px-1 text-[12px] text-slate-400">Chargement…</p>
-          ) : sites.length === 0 ? (
-            <p className="px-1 text-[12px] text-slate-400">Aucun site pour l&apos;instant.</p>
+          ) : visible.length === 0 ? (
+            <p className="px-1 text-[12px] text-slate-400">{query ? "Aucun résultat" : "Aucune boutique"}</p>
           ) : (
-            sites.map((site) => {
+            visible.map((site) => {
               const siteScore = scores[site.id];
               return (
                 <button
@@ -1861,7 +1335,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
                   onClick={() => void loadSite(site.id)}
                   className={cn(
                     "flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left ring-1 transition",
-                    selectedId === site.id
+                    editing && selectedId === site.id
                       ? "bg-slate-900 text-white ring-slate-900 dark:bg-white dark:text-slate-900"
                       : "bg-white ring-slate-900/[0.06] hover:bg-slate-50 dark:bg-slate-900/70 dark:hover:bg-slate-800"
                   )}
@@ -1885,14 +1359,11 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
             })
           )}
         </div>
+      </aside>
+      <div className={editing ? "hidden" : "min-w-0"}>
+        <ExpressBuilder onOpen={loadSite} onListChange={loadList} startUrl={startUrl} />
       </div>
-
-      {/* ---------------- Colonne droite : éditeur ---------------- */}
-      {!draft ? (
-        <div className="grid place-items-center rounded-2xl bg-white p-10 text-[12px] text-slate-400 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
-          Clique sur une boutique pour la modifier.
-        </div>
-      ) : (
+      {!editing || !draft ? null : (
         <div className="space-y-3">
           {/* La barre d'action suit le defilement.
 
@@ -1900,6 +1371,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
               disparaissait des qu'on descendait, et on ne savait plus si le travail
               etait sauve. */}
           <div className="sticky top-2 z-30 flex flex-wrap items-center gap-2 rounded-2xl bg-white/95 p-3 shadow-sm ring-1 ring-slate-900/[0.06] backdrop-blur dark:bg-slate-900/95">
+            <button type="button" onClick={() => { setEditorNonce(null); requestAnimationFrame(() => panel.current?.scrollIntoView({ block:"start" })); }} className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-semibold text-sky-800 lg:hidden">Mes boutiques</button>
             <span className="text-[13px] font-semibold">{draft.brandName}</span>
             <a
               href={`/s/${draft.slug}`}
@@ -3449,7 +2921,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
       )}
 
       {/* ---------------- Colonne d'aperçu ---------------- */}
-      {showPreview && draft ? (
+      {editing && showPreview && draft ? (
         <div className="xl:sticky xl:top-4 xl:self-start">
           <LivePreview
             site={draft}

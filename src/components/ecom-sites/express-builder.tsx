@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { PricePoints } from "@/components/ecom-sites/reference-stores";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImagePlus, Loader2, RefreshCw, Rocket, Search, Shuffle, Upload, X } from "lucide-react";
 import type { CheckItem } from "@/lib/ecom-sites/checklist";
 import { toast } from "sonner";
@@ -356,7 +355,7 @@ function freshDesign(model: string) {
 
 type ModelRead = { products: Array<{ handle: string; name: string; price: number; imageUrl?: string }> };
 
-const STEPS = ["Le site à copier", "Ta marque", "Ta société", "C'est parti"] as const;
+const STEPS = ["Lien", "Marque", "Société", "Création"] as const;
 
 const big =
   "h-12 w-full rounded-xl bg-white px-4 text-[15px] text-slate-900 ring-1 ring-slate-900/15 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:bg-slate-900 dark:text-slate-100 dark:ring-white/15";
@@ -579,7 +578,7 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
     <div ref={root} className="space-y-3">
       <div className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-900/[0.08] dark:bg-slate-900/70 dark:ring-white/10">
         {/* Les étapes, en haut, cliquables pour revenir en arrière. */}
-        <div className="grid grid-cols-4 border-b border-slate-100 dark:border-white/10">
+        <div className={step === 0 ? "hidden" : "grid grid-cols-4 border-b border-slate-100 dark:border-white/10"}>
           {STEPS.map((title, index) => (
             <button
               key={title}
@@ -615,8 +614,6 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
             <div className="space-y-4">
               <div>
                 <h3 className="text-[20px] font-bold">Colle le lien du site à copier</h3>
-                <p className="text-[13.5px] text-slate-500">On reprend ses produits, ramenés sur nos price points. Le design et les photos seront nouveaux.</p>
-                <PricePoints className="mt-1.5" />
               </div>
               <div className="flex flex-col gap-2 sm:flex-row">
                 <input
@@ -625,15 +622,15 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
                     setUrl(e.target.value);
                     setReadError("");
                   }}
-                  onKeyDown={(e) => e.key === "Enter" && void readModel()}
+                  onKeyDown={(e) => e.key === "Enter" && !reading && void readModel()}
                   placeholder="https://site-exemple.com"
                   className={big}
-                  autoFocus
+                  aria-label="Lien du site de référence"
                 />
                 <button
                   type="button"
                   onClick={() => void readModel()}
-                  disabled={reading}
+                  disabled={reading || !url.trim()}
                   className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-sky-600 px-6 text-[15px] font-bold text-white disabled:opacity-60"
                 >
                   {reading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Search className="h-5 w-5" />}
@@ -687,7 +684,7 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
           {step === 1 && (
             <div className="space-y-5">
               <div>
-                <h3 className="text-[20px] font-bold">Ta marque</h3>
+                <h3 className="text-[20px] font-bold">Nom et style de la boutique</h3>
                 <p className="text-[13.5px] text-slate-500">Le nom, le style et les couleurs. Pas d&apos;idée ? Appuie sur « Surprends-moi ».</p>
               </div>
               <label className="block">
@@ -927,11 +924,11 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
                 {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <Rocket className="h-5 w-5" />}
                 {creating ? creating : "Créer la boutique"}
               </button>
-              <p className="text-center text-[12.5px] text-slate-500">≈ 1 min pour la boutique, puis ≈ 3 min pour les photos. Elle reste en brouillon jusqu&apos;à ce que tu la publies.</p>
+              <p className="text-center text-[12.5px] text-slate-500">Les photos se génèrent sur le serveur. La boutique reste en brouillon jusqu’à sa publication.</p>
             </div>
           )}
 
-          {step < 3 && (
+          {step < 3 && (step > 0 || canNext) && (
             <div className="mt-6 flex items-center justify-between gap-2">
               {step > 0 ? (
                 <button type="button" onClick={() => setStep(step - 1)} className="inline-flex h-12 items-center gap-1.5 rounded-xl bg-slate-100 px-5 text-[15px] font-semibold dark:bg-slate-800">
@@ -950,9 +947,9 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
               </button>
             </div>
           )}
-          {!canNext && step < 3 && (
+          {!canNext && step > 0 && step < 3 && (
             <p className="mt-2 text-right text-[12.5px] text-slate-500">
-              {step === 0 ? "Lis d'abord le site (bouton bleu)." : step === 1 ? "Donne un nom à la boutique." : "Email et téléphone sont obligatoires."}
+              {step === 1 ? "Donne un nom à la boutique." : "Email et téléphone sont obligatoires."}
             </p>
           )}
         </div>

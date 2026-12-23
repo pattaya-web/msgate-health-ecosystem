@@ -13,7 +13,7 @@ import { BANK_IMAGE_SLOTS, BANK_TEMPLATES, BANK_THEMES, bankPageText, defaultBan
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { id: "ecom", label: "Boutiques (générateur)" },
+  { id: "ecom", label: "Boutiques" },
   { id: "refs", label: "Reference Stores" },
   { id: "bank", label: "Pages agence" },
   { id: "mail", label: "Private Email" },
@@ -30,13 +30,12 @@ export default function BankPagesAdminPage() {
     <div className="space-y-4">
       <div>
         <h1 className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-50">Sites e-commerce</h1>
-        <p className="text-[12px] text-slate-500">Un site de référence → ta marque → ta LLC → la boutique sort toute seule.</p>
       </div>
 
       {/* Le parcours de mise en ligne, toujours sous la main : on ne le refait pas souvent, on l'oublie. */}
-      <GoLiveGuide />
+      {tab !== "ecom" && <GoLiveGuide />}
 
-      <div className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/60">
+      <div className="grid grid-cols-2 gap-1 rounded-xl sm:grid-cols-4 bg-slate-100 p-1 dark:bg-slate-800/60">
         {TABS.map((item) => (
           <button
             key={item.id}
