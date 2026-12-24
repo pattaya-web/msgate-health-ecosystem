@@ -1,3 +1,5 @@
+import { editionFor } from "@/lib/ecom-sites/editions";
+import { EditionHero } from "./edition-hero";
 import { discoverySite, profile } from "@/lib/ecom-sites/discovery";
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { ApplyTextEdits } from "@/components/ecom-sites/apply-text-edits";
@@ -52,7 +54,7 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
 
   return (
     <CartProvider slug={site.slug} products={site.products.map(publicProduct)}>
-    <div className="shopfront min-h-screen bg-white text-[15px] antialiased" style={vars} data-look={look?.id} data-composition={variant ?? undefined}>
+    <div className="shopfront min-h-screen bg-white text-[15px] antialiased" style={vars} data-version={site.designVersion} data-look={look?.id} data-composition={variant ?? undefined}>
       {/* Les mots du gabarit corrigés depuis l'aperçu, appliqués à la page rendue. */}
       <ApplyTextEdits edits={site.textEdits} />
       {look ? <style>{lookCss(look.id, variant)}</style> : null}
@@ -254,7 +256,9 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
       `}</style>
 
       {variant !== null ? <style>{responsiveHeader}</style> : null}
-      {site.promoBar ? (
+      {site.designVersion === 2 && site.promoBar ? (
+        <div className="ed-note">{site.promoBar}</div>
+      ) : site.promoBar ? (
         <div className="overflow-hidden bg-[color:var(--ink)] py-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-white">
           <div className="marquee-track">
             {[0, 1].map((copy) => (
@@ -529,7 +533,7 @@ export function ProductCard({ site, product }: { site: EcomSite; product: EcomPr
           />
         ) : (
           <div className="flex h-full items-center justify-center text-[12px] text-[color:var(--muted)]">
-            Packaging à générer
+            {site.designVersion === 2 ? product.name : "Packaging à générer"}
           </div>
         )}
         {product.badge ? (
@@ -572,9 +576,10 @@ export function HomeView({ site: source }: { site: EcomSite }) {
   const site = discoverySite(source);
   const info = profile(site);
   const root = base(site);
+  const edition = editionFor(site);
   const eligible = site.products.filter(p => !/^test product$/i.test(p.name.trim()));
   const picks = site.categories.map(c => eligible.find(p => p.category === c.id)).filter((p): p is EcomProduct => !!p);
-  const featured = info ? [...new Set([...picks,...eligible])].slice(0,4) : site.products.slice(0,4);
+  const featured = (info || edition) ? [...new Set([...picks,...eligible])].slice(0,4) : site.products.slice(0,4);
 
   /*
    * La page se rend section par section.
@@ -609,7 +614,10 @@ export function HomeView({ site: source }: { site: EcomSite }) {
           où un site de marque ouvre sur une scène. Quand elle existe, elle prend
           toute la largeur et le texte passe dessus — c'est exactement le cadrage
           demandé au moment de la générer, avec le vide réservé pour le titre. */}
-      {site.heroImageUrl ? (
+      {edition ? (
+        <EditionHero id={edition} root={root} brand={site.brandName} title={site.heroTitle} subtitle={site.heroSubtitle}
+          desktop={site.heroImageUrl} mobile={site.heroMobileImageUrl} products={eligible} currency={site.currency} />
+      ) : site.heroImageUrl ? (
         <section data-banner="" className={cn("relative isolate overflow-hidden bg-[color:var(--wash)]", site.heroMobileImageUrl && "min-h-[82vh] md:min-h-0")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -826,7 +834,7 @@ export function ProductView({ site, product }: { site: EcomSite; product: EcomPr
           />
         ) : (
           <div className="flex h-full items-center justify-center text-[13px] text-[color:var(--muted)]">
-            Packaging à générer
+            {site.designVersion === 2 ? product.name : "Packaging à générer"}
           </div>
         )}
       </div>
@@ -1570,6 +1578,23 @@ const responsiveHeader = `
   }
 
   .shopfront[data-composition] { overflow-x: clip; }
+  .shopfront .ed-note {
+    padding:9px 16px; text-wrap:balance; text-align:center; overflow-wrap:anywhere;
+    font-size:clamp(11px,1vw,14px); font-weight:600; letter-spacing:.035em;
+    color:white; background:var(--ink);
+  }
+  .shopfront[data-version="2"] [data-catalog] h3 {overflow-wrap:anywhere;}
+  .shopfront:is([data-look="organic"],[data-look="soft"],[data-look="editorial"],[data-look="luxe"]) .ed-note { background:var(--wash); color:var(--ink); }
+  .shopfront[data-version="2"]:is([data-look="bold"],[data-look="future"],[data-look="studio"]) header > .wrap > div > a:first-child {background:var(--ink);color:white;padding-inline:16px;}
+  .shopfront[data-version="2"]:is([data-look="playful"],[data-look="modern"],[data-look="neo"]) header > .wrap > div > a:first-child {background:var(--wash);border-radius:99px;padding-inline:16px;}
+  @media (min-width:1024px) {
+    .shopfront[data-version="2"]:is([data-look="editorial"],[data-look="luxe"],[data-look="organic"]) header:not([data-compact]) > .wrap {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);height:auto;row-gap:0;padding-block:8px}
+    .shopfront[data-version="2"]:is([data-look="editorial"],[data-look="luxe"],[data-look="organic"]) header:not([data-compact]) > .wrap > a {grid-area:1/2;justify-self:center;max-width:38vw}
+    .shopfront[data-version="2"]:is([data-look="editorial"],[data-look="luxe"],[data-look="organic"]) header:not([data-compact]) > .wrap > nav {grid-area:2/1/3/-1;justify-self:center}
+    .shopfront[data-version="2"]:is([data-look="editorial"],[data-look="luxe"],[data-look="organic"]) header:not([data-compact]) > .wrap > div {grid-area:1/3}
+    .shopfront[data-version="2"]:is([data-look="minimal"],[data-look="studio"],[data-look="modern"],[data-look="future"]) header:not([data-compact]) > .wrap {grid-template-columns:minmax(0,1fr) auto auto}
+    .shopfront[data-version="2"]:is([data-look="soft"],[data-look="playful"],[data-look="neo"]) header > .wrap > nav {border-radius:100px;background:var(--wash);padding:0 8px;color:var(--ink)}
+  }
   .shopfront header > .wrap {
     display: grid; grid-template-columns: minmax(0,1fr) auto;
     height: 64px; align-items: center; gap: 8px;

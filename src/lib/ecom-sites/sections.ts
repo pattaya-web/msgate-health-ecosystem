@@ -1,3 +1,4 @@
+import { editionFor, editions } from "./editions";
 import { profile } from "./discovery";
 import type React from "react";
 import { editedText, money, type EcomSection, type EcomSite } from "@/lib/ecom-sites/types";
@@ -74,7 +75,8 @@ export function sectionsOf(site: EcomSite): EcomSection[] {
     "shelf-bags": ["products","categories","pillars","assurances","reviews","lifestyle","about"],
     "story-family": ["categories","lifestyle","pillars","products","reviews","assurances","about"],
   };
-  const order = style ? (custom[style+"-"+info.group] ?? routes[style]) : [...fromModel, ...SITE_BLOCKS.filter((block) => !fromModel.includes(block))];
+  const edition = editionFor(site);
+  const order = edition ? Array.from(editions[edition][4], index => SITE_BLOCKS[Number(index)]) : style ? (custom[style+"-"+info.group] ?? routes[style]) : [...fromModel, ...SITE_BLOCKS.filter((block) => !fromModel.includes(block))];
   const headings = { products: "Featured products", categories: "Shop by collection", pillars: "Shopping with " + site.brandName };
 
   /* Les titres relevés sur le modèle se distribuent dans l'ordre de la page. */

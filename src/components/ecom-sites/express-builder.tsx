@@ -1,5 +1,7 @@
 "use client";
 
+import { EditionPreview } from "./edition-preview";
+import { editions } from "@/lib/ecom-sites/editions";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ExternalLink, ImagePlus, Loader2, RefreshCw, Rocket, Search, Shuffle, Upload, X } from "lucide-react";
 import type { CheckItem } from "@/lib/ecom-sites/checklist";
@@ -348,9 +350,9 @@ function freshDesign(model: string) {
   const used = new Set(usedLooks(model));
   const free = LOOKS.filter((look) => !used.has(look.id));
   const look = pick(free.length ? free : LOOKS).id;
-  const palette = pick(PALETTES);
+
   const wordmark = freshWordmark();
-  return { look, palette, wordmark };
+  return { look, wordmark };
 }
 
 type ModelRead = { products: Array<{ handle: string; name: string; price: number; imageUrl?: string }> };
@@ -370,6 +372,9 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
   const [brand, setBrand] = useState("");
   const [maxProducts, setMaxProducts] = useState(0);
   const [look, setLook] = useState<LookId>("classic");
+  const [manual, setManual] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [customColor, setCustomColor] = useState(false);
   const [primary, setPrimary] = useState("#1f2937");
   const [secondary, setSecondary] = useState("#f3f4f6");
   const [logo, setLogo] = useState("");
@@ -433,12 +438,35 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
     }
   }
 
+  function applyEdition(id: LookId, explicit: boolean, resetColor = false) {
+    setLook(id);
+    setManual(explicit);
+    if (!customColor || resetColor) {
+      setPrimary(editions[id][2]);
+      setSecondary(editions[id][3]);
+      setCustomColor(false);
+    }
+  }
+
+  async function reviewDesign() {
+    if (manual || !llc.legalName.trim()) return setStep(3);
+    setChecking(true);
+    try {
+      const { look: next } = await postJson<{look: LookId}>("/api/ecom-sites/edition", {company: llc.legalName, preferred: look});
+      if (look !== next) {
+        applyEdition(next, false);
+        toast.success("Thème déjà utilisé pour cette société. Nouvelle proposition à vérifier dans l’aperçu.");
+      }
+      setStep(3);
+    } catch {
+      toast.error("Rotation indisponible. Réessaie ou choisis le thème manuellement.");
+    } finally { setChecking(false); }
+  }
+
   /** Un nouveau design au hasard (style jamais utilisé pour ce modèle, palette, logo écrit). */
   function surprise(forModel = url) {
     const design = freshDesign(modelKey(forModel));
-    setLook(design.look);
-    setPrimary(design.palette.primary);
-    setSecondary(design.palette.secondary);
+    applyEdition(design.look, false, true);
     setStyle(design.wordmark);
     setLogo("");
   }
@@ -570,7 +598,7 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
   const priceText = prices.length ? `de ${money(Math.min(...prices))} à ${money(Math.max(...prices))}` : "";
   const alreadyMade = model ? usedLooks(modelKey(modelFor)).length : 0;
   const canNext = [Boolean(model && modelFor === url.trim()), Boolean(brand.trim()), Boolean(email.trim() && phone.trim()), true][step];
-  const chosenLook = lookOf(look);
+
   const preview = LOOK_PREVIEW[look];
   const brandText = brand.trim() || "Ta marque";
 
@@ -699,7 +727,7 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
                     <Shuffle className="h-4 w-4" /> Surprends-moi
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
                   {LOOKS.map((item) => {
                     const font = LOOK_PREVIEW[item.id];
                     const on = item.id === look;
@@ -707,26 +735,29 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
                       <button
                         key={item.id}
                         type="button"
-                        onClick={() => setLook(item.id)}
+                        aria-pressed={on}
+                        onClick={() => applyEdition(item.id, true)}
                         className={cn("overflow-hidden text-left ring-1 transition", on ? "ring-[3px] ring-sky-500" : "ring-slate-900/10 hover:ring-slate-900/30 dark:ring-white/10")}
-                        style={{ borderRadius: Math.min(parseInt(item.card) || 0, 16) + 4, background: secondary }}
+                        style={{ borderRadius: Math.min(parseInt(item.card) || 0, 16) + 4, background: on ? secondary : editions[item.id][3] }}
                       >
                         <div className="p-3">
                           <p className="truncate text-[19px] leading-tight" style={{ fontFamily: font.family, fontWeight: font.weight, textTransform: font.upper ? "uppercase" : undefined, color: "#1a1a1a" }}>
                             {brandText}
                           </p>
-                          <span className="mt-2 inline-block px-3 py-1 text-[11px] font-bold text-white" style={{ background: primary, borderRadius: item.btn === "999px" ? 999 : parseInt(item.btn) || 0 }}>
+                          <span className="mt-2 inline-block px-3 py-1 text-[11px] font-bold text-white" style={{ background: on ? primary : editions[item.id][2], borderRadius: item.btn === "999px" ? 999 : parseInt(item.btn) || 0 }}>
                             Shop now
                           </span>
                         </div>
-                        <div className="flex items-center justify-between gap-1 bg-white/80 px-3 py-1.5 dark:bg-slate-900/80">
-                          <span className="text-[13px] font-bold">{item.label}</span>
-                          <span className="truncate text-[11px] text-slate-500">{item.hint}</span>
+                        <div className="flex flex-col gap-1 bg-white/80 px-3 py-1.5 dark:bg-slate-900/80">
+                          <span className="text-[13px] font-bold">{editions[item.id][0]}</span>
+                          <span className="truncate text-[11px] text-slate-500">{editions[item.id][1]}</span>
                         </div>
                       </button>
                     );
                   })}
                 </div>
+                <EditionPreview id={look} brand={brandText} primary={primary} secondary={secondary} items={model?.products.slice(0, 5) ?? []} />
+                <p className="mt-2 text-xs">{manual ? "Choix manuel conservé" : "Rotation automatique par société à la confirmation"}</p>
               </div>
 
               <div>
@@ -740,6 +771,7 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
                         type="button"
                         title={palette.name}
                         onClick={() => {
+                          setCustomColor(true);
                           setPrimary(palette.primary);
                           setSecondary(palette.secondary);
                         }}
@@ -751,8 +783,8 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
                     );
                   })}
                   <label className="flex items-center gap-1.5 text-[12px] text-slate-500" title="Choisir à la main">
-                    <input type="color" value={primary} onChange={(e) => setPrimary(e.target.value)} className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
-                    <input type="color" value={secondary} onChange={(e) => setSecondary(e.target.value)} className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
+                    <input type="color" value={primary} onChange={(e) => {setCustomColor(true); setPrimary(e.target.value); }} className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
+                    <input type="color" value={secondary} onChange={(e) => {setCustomColor(true); setSecondary(e.target.value); }} className="h-10 w-10 cursor-pointer rounded border-0 bg-transparent p-0" />
                     À la main
                   </label>
                 </div>
@@ -892,12 +924,13 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
                 <h3 className="text-[20px] font-bold">Tout est prêt</h3>
                 <p className="text-[13.5px] text-slate-500">Vérifie, puis appuie sur le gros bouton vert.</p>
               </div>
+              <EditionPreview id={look} brand={brandText} primary={primary} secondary={secondary} items={model?.products.slice(0, 5) ?? []} />
               <div className="divide-y divide-slate-100 overflow-hidden rounded-xl ring-1 ring-slate-900/10 dark:divide-white/5 dark:ring-white/10">
                 {(
                   [
                     ["Site copié", `${modelKey(modelFor)} · ${maxProducts || model?.products.length || 0} produits${priceText ? ` · ${priceText}` : ""}`, 0],
                     ["Marque", brand.trim(), 1],
-                    ["Style", `${chosenLook?.label ?? ""} — ${chosenLook?.hint ?? ""}`, 1],
+                    ["Style", editions[look].slice(0,2).join(" — "), 1],
                     ["Société", llc.legalName || "— (pas de société)", 2],
                     ["Contact", `${email} · ${phone}`, 2],
                   ] as Array<[string, string, number]>
@@ -939,8 +972,8 @@ export function ExpressBuilder({ onOpen, onListChange, startUrl }: Props) {
               )}
               <button
                 type="button"
-                onClick={() => canNext && setStep(step + 1)}
-                disabled={!canNext}
+                onClick={() => canNext && (step === 2 ? void reviewDesign() : setStep(step + 1))}
+                disabled={!canNext || checking}
                 className="inline-flex h-12 items-center gap-1.5 rounded-xl bg-sky-600 px-6 text-[15px] font-bold text-white disabled:opacity-40"
               >
                 Suivant <ArrowRight className="h-4 w-4" />

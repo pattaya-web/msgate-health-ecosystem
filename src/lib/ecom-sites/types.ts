@@ -364,6 +364,7 @@ export type EcomSite = {
   mediaTaskIds?: string[];
   themeId: EcomThemeId;
   /** Style de la boutique (polices, boutons, cartes, ambiance des photos) : voir looks.ts. Vide = rendu d'origine. */
+  designVersion?: 2;
   composition?: number;
   manualLook?: boolean;
   look?: string;

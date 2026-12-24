@@ -21,6 +21,7 @@ import { ImagePromptDialog, type ImageTarget } from "@/components/ecom-sites/ima
 import { LivePreview } from "@/components/ecom-sites/live-preview";
 import { MessagesInbox } from "@/components/ecom-sites/messages-inbox";
 import { ExpressBuilder, llcDoc } from "@/components/ecom-sites/express-builder";
+import { editions } from "@/lib/ecom-sites/editions";
 import { LOOKS, presentation } from "@/lib/ecom-sites/looks";
 import { ProductFactsPanel, PublishPanel } from "@/components/ecom-sites/review-panels";
 import { ShopifyPush } from "@/components/ecom-sites/shopify-push";
@@ -1500,10 +1501,10 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
                 <input value={draft.tagline} onChange={(e) => patchDraft({ tagline: e.target.value })} className={field} />
               </Labelled>
               <Labelled text="Style du site">
-                <select value={presentation(draft).look?.id ?? ""} onChange={(e) => patchDraft({ look: e.target.value, manualLook: true })} className={field}>
+                <select value={presentation(draft).look?.id ?? ""} onChange={(e) => patchDraft({ look: e.target.value, manualLook: true, ...(draft.designVersion === 2 && e.target.value ? { composition: editions[e.target.value as keyof typeof editions][5] } : {}) })} className={field}>
                   <option value="">Original</option>
                   {LOOKS.map((look) => (
-                    <option key={look.id} value={look.id}>{look.label} — {look.hint}</option>
+                    <option key={look.id} value={look.id}>{draft.designVersion === 2 ? editions[look.id].slice(0,2).join(" — ") : look.label + " — " + look.hint}</option>
                   ))}
                 </select>
               </Labelled>

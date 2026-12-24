@@ -1,4 +1,5 @@
-import { nextDesign } from "@/lib/ecom-sites/looks";
+import { editions, nextEdition } from "./editions";
+import { lookOf } from "./looks";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "fs/promises";
 import path from "path";
 import { persistJson, readMirror } from "@/lib/storage";
@@ -233,10 +234,13 @@ export async function createEcomSite(input: Partial<EcomSite> & { brandName: str
   const taken = new Set(store.sites.map((site) => site.slug));
   if (taken.has(slug)) slug = `${slug}-${uid().slice(-4)}`;
 
+  const selected = lookOf(input.look)?.id ?? nextEdition(store.sites, input.legalName || "");
+  const [, , primary, secondary, , composition] = editions[selected];
   const site: EcomSite = {
     ...defaultEcomSite(),
     ...input,
-    ...nextDesign(store.sites, input.look),
+    designVersion: 2, look: selected, composition,
+    brandColors: input.brandColors ?? { primary, secondary },
     id: uid(),
     slug,
     createdAt: now,

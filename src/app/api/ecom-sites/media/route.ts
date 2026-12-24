@@ -165,7 +165,7 @@ function slotsFor(site: EcomSite): Slot[] {
       product: heroProduct,
       prompt: scene(
         heroProduct,
-        "Wide homepage banner: the product in real everyday use, whoever uses it caught mid-moment, not posing. Generous empty space on one side for a headline."
+        site.designVersion === 2 ? (site.look === "bold" || site.look === "organic" ? "Wide lifestyle photograph, subject in the right third, calm background on the left for text." : "Wide lifestyle photograph, show the product in use in the center, keep the entire subject inside the central square for responsive cropping.") : "Wide homepage banner: the product in real everyday use, whoever uses it caught mid-moment, not posing. Generous empty space on one side for a headline."
       ),
     },
     // La bannière du téléphone : la même idée en vertical, pas un recadrage de la large.
@@ -174,7 +174,7 @@ function slotsFor(site: EcomSite): Slot[] {
       product: heroProduct,
       prompt: scene(
         heroProduct,
-        "Tall vertical homepage banner for a phone screen: the product in real everyday use, whoever uses it caught mid-moment, not posing, placed in the lower half of the frame. Calm, uncluttered upper third (soft wall, sky or background) for a headline."
+        site.designVersion === 2 ? "Vertical lifestyle photograph of the product in use, centered, leave generous margins on every edge, no typography." : "Tall vertical homepage banner for a phone screen: the product in real everyday use, whoever uses it caught mid-moment, not posing, placed in the lower half of the frame. Calm, uncluttered upper third (soft wall, sky or background) for a headline."
       ),
     },
   ];

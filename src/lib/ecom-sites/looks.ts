@@ -302,18 +302,6 @@ const presets: Record<string, [LookId, number, string | null]> = {
 
 type DesignSite = { slug: string; manualLook?: boolean; look?: string | null; composition?: number };
 
-/** Attribue une composition à la création uniquement. Les choix explicites restent prioritaires. */
-export function nextDesign(sites: DesignSite[], requested?: string) {
-  const designs = sites.map(presentation);
-  const recent = new Set(designs.slice(0, LOOKS.length - 1).map(d => d.look?.id));
-  const look = lookOf(requested) ?? LOOKS.find(item => !recent.has(item.id)) ?? LOOKS[0];
-  const used = new Set(designs.filter(d => d.look?.id === look.id).map(d => d.variant));
-  // Alterner cadrage, densité, sens de lecture et cartes horizontales.
-  const cycle = [0, 21, 42, 7, 56, 67, 14, 49, 26, 37, 18, 73, 53, 12, 35, 30];
-  const composition = cycle.find(v => !used.has(v)) ?? cycle[sites.length % cycle.length];
-  return { look: look.id, composition };
-}
-
 export function presentation(site: DesignSite) {
   if (typeof site.composition === "number" && Number.isInteger(site.composition) && site.composition >= 0 && site.composition < 128) {
     return { look: lookOf(site.look), variant: site.composition };
