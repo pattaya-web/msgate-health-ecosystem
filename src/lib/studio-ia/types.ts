@@ -8,7 +8,7 @@
 
 export type ProviderId = "wan" | "wanAnimate" | "seedance" | "seedance25" | "kling" | "klingMotion" | "klingMotion26" | "flashOmni" | "genjutsu";
 /** Moteurs hors swap video (photo qui parle). */
-export type ExtraEngine = "infinitalk";
+export type ExtraEngine = "infinitalk" | "muse2";
 export type ProviderChoice = ProviderId | "auto";
 
 export type TransformType = "full" | "face" | "outfit" | "face-outfit" | "character";
@@ -122,6 +122,7 @@ export interface TalkRequest {
 
 /** « Création » : une image de départ + un script → une vidéo où la personne parle, sans rien filmer. */
 export interface CreateRequest {
+  engine?: "seedance25" | "muse2";
   /** Identifiant tiré par le navigateur : renvoyer la même demande ne relance pas une génération (sert de batchId). */
   requestId?: string;
   startImage: string;

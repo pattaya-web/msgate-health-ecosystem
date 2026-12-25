@@ -1,6 +1,6 @@
 import { createTask, getTask, KieError } from "@/lib/kie";
 import { newId, readDB, writeDB } from "@/lib/db";
-import { CREATION } from "./config";
+import { CREATION, MUSE } from "./config";
 import { ensureLocal, isAllowedRemote, localMediaPath, publishToKie } from "./media";
 import { toEnglish } from "./prompt-enhancer";
 import { missingReferenceNote, numberReferences } from "./ref-numbering";
@@ -56,7 +56,10 @@ export function createCreationJobs(req: CreateRequest, ownerId = ""): StudioJob[
   if (!(duration === -1 || (Number.isInteger(duration) && duration >= CREATION.minDurationSec && duration <= CREATION.maxDurationSec))) {
     throw new CreationError(`Durée invalide : entre ${CREATION.minDurationSec} et ${CREATION.maxDurationSec} secondes, ou automatique.`);
   }
-  const resolution = CREATION.resolutions.includes(req.resolution) ? req.resolution : "720p";
+  if (req.engine && req.engine !== "seedance25" && req.engine !== "muse2") throw new CreationError("Modèle inconnu.");
+  const muse = req.engine === "muse2";
+  if (muse && duration !== -1 && !Number.isInteger(duration)) throw new CreationError("Durée entière requise.");
+  const resolution = muse ? "720p" : CREATION.resolutions.includes(req.resolution) ? req.resolution : "720p";
   const aspect = (["9:16", "16:9", "1:1", "adaptive"] as const).includes(req.aspectRatio) ? req.aspectRatio : "9:16";
   const language = LANGUAGES[req.language ?? "fr"] ? (req.language ?? "fr") : "fr";
   const variants = Math.min(4, Math.max(1, Math.round(Number(req.variants) || 1)));
@@ -69,9 +72,9 @@ export function createCreationJobs(req: CreateRequest, ownerId = ""): StudioJob[
    * first-last-frame tasks only support adaptive aspect ratio »). Le mode
    * références garde le format choisi.
    */
-  const effectiveAspect = mode === "first-frame" ? "adaptive" : aspect;
+  const effectiveAspect = !muse && mode === "first-frame" ? "adaptive" : aspect;
   const seconds = estimatedSeconds(script, duration);
-  const credits = Math.round(CREATION.creditsPerSec[resolution] * seconds);
+  const credits = Math.round((muse ? MUSE.creditsPerSec : CREATION.creditsPerSec[resolution]) * seconds);
 
   const db = readDB();
   /*
@@ -96,8 +99,8 @@ export function createCreationJobs(req: CreateRequest, ownerId = ""): StudioJob[
       batchId,
       fps: req.fps === "30" || req.fps === "60" ? req.fps : "",
       upscale: req.upscale === "1080p" ? "1080p" : "",
-      provider: "seedance25",
-      requestedProvider: "seedance25",
+      provider: muse ? "muse2" : "seedance25",
+      requestedProvider: muse ? "auto" : "seedance25",
       transform: "full",
       style: "ugc",
       sourceVideo: "",
@@ -229,6 +232,16 @@ export function buildCreationPrompt(opts: {
 
 /** Charge utile KIE (bytedance/seedance-2-5), dans l'un des deux modes. */
 export function buildCreationPayload(job: StudioJob, urls: { start: string; products: string[] }, prompt: string): Record<string, unknown> {
+  if (job.provider === "muse2") {
+    const refs = [urls.start, ...urls.products];
+    const direction = refs.map((_, i) => i === 0 ? "Use @Image1 as the opening frame." : "Use @Image" + (i+1) + " as product reference.").join(" ");
+    return {
+      prompt: direction + " " + prompt.replace(/\[Image (\d+)\]/g, "@Image$1"),
+      reference_images: refs,
+      ratio: job.aspectRatio === "original" ? "auto" : job.aspectRatio,
+      duration: job.createDurationSec ?? -1, resolution: "720p",
+    };
+  }
   const base = {
     prompt: prompt.slice(0, 30000),
     generate_audio: true,
@@ -292,7 +305,7 @@ export async function startCreation(job: StudioJob, onProgress: (patch: Partial<
   // 3. La tâche.
   const payload = buildCreationPayload(job, { start: remoteReferenceUrl, products: remoteProductUrls }, prompt);
   try {
-    const providerJobId = await createTask(CREATION.kieModel, payload, callbackUrl());
+    const providerJobId = await createTask(job.provider === "muse2" ? MUSE.kieModel : CREATION.kieModel, payload, callbackUrl());
     const seconds = estimatedSeconds(job.talkText ?? "", job.createDurationSec ?? -1);
     return {
       remoteReferenceUrl,
@@ -301,11 +314,11 @@ export async function startCreation(job: StudioJob, onProgress: (patch: Partial<
       prompt,
       providerJobId,
       providerInput: payload,
-      creditsEstimated: Math.round(CREATION.creditsPerSec[job.createResolution ?? "720p"] * seconds),
+      creditsEstimated: Math.round((job.provider === "muse2" ? MUSE.creditsPerSec : CREATION.creditsPerSec[job.createResolution ?? "720p"]) * seconds),
     };
   } catch (e) {
     const err = e as KieError;
-    throw new CreationError(`Seedance 2.5 a refusé la demande : ${err.message}`, err.code === 401 ? 401 : 502);
+    throw new CreationError(`${job.provider === "muse2" ? MUSE.label : CREATION.label} a refusé la demande : ${err.message}`, err.code === 401 ? 401 : 502);
   }
 }
 

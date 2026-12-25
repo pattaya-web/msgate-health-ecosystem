@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type ApiError, useCollection, useLocalState } from "@/lib/client";
 import { uploadFile, takeFiles, clipboardFiles, droppedFiles } from "@/lib/upload-client";
 import { fmtInt, fmtUsdInEur } from "@/lib/format";
-import { CREATION, UPSCALE_CREDITS_PER_SEC } from "@/lib/studio-ia/config";
+import { CREATION, MUSE, UPSCALE_CREDITS_PER_SEC } from "@/lib/studio-ia/config";
 import { parseCreationScript, spokenSeconds } from "@/lib/studio-ia/script-parse";
 import type { CreateRequest, StudioCharacter, StudioJob } from "@/lib/studio-ia/types";
 import { toSupportedImage } from "./MediaField";
@@ -95,7 +95,10 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
   const [language, setLanguage] = useLocalState<string>("create-language", "fr");
   const [scene, setScene] = useState("");
   const [duration, setDuration] = useLocalState<number>("create-duration", -1);
-  const [resolution, setResolution] = useLocalState<"480p" | "720p" | "1080p">("create-resolution", "720p");
+  const [engine, setEngine] = useLocalState<"seedance25" | "muse2">("create-engine", "seedance25");
+  const muse = engine === "muse2";
+  const [savedResolution, setResolution] = useLocalState<"480p" | "720p" | "1080p">("create-resolution", "720p");
+  const resolution = muse ? "720p" : savedResolution;
   const [aspect, setAspect] = useLocalState<"9:16" | "16:9" | "1:1" | "adaptive">("create-aspect", "9:16");
   const [variants, setVariants] = useState(1);
   /*
@@ -104,7 +107,7 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
    * générer en 1080p). Par défaut pour l'admin, rien pour un élève.
    */
   const [fps, setFps] = useLocalState<"" | "30" | "60">(student ? "create-fps-eleve" : "create-fps-reel", student ? "" : "60");
-  const [upscale, setUpscale] = useLocalState<"" | "1080p">(student ? "create-upscale-eleve" : "create-upscale", student ? "" : "1080p");
+  const [seedUpscale, setSeedUpscale] = useLocalState<"" | "1080p">(student ? "create-upscale-eleve" : "create-upscale", student ? "" : "1080p");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -170,15 +173,18 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
   const parsed = parseCreationScript(script);
   const scriptSeconds = spokenSeconds(parsed.spoken);
   const seconds = duration > 0 ? duration : Math.min(CREATION.maxDurationSec, Math.max(CREATION.minDurationSec, scriptSeconds));
+  const [museUpscale, setMuseUpscale] = useLocalState<"" | "1080p">("create-muse-upscale", "");
+  const upscale = muse ? museUpscale : seedUpscale;
+  const setUpscale = muse ? setMuseUpscale : setSeedUpscale;
   const upscaleOn = upscale === "1080p" && resolution !== "1080p";
   const upscaleCredits = upscaleOn ? Math.round(UPSCALE_CREDITS_PER_SEC * seconds * variants) : 0;
-  const credits = Math.round(CREATION.creditsPerSec[resolution] * seconds * variants) + upscaleCredits;
+  const credits = Math.round((muse ? MUSE.creditsPerSec : CREATION.creditsPerSec[resolution]) * seconds * variants) + upscaleCredits;
   const tooLongForDuration = duration > 0 && scriptSeconds > duration + 2;
 
   const ready = Boolean(start) && !startBusy && !productBusy && Boolean(parsed.spoken);
   // Sans photos produit, Seedance 2.5 part de l'image de départ (first frame)
   // et n'accepte que le format de cette image : les ratios fixes sont refusés.
-  const firstFrame = products.length === 0;
+  const firstFrame = !muse && products.length === 0;
   const effectiveAspect = firstFrame ? "adaptive" : aspect;
 
   const submit = async () => {
@@ -194,6 +200,7 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
       script,
       language,
       scenePrompt: scene,
+      engine,
       durationSec: duration,
       resolution,
       aspectRatio: effectiveAspect,
@@ -233,13 +240,18 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
 
   return (
     <div className="flex flex-col gap-4 pt-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <Chip active={!muse} onClick={() => setEngine("seedance25")} disabled={busy}>{CREATION.label}</Chip>
+        <Chip active={muse} onClick={() => setEngine("muse2")} disabled={busy}>{MUSE.label} · Meta</Chip>
+        {muse && <span className="dim text-xs">Via Kie · 720p avec son · 6 crédits/s · ≈ 0,30 $ pour 10 s hors finition</span>}
+      </div>
       <p className="dim text-[12.5px] leading-snug">
-        Une image de départ et un script : Seedance 2.5 anime l&apos;image et fait parler la personne, voix comprise. Rien à filmer.
+        Une image de départ et un script. {muse ? MUSE.label : CREATION.label} anime l&apos;image et fait parler la personne, voix comprise. Rien à filmer.
         Fais d&apos;abord l&apos;image dans l&apos;onglet <strong>Image</strong> (personnage, produit, décor, cadrage) : c&apos;est elle qui fait le réalisme.
       </p>
 
       {/* Image de depart */}
-      <Field label="Image de départ" hint="La première image exacte de la vidéo : personne, tenue, produit, décor et cadrage tels que tu les veux. Format vertical pour un reel.">
+      <Field label="Image de départ" hint="La référence pour le début de la vidéo : personne, tenue, produit, décor et cadrage tels que tu les veux. Format vertical pour un reel.">
         <div className="flex gap-3 items-start flex-wrap">
           <label
             className="rounded-[10px] overflow-hidden grid place-items-center shrink-0"
@@ -389,7 +401,7 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
         <div className="flex flex-col gap-1">
           <span className="label-xs">Résolution</span>
           <div className="flex gap-1.5">
-            {CREATION.resolutions.map((r) => <Chip key={r} active={resolution === r} onClick={() => setResolution(r)} disabled={busy}>{r}</Chip>)}
+            {CREATION.resolutions.filter(r => !muse || r === "720p").map((r) => <Chip key={r} active={resolution === r} onClick={() => setResolution(r)} disabled={busy}>{r}</Chip>)}
           </div>
         </div>
         <div className="flex flex-col gap-1">
@@ -409,7 +421,7 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
           </div>
           {firstFrame && <span className="dim text-[11px] leading-snug">Format imposé par l&apos;image : avec des photos produit, le format redevient libre.</span>}
         </div>
-        <div className="flex flex-col gap-1" title="Images par seconde de la vidéo livrée. Seedance rend en 24 i/s : les images manquantes sont calculées à partir du mouvement (2 à 4 min de plus pour 10 s), la voix ne bouge pas.">
+        <div className="flex flex-col gap-1" title="Images par seconde de la vidéo livrée. Le modèle rend en 24 i/s. Les images manquantes sont calculées à partir du mouvement (2 à 4 min de plus pour 10 s), la voix ne bouge pas.">
           <span className="label-xs">Images / seconde</span>
           <div className="flex gap-1.5">
             {([["", "Modèle (24)"], ["30", "30"], ["60", "60"]] as const).map(([v, l]) => (
@@ -444,7 +456,7 @@ export function VideoCreate({ jobs, onQueued, student = false }: { jobs: StudioJ
           <span className="font-medium" style={{ color: "var(--text)" }}>≈ {fmtInt(credits)} crédits</span> · {fmtUsdInEur(credits * 0.005)}
           {variants > 1 && <> · {variants} vidéos</>}
           {upscaleCredits > 0 && <> · dont {fmtInt(upscaleCredits)} pour le 1080p</>}
-          <br /><span className="opacity-80">{CREATION.label} · ≈ {seconds} s · {resolution}{upscaleOn ? " → 1080p" : ""}{fps ? ` · ${fps} i/s` : ""} · voix générée par le modèle · tarif estimé, à confirmer sur la première facture</span>
+          <br /><span className="opacity-80">{muse ? MUSE.label : CREATION.label} · ≈ {seconds} s · {resolution}{upscaleOn ? " → 1080p" : ""}{fps ? ` · ${fps} i/s` : ""} · voix générée par le modèle · tarif estimé, à confirmer sur la première facture</span>
         </span>
         <button className="btn btn-primary" onClick={() => void submit()} disabled={!ready || busy}>
           {busy ? <span className="spinner" /> : "✦"} {variants > 1 ? `Créer ${variants} variantes` : "Créer la vidéo"}

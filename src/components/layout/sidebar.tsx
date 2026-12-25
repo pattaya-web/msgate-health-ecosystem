@@ -191,6 +191,7 @@ const ADMIN_SECTIONS: NavSection[] = [
       { href: "/associate", label: "Ventes & Meta Ads", icon: Handshake },
       { href: "/associate/profit", label: "Profit", icon: Calculator },
       { href: "/ads", label: "Meta Ads Manager", icon: Megaphone },
+      { href: "/tiktok-ads", label: "TikTok Ads", icon: Megaphone },
       { href: "/ads-uploader", label: "Ads uploader", icon: Upload },
     ],
   },

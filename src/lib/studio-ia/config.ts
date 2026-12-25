@@ -289,6 +289,8 @@ export const TALKING_PHOTO = {
  * Tarif non relevé : celui de Seedance 2.5 en édition, majoré pour l'audio,
  * à confirmer sur la première facture.
  */
+export const MUSE = { label: "Muse Video 2", vendor: "Meta", kieModel: "muse/video-2-0", creditsPerSec: 6 };
+
 export const CREATION = {
   kieModel: "bytedance/seedance-2-5",
   label: "Seedance 2.5",
@@ -302,16 +304,19 @@ export const CREATION = {
 
 /** Libelle d'un moteur, swap video ou photo qui parle. */
 export function engineLabel(id: string): string {
+  if (id === "muse2") return MUSE.label;
   if (id === "infinitalk") return TALKING_PHOTO.label;
   return (PROVIDERS as Record<string, ProviderConfig | undefined>)[id]?.label ?? id;
 }
 
 export function engineVendor(id: string): string {
+  if (id === "muse2") return MUSE.vendor;
   if (id === "infinitalk") return TALKING_PHOTO.vendor;
   return (PROVIDERS as Record<string, ProviderConfig | undefined>)[id]?.vendor ?? "";
 }
 
 export function engineModel(id: string): string {
+  if (id === "muse2") return MUSE.kieModel;
   if (id === "infinitalk") return TALKING_PHOTO.kieModel;
   return (PROVIDERS as Record<string, ProviderConfig | undefined>)[id]?.kieModel ?? "";
 }

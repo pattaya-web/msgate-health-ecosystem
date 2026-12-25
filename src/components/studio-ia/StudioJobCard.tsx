@@ -127,7 +127,7 @@ function jobTitle(job: StudioJob) {
 /** Ce qu'on entend dans la vidéo, selon l'outil qui l'a produite. */
 export function soundLabel(job: StudioJob): string {
   if (job.type === "talking-photo") return job.talkText ? `Texte lu · ${job.voiceName || job.voiceId}` : "Audio fourni";
-  if (job.type === "creation") return "Voix générée par Seedance depuis le script";
+  if (job.type === "creation") return "Voix générée par " + engineLabel(job.provider) + " depuis le script";
   return VOICE_MODE_LABEL[job.voiceMode];
 }
 
