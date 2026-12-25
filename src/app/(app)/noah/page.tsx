@@ -259,7 +259,7 @@ export default function NoahPage() {
               <Film className="h-4 w-4" /> Montage
             </Link>
             <Link href="/moosha/drive" className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 font-medium hover:bg-slate-100 dark:bg-slate-800/60">
-              <HardDrive className="h-4 w-4" /> Drive Moosha
+              <HardDrive className="h-4 w-4" /> Drive
             </Link>
             {config.links.map((link) => (
               <a key={link.id} href={link.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2.5 font-medium hover:bg-slate-100 dark:bg-slate-800/60">

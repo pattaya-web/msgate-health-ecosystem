@@ -432,10 +432,10 @@ export function DriveExplorer() {
       data-drive
     >
       <PageHeader
-        title={driveWorkspace ? `Drive · ${driveWorkspace.label}` : "Drive"}
+        title="Drive"
         description={
           driveWorkspace
-            ? `Les créas, vidéos et fichiers du shop ${driveWorkspace.label} uniquement. Crée des dossiers, glisse tes fichiers, clic droit pour renommer, copier, supprimer.`
+            ? `Les créas, vidéos et fichiers. Crée des dossiers, glisse tes fichiers, clic droit pour renommer, copier, supprimer.`
             : "Tes créas retenues, tes médias, tes pubs : des dossiers, et tout se retrouve par le nom. Glisse pour ranger, clic droit pour renommer, copier, coller, supprimer."
         }
         actions={
