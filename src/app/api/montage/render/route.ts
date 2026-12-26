@@ -15,7 +15,7 @@ const MEDIA_DIR = path.join(STORAGE_ROOT, "data", "media");
 const TMP = path.join(STORAGE_ROOT, ".msgate-cache", "tmp");
 
 type Body = {
-  clips?: Array<{ url: string; in: number; out: number }>;
+  clips?: Array<{ url: string; in: number; out: number; zoom?: number }>;
   overlays?: Array<{ png: string; start: number; end: number }>;
   music?: { url: string; offset: number; volume: number } | null;
   /** Volume du son des clips (0 = muet). */
@@ -104,9 +104,13 @@ export async function POST(request: Request) {
     const filters: string[] = [];
     clips.forEach((clip, index) => {
       const len = (clip.out - clip.in).toFixed(3);
+      // Zoom dans l'image : on agrandit puis on recadre au centre, comme l'aperçu.
+      const zoom = Math.min(4, Math.max(1, Number(clip.zoom) || 1));
+      const zw = Math.round((width * zoom) / 2) * 2;
+      const zh = Math.round((height * zoom) / 2) * 2;
       filters.push(
         `[${index}:v]trim=start=${clip.in.toFixed(3)}:end=${clip.out.toFixed(3)},setpts=PTS-STARTPTS,` +
-          `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,fps=${fps},format=yuv420p[v${index}]`
+          `scale=${zw}:${zh}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,fps=${fps},format=yuv420p[v${index}]`
       );
       filters.push(
         probes[index].audio

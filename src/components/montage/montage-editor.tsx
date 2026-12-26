@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ChevronLeft, ChevronRight, Download, FolderUp, Loader2, Music, Pause, Play, Plus, Scissors, Smile, Trash2, Type } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, CaseUpper, ChevronLeft, Check, ChevronRight, Download, FolderUp, Group, Loader2, Music, Pause, Play, Plus, Scissors, Smile, Trash2, Type, Ungroup } from "lucide-react";
 import { toast } from "sonner";
 import { APPLE_EMOJIS } from "@/lib/studio/apple-emoji";
 import { renderOverlayPng } from "@/lib/montage/render";
@@ -19,7 +19,11 @@ import {
   clipAt,
   clipLength,
   emojiUnified,
+  fontFamilyOf,
   newId,
+  shownText,
+  TEXT_FONTS,
+  TEXT_MARGIN,
   splitAt,
   textParts,
   totalLength,
@@ -27,6 +31,7 @@ import {
   type MontageMusic,
   type MontageOverlay,
   type MontageText,
+  type TextAlign,
   type TextStyle,
 } from "@/lib/montage/timeline";
 import { currentWorkspace, workspaceQuery } from "@/lib/workspace";
@@ -35,6 +40,11 @@ import { cn } from "@/lib/utils";
 type Selection = { kind: "clip" | "overlay" | "music"; id: string } | null;
 
 const COLORS = ["#ffffff", "#000000", "#ffe14a", "#ff3b30", "#34c759", "#0a84ff", "#ff2d92"];
+const ALIGNS: Array<{ id: TextAlign; label: string; icon: typeof AlignLeft }> = [
+  { id: "left", label: "Aligné à gauche", icon: AlignLeft },
+  { id: "center", label: "Centré", icon: AlignCenter },
+  { id: "right", label: "Aligné à droite", icon: AlignRight },
+];
 const STYLES: Array<{ id: TextStyle; label: string }> = [
   { id: "tiktok", label: "Contour" },
   { id: "box", label: "Fond" },
@@ -90,15 +100,15 @@ function TextPreview({ item, scale }: { item: MontageText; scale: number }) {
   return (
     <span
       style={{
-        fontFamily: "var(--font-tiktok), 'Segoe UI', sans-serif",
+        fontFamily: fontFamilyOf(item.font) || "var(--font-tiktok), 'Segoe UI', sans-serif",
         fontWeight: 800,
         fontSize: size,
         lineHeight: 1.18,
         color: item.color,
         whiteSpace: "pre-wrap",
-        textAlign: "center",
+        textAlign: item.align ?? "center",
         display: "inline-block",
-        maxWidth: "86%",
+        maxWidth: "100%",
         padding: item.style === "box" ? `${size * 0.05}px ${size * 0.35}px` : 0,
         borderRadius: item.style === "box" ? 14 * scale : 0,
         background: item.style === "box" ? (item.color.toLowerCase() === "#ffffff" ? "rgba(0,0,0,0.88)" : "#ffffff") : "transparent",
@@ -107,7 +117,7 @@ function TextPreview({ item, scale }: { item: MontageText; scale: number }) {
         boxDecorationBreak: "clone",
       }}
     >
-      {textParts(item.text).map((part, index) =>
+      {textParts(shownText(item)).map((part, index) =>
         part.emoji ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img key={index} src={appleEmoji(emojiUnified(part.value))} alt={part.value} style={{ width: size * 1.05, height: size * 1.05, display: "inline-block", verticalAlign: "middle" }} />
@@ -127,12 +137,18 @@ export function MontageEditor() {
   const [t, setT] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [selected, setSelected] = useState<Selection>(null);
+  /** Textes et emojis sélectionnés ensemble (Maj + clic, ou membres d'un groupe). */
+  const [picked, setPicked] = useState<string[]>([]);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [customEmoji, setCustomEmoji] = useState("");
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<{ url: string; width: number; height: number; fps: number } | null>(null);
   const [stageWidth, setStageWidth] = useState(300);
   const [timelineWidth, setTimelineWidth] = useState(800);
+  /** Zoom de la timeline (Ctrl + molette dessus) : 1 = tout le montage tient dans la largeur. */
+  const [tlZoom, setTlZoom] = useState(1);
+  /** Vrai juste après un export réussi : le bouton l'affiche. */
+  const [exported, setExported] = useState(false);
   /** Le projet sauvegardé a été relu : la sauvegarde automatique peut démarrer. */
   const [loaded, setLoaded] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -145,13 +161,17 @@ export function MontageEditor() {
   const tRef = useRef(0);
   const videoInput = useRef<HTMLInputElement | null>(null);
   const musicInput = useRef<HTMLInputElement | null>(null);
+  const textInput = useRef<HTMLTextAreaElement | null>(null);
+  const resultRef = useRef<HTMLDivElement | null>(null);
+  /** Le clip affiché, lu par l'écoute de la molette sans la rebrancher à chaque image. */
+  const currentClip = useRef<MontageClip | null>(null);
 
   const total = useMemo(() => totalLength(clips), [clips]);
   const current = clipAt(clips, Math.min(t, Math.max(0, total - 0.001)));
   const first = clips[0];
   const aspect = first ? first.width / first.height : 9 / 16;
   const scale = stageWidth / 1080;
-  const pps = timelineWidth / Math.max(total, 5);
+  const pps = (timelineWidth * tlZoom) / Math.max(total, 5);
   const workspace = currentWorkspace();
 
   // Largeurs mesurées : l'aperçu et la timeline suivent la taille de l'écran.
@@ -168,6 +188,38 @@ export function MontageEditor() {
   useEffect(() => {
     tRef.current = t;
   }, [t]);
+
+  useEffect(() => {
+    currentClip.current = current ? clips[current.index] ?? null : null;
+  }, [clips, current]);
+
+  // Ctrl + molette : sur la vidéo, zoome dans l'image du clip affiché ; sur la timeline, l'étire.
+  useEffect(() => {
+    const stage = stageRef.current;
+    const timeline = timelineRef.current;
+    const onStage = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const clip = currentClip.current;
+      if (!clip) return;
+      const zoom = Math.min(4, Math.max(1, (clip.zoom ?? 1) * (event.deltaY < 0 ? 1.08 : 1 / 1.08)));
+      setClips((list) => list.map((item) => (item.id === clip.id ? { ...item, zoom: Number(zoom.toFixed(3)) } : item)));
+      setSelected({ kind: "clip", id: clip.id });
+      setResult(null);
+      setExported(false);
+    };
+    const onTimeline = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      setTlZoom((zoom) => Math.min(12, Math.max(1, zoom * (event.deltaY < 0 ? 1.25 : 0.8))));
+    };
+    stage?.addEventListener("wheel", onStage, { passive: false });
+    timeline?.addEventListener("wheel", onTimeline, { passive: false });
+    return () => {
+      stage?.removeEventListener("wheel", onStage);
+      timeline?.removeEventListener("wheel", onTimeline);
+    };
+  }, [clips.length]);
 
   /** Place la tête de lecture : le bon clip, à la bonne image, et la musique au même instant. */
   function seek(next: number) {
@@ -307,6 +359,7 @@ export function MontageEditor() {
     setClipVolume(1);
     setSelected(null);
     setResult(null);
+    setExported(false);
     setT(0);
   }
 
@@ -327,6 +380,7 @@ export function MontageEditor() {
     }
     setClips((list) => [...list, ...added]);
     setResult(null);
+    setExported(false);
     // Envoi tout de suite : le montage est sauvegardé avec les vidéos, et l'export n'a plus rien à envoyer.
     for (const clip of added) {
       try {
@@ -348,6 +402,7 @@ export function MontageEditor() {
       setMusic({ name: file.name, src, file, duration, offset: 0, volume: 0.5, uploading: true });
       setSelected({ kind: "music", id: "music" });
       setResult(null);
+      setExported(false);
       const url = await upload(file);
       setMusic((current) => (current?.file === file ? { ...current, url, uploading: false } : current));
     } catch (error) {
@@ -362,6 +417,16 @@ export function MontageEditor() {
     setOverlays((list) => [...list, item]);
     setSelected({ kind: "overlay", id: item.id });
     setResult(null);
+    setExported(false);
+    editText();
+  }
+
+  /** Met le curseur dans le champ du texte, tout sélectionné : on tape, ça remplace. */
+  function editText() {
+    window.setTimeout(() => {
+      textInput.current?.focus();
+      textInput.current?.select();
+    }, 60);
   }
 
   function addEmoji(glyph: string) {
@@ -374,6 +439,7 @@ export function MontageEditor() {
     setEmojiOpen(false);
     setCustomEmoji("");
     setResult(null);
+    setExported(false);
   }
 
   /* ---------------- Édition ---------------- */
@@ -381,10 +447,12 @@ export function MontageEditor() {
   const patchClip = (id: string, patch: Partial<MontageClip>) => {
     setClips((list) => list.map((clip) => (clip.id === id ? { ...clip, ...patch } : clip)));
     setResult(null);
+    setExported(false);
   };
   const patchOverlay = (id: string, patch: Partial<MontageText> | Partial<MontageOverlay>) => {
     setOverlays((list) => list.map((item) => (item.id === id ? ({ ...item, ...patch } as MontageOverlay) : item)));
     setResult(null);
+    setExported(false);
   };
 
   function cut() {
@@ -393,15 +461,41 @@ export function MontageEditor() {
     if (next.length === clips.length) return toast.error("Place la tête de lecture à l'intérieur d'un clip pour couper.");
     setClips(next);
     setResult(null);
+    setExported(false);
+  }
+
+  /**
+   * Sélectionne un texte ou un emoji. Maj + clic l'ajoute à la sélection (ou l'en
+   * retire) ; un clic simple prend tout son groupe. Renvoie les éléments retenus.
+   */
+  function pickOverlay(item: MontageOverlay, shift: boolean): string[] {
+    const before = selected?.kind === "overlay" ? (picked.length ? picked : [selected.id]) : [];
+    const family = item.group ? overlays.filter((other) => other.group === item.group).map((other) => other.id) : [item.id];
+    let next: string[];
+    if (shift) next = before.includes(item.id) ? before.filter((id) => !family.includes(id)) : [...new Set([...before, ...family])];
+    else next = before.includes(item.id) ? before : family;
+    setPicked(next);
+    setSelected(next.length ? { kind: "overlay", id: next.includes(item.id) ? item.id : next[0] } : null);
+    return next;
+  }
+
+  function groupPicked() {
+    const group = newId("grp");
+    setOverlays((list) => list.map((item) => (pickedIds.includes(item.id) ? { ...item, group } : item)));
+  }
+
+  function ungroupPicked() {
+    setOverlays((list) => list.map((item) => (pickedIds.includes(item.id) ? { ...item, group: undefined } : item)));
   }
 
   function remove() {
     if (!selected) return;
     if (selected.kind === "clip") setClips((list) => list.filter((clip) => clip.id !== selected.id));
-    if (selected.kind === "overlay") setOverlays((list) => list.filter((item) => item.id !== selected.id));
+    if (selected.kind === "overlay") setOverlays((list) => list.filter((item) => item.id !== selected.id && !pickedIds.includes(item.id)));
     if (selected.kind === "music") setMusic(null);
     setSelected(null);
     setResult(null);
+    setExported(false);
   }
 
   function moveClip(id: string, direction: -1 | 1) {
@@ -414,21 +508,31 @@ export function MontageEditor() {
       return next;
     });
     setResult(null);
+    setExported(false);
   }
 
   /** Glisser un texte ou un emoji sur l'aperçu, avec repères de centrage. */
   function dragOverlay(event: ReactPointerEvent, item: MontageOverlay) {
-    setSelected({ kind: "overlay", id: item.id });
+    const ids = pickOverlay(item, event.shiftKey);
     const rect = stageRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const x0 = item.x;
-    const y0 = item.y;
+    if (!rect || event.shiftKey || !ids.includes(item.id)) return;
+    const origin = new Map(overlays.filter((other) => ids.includes(other.id)).map((other) => [other.id, { x: other.x, y: other.y }]));
+    const alone = origin.size === 1;
     drag(event, (dx, dy) => {
-      let x = Math.min(98, Math.max(2, x0 + (dx / rect.width) * 100));
-      let y = Math.min(98, Math.max(2, y0 + (dy / rect.height) * 100));
-      if (Math.abs(x - 50) < 2) x = 50;
-      if (Math.abs(y - 50) < 2) y = 50;
-      patchOverlay(item.id, { x, y });
+      setOverlays((list) =>
+        list.map((other) => {
+          const from = origin.get(other.id);
+          if (!from) return other;
+          let x = Math.min(98, Math.max(2, from.x + (dx / rect.width) * 100));
+          let y = Math.min(98, Math.max(2, from.y + (dy / rect.height) * 100));
+          // Repères de centrage : seulement pour un élément seul, un groupe garde ses écarts.
+          if (alone && Math.abs(x - 50) < 2) x = 50;
+          if (alone && Math.abs(y - 50) < 2) y = 50;
+          return { ...other, x, y };
+        })
+      );
+      setResult(null);
+      setExported(false);
     });
   }
 
@@ -439,6 +543,7 @@ export function MontageEditor() {
     if (clips.some((clip) => clip.uploading) || music?.uploading) return toast.error("Les vidéos finissent d'être envoyées, réessaie dans quelques secondes.");
     stop();
     setResult(null);
+    setExported(false);
     try {
       // Normalement déjà envoyées à l'ajout ; un envoi raté est retenté ici (un fichier coupé en plusieurs clips ne part qu'une fois).
       const sent = new Map<string, string>();
@@ -471,7 +576,7 @@ export function MontageEditor() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          clips: clips.map((clip) => ({ url: sent.get(clip.id) ?? clip.url ?? "", in: clip.in, out: clip.out })),
+          clips: clips.map((clip) => ({ url: sent.get(clip.id) ?? clip.url ?? "", in: clip.in, out: clip.out, zoom: clip.zoom ?? 1 })),
           overlays: pngs,
           music: musicUrl && music ? { url: musicUrl, offset: music.offset, volume: music.volume } : null,
           clipVolume,
@@ -482,7 +587,16 @@ export function MontageEditor() {
       const body = (await res.json().catch(() => ({}))) as { url?: string; width?: number; height?: number; fps?: number; error?: string };
       if (!res.ok || !body.url) throw new Error(body.error || "Rendu impossible");
       setResult({ url: body.url, width: body.width ?? width, height: body.height ?? height, fps: body.fps ?? 30 });
-      toast.success("Vidéo prête");
+      setExported(true);
+      // Le fichier se télécharge tout seul, et l'aperçu du résultat est amené à l'écran.
+      const link = document.createElement("a");
+      link.href = `${body.url}?download=1&name=montage.mp4`;
+      link.download = "montage.mp4";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
+      toast.success("Vidéo exportée : elle se télécharge");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Export impossible");
     } finally {
@@ -514,6 +628,9 @@ export function MontageEditor() {
   const sel = selected;
   const selClip = sel?.kind === "clip" ? clips.find((clip) => clip.id === sel.id) : undefined;
   const selOverlay = sel?.kind === "overlay" ? overlays.find((item) => item.id === sel.id) : undefined;
+  const pickedIds = sel?.kind === "overlay" ? (picked.length ? picked : [sel.id]) : [];
+  const pickedGroups = new Set(overlays.filter((item) => pickedIds.includes(item.id)).map((item) => item.group ?? ""));
+  const grouped = pickedIds.length > 1 && pickedGroups.size === 1 && !pickedGroups.has("");
   const visible = overlays.filter((item) => t >= item.start && t < item.end);
   const button = "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold disabled:opacity-40";
   const field = "h-8 w-full rounded-lg bg-slate-50 px-2 text-[12px] outline-none ring-1 ring-slate-900/10 focus:bg-white dark:bg-slate-800";
@@ -557,6 +674,11 @@ export function MontageEditor() {
         <button type="button" disabled={!clips.length} onClick={cut} title="Couper le clip à la tête de lecture" className={cn(button, "bg-slate-100 dark:bg-slate-800")}>
           <Scissors className="h-4 w-4" /> Couper
         </button>
+        {pickedIds.length > 1 ? (
+          <button type="button" onClick={grouped ? ungroupPicked : groupPicked} className={cn(button, "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200")} data-montage-group>
+            {grouped ? <Ungroup className="h-4 w-4" /> : <Group className="h-4 w-4" />} {grouped ? "Dégrouper" : `Grouper (${pickedIds.length})`}
+          </button>
+        ) : null}
         <button type="button" disabled={!selected} onClick={remove} className={cn(button, "bg-slate-100 text-rose-600 dark:bg-slate-800")}>
           <Trash2 className="h-4 w-4" /> Supprimer
         </button>
@@ -574,11 +696,16 @@ export function MontageEditor() {
         <button type="button" onClick={newProject} className={cn(button, "bg-slate-100 dark:bg-slate-800")}>
           Nouveau
         </button>
-        <button type="button" disabled={!clips.length || Boolean(busy)} onClick={() => void exportVideo()} className={cn(button, "bg-emerald-600 text-white")}>
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Exporter
+        <button type="button" disabled={!clips.length || Boolean(busy)} onClick={() => void exportVideo()} className={cn(button, "bg-emerald-600 text-white disabled:opacity-100", !clips.length && "disabled:opacity-40")} data-montage-export>
+          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : exported ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+          {busy ? "Export en cours…" : exported ? "Exportée" : "Exporter"}
         </button>
       </div>
-      {busy ? <p className="text-[12px] font-medium text-emerald-700">{busy}</p> : null}
+      {busy ? (
+        <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[13px] font-semibold text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">
+          <Loader2 className="h-4 w-4 animate-spin" /> {busy}
+        </p>
+      ) : null}
 
       {!clips.length ? (
         <button
@@ -610,6 +737,7 @@ export function MontageEditor() {
                     e.currentTarget.volume = Math.min(1, clipVolume);
                     if (index === 0) e.currentTarget.currentTime = clip.in;
                   }}
+                  style={{ transform: `scale(${clip.zoom ?? 1})` }}
                   className={cn("absolute inset-0 h-full w-full object-cover", current?.index === index ? "opacity-100" : "opacity-0")}
                 />
               ))}
@@ -617,8 +745,13 @@ export function MontageEditor() {
                 <div
                   key={item.id}
                   onPointerDown={(e) => dragOverlay(e, item)}
-                  className={cn("absolute flex -translate-x-1/2 -translate-y-1/2 cursor-move select-none justify-center", selected?.id === item.id && "outline outline-2 outline-dashed outline-sky-400")}
-                  style={{ left: `${item.x}%`, top: `${item.y}%`, width: item.kind === "text" ? "100%" : undefined }}
+                  onDoubleClick={() => { if (item.kind === "text") editText(); }}
+                  className={cn(
+                    "absolute flex -translate-y-1/2 cursor-move select-none",
+                    item.kind === "text" && item.align === "left" ? "justify-start" : item.kind === "text" && item.align === "right" ? "-translate-x-full justify-end" : "-translate-x-1/2 justify-center",
+                    pickedIds.includes(item.id) && "outline outline-2 outline-dashed outline-sky-400"
+                  )}
+                  style={{ left: `${item.x}%`, top: `${item.y}%`, width: item.kind === "text" ? "86%" : undefined }}
                 >
                   {item.kind === "text" ? (
                     <TextPreview item={item} scale={scale} />
@@ -665,13 +798,17 @@ export function MontageEditor() {
                   <button type="button" onClick={() => moveClip(selClip.id, -1)} className={cn(button, "h-8 bg-slate-100 dark:bg-slate-800")}><ChevronLeft className="h-4 w-4" /> Avant</button>
                   <button type="button" onClick={() => moveClip(selClip.id, 1)} className={cn(button, "h-8 bg-slate-100 dark:bg-slate-800")}>Après <ChevronRight className="h-4 w-4" /></button>
                 </div>
-                <p className="text-slate-400">Astuce : tire les bords du clip dans la timeline pour le raccourcir.</p>
+                <label className="block space-y-1">
+                  <span className="text-slate-400">Zoom dans l&apos;image · {Math.round((selClip.zoom ?? 1) * 100)} %</span>
+                  <input type="range" min={1} max={4} step={0.02} value={selClip.zoom ?? 1} onChange={(e) => patchClip(selClip.id, { zoom: Number(e.target.value) })} className="w-full" />
+                </label>
+                <p className="text-slate-400">Astuce : Ctrl + molette sur la vidéo pour zoomer dans l&apos;image, Ctrl + molette sur la timeline pour l&apos;étirer. Tire les bords du clip pour le raccourcir.</p>
               </>
             ) : selOverlay?.kind === "text" ? (
               <>
                 <p className="font-semibold">Texte</p>
-                <textarea value={selOverlay.text} onChange={(e) => patchOverlay(selOverlay.id, { text: e.target.value })} rows={3} className="w-full rounded-lg bg-slate-50 p-2 text-[13px] outline-none ring-1 ring-slate-900/10 dark:bg-slate-800" />
-                <p className="text-slate-400">Les emojis tapés ici s&apos;affichent en version iPhone.</p>
+                <textarea ref={textInput} value={selOverlay.text} onChange={(e) => patchOverlay(selOverlay.id, { text: e.target.value })} rows={3} className="w-full rounded-lg bg-slate-50 p-2 text-[13px] outline-none ring-1 ring-slate-900/10 dark:bg-slate-800" />
+                <p className="text-slate-400">Tape ici pour changer le texte (double-clic sur le texte dans la vidéo). Les emojis s&apos;affichent en version iPhone.</p>
                 <div className="flex gap-1">
                   {STYLES.map((style) => (
                     <button key={style.id} type="button" onClick={() => patchOverlay(selOverlay.id, { style: style.id })} className={cn("flex-1 rounded-lg py-1.5 font-semibold", selOverlay.style === style.id ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-slate-100 dark:bg-slate-800")}>
@@ -679,6 +816,40 @@ export function MontageEditor() {
                     </button>
                   ))}
                 </div>
+                <div className="flex gap-1">
+                  {ALIGNS.map((align) => (
+                    <button
+                      key={align.id}
+                      type="button"
+                      title={align.label}
+                      onClick={() => patchOverlay(selOverlay.id, { align: align.id, x: align.id === "left" ? TEXT_MARGIN : align.id === "right" ? 100 - TEXT_MARGIN : 50 })}
+                      className={cn("grid h-8 flex-1 place-items-center rounded-lg", (selOverlay.align ?? "center") === align.id ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-slate-100 dark:bg-slate-800")}
+                      data-montage-align={align.id}
+                    >
+                      <align.icon className="h-4 w-4" />
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    title="Tout en majuscules"
+                    onClick={() => patchOverlay(selOverlay.id, { upper: !selOverlay.upper })}
+                    className={cn("grid h-8 flex-1 place-items-center rounded-lg", selOverlay.upper ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-slate-100 dark:bg-slate-800")}
+                    data-montage-upper
+                  >
+                    <CaseUpper className="h-4 w-4" />
+                  </button>
+                </div>
+                <label className="block space-y-1">
+                  <span className="text-slate-400">Police</span>
+                  <select value={selOverlay.font ?? "tiktok"} onChange={(e) => patchOverlay(selOverlay.id, { font: e.target.value })} className={field} data-montage-font>
+                    {TEXT_FONTS.map((font) => (
+                      <option key={font.id} value={font.id}>
+                        {font.label}
+                        {font.id === "tiktok" ? " (par défaut)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div className="flex flex-wrap gap-1.5">
                   {COLORS.map((color) => (
                     <button key={color} type="button" onClick={() => patchOverlay(selOverlay.id, { color })} className={cn("h-7 w-7 rounded-full ring-2", selOverlay.color === color ? "ring-sky-500" : "ring-slate-200")} style={{ background: color }} />
@@ -710,7 +881,7 @@ export function MontageEditor() {
                 </label>
               </>
             ) : (
-              <p className="text-slate-400">Clique un clip, un texte, un emoji ou la musique pour le régler. Glisse textes et emojis directement sur la vidéo.</p>
+              <p className="text-slate-400">Clique un clip, un texte, un emoji ou la musique pour le régler. Glisse textes et emojis directement sur la vidéo. Maj + clic pour en sélectionner plusieurs, puis « Grouper » pour les déplacer ensemble.</p>
             )}
 
             {selOverlay ? (
@@ -744,7 +915,7 @@ export function MontageEditor() {
             </label>
 
             {result ? (
-              <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <div ref={resultRef} className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <p className="font-semibold text-emerald-700">
                   Vidéo prête · {result.width}×{result.height} · {result.fps} i/s
                 </p>
@@ -766,7 +937,8 @@ export function MontageEditor() {
       {/* Timeline */}
       {clips.length ? (
         <div className="space-y-1 rounded-2xl bg-white p-3 ring-1 ring-slate-900/[0.06] dark:bg-slate-900/70">
-          <div ref={timelineRef} className="relative select-none" style={{ minHeight: 60 }}>
+          <div ref={timelineRef} className="overflow-x-auto pb-1">
+          <div className="relative select-none" style={{ minHeight: 60, width: tlZoom > 1 ? timelineWidth * tlZoom : undefined }}>
             {/* Règle : cliquer ou glisser déplace la tête de lecture. */}
             <div
               className="relative h-6 cursor-pointer border-b border-slate-200 dark:border-slate-700"
@@ -825,19 +997,23 @@ export function MontageEditor() {
               <div key={item.id} className="relative mt-1 h-7">
                 <div
                   onPointerDown={(e) => {
-                    setSelected({ kind: "overlay", id: item.id });
-                    const s0 = item.start;
-                    const e0 = item.end;
-                    const len = e0 - s0;
+                    const ids = pickOverlay(item, e.shiftKey);
+                    if (e.shiftKey || !ids.includes(item.id)) return;
+                    const origin = new Map(overlays.filter((other) => ids.includes(other.id)).map((other) => [other.id, { start: other.start, end: other.end }]));
+                    // Le groupe glisse d'un bloc : le déplacement s'arrête quand un de ses éléments touche un bord.
+                    const min = -Math.min(...[...origin.values()].map((o) => o.start));
+                    const max = total - Math.max(...[...origin.values()].map((o) => o.end));
                     drag(e, (dx) => {
-                      const start = Math.min(Math.max(0, s0 + dx / pps), Math.max(0, total - len));
-                      patchOverlay(item.id, { start, end: start + len });
+                      const shift = Math.min(Math.max(min, dx / pps), Math.max(min, max));
+                      setOverlays((list) => list.map((other) => { const from = origin.get(other.id); return from ? { ...other, start: from.start + shift, end: from.end + shift } : other; }));
+                      setResult(null);
+                      setExported(false);
                     });
                   }}
                   className={cn(
                     "absolute top-0 flex h-7 cursor-grab items-center overflow-hidden rounded-md px-2 text-[11px] font-semibold",
                     item.kind === "text" ? "bg-violet-500 text-white" : "bg-amber-300 text-slate-900",
-                    selected?.id === item.id && "ring-2 ring-amber-500"
+                    pickedIds.includes(item.id) && "ring-2 ring-amber-500"
                   )}
                   style={{ left: item.start * pps, width: Math.max(10, (item.end - item.start) * pps) }}
                 >
@@ -877,6 +1053,8 @@ export function MontageEditor() {
             {/* Tête de lecture */}
             <div className="pointer-events-none absolute bottom-0 top-0 w-0.5 bg-rose-500" style={{ left: t * pps }} />
           </div>
+          </div>
+          <p className="text-[11px] text-slate-400">Ctrl + molette sur la timeline pour zoomer{tlZoom > 1 ? ` · ${Math.round(tlZoom * 100)} %` : ""}</p>
         </div>
       ) : null}
     </div>

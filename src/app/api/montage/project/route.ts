@@ -49,7 +49,8 @@ export async function PUT(request: Request) {
   if (body.project === null) delete store[key];
   else store[key] = { savedAt, project: body.project };
   await mkdir(path.dirname(FILE), { recursive: true });
-  const tmp = `${FILE}.${process.pid}.tmp`;
+  // Nom unique : deux sauvegardes qui se croisent n'écrivent pas dans le même fichier temporaire.
+  const tmp = `${FILE}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`;
   await writeFile(tmp, JSON.stringify(store));
   await rename(tmp, FILE);
   return NextResponse.json({ savedAt });

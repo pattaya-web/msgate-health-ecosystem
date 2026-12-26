@@ -10,7 +10,7 @@
  */
 
 import { tiktokFamily } from "@/lib/studio/compose-video";
-import { appleEmoji, appleEmojiFallback, emojiUnified, textParts, type MontageOverlay } from "@/lib/montage/timeline";
+import { appleEmoji, appleEmojiFallback, emojiUnified, fontFamilyOf, shownText, textParts, type MontageOverlay } from "@/lib/montage/timeline";
 
 const images = new Map<string, Promise<HTMLImageElement | null>>();
 
@@ -75,12 +75,15 @@ export async function drawOverlay(ctx: CanvasRenderingContext2D, item: MontageOv
   }
 
   const size = item.size * scale;
-  const family = tiktokFamily();
+  const family = fontFamilyOf(item.font) || tiktokFamily();
+  const align = item.align ?? "center";
+  /** Bord gauche d'une ligne de largeur w, selon l'alignement (x = bord ou centre). */
+  const lineLeft = (w: number) => (align === "left" ? cx : align === "right" ? cx - w : cx - w / 2);
   await document.fonts.load(`800 ${Math.round(size)}px ${family}`).catch(() => undefined);
   ctx.font = `800 ${size}px ${family}`;
   ctx.textBaseline = "middle";
   const emojiSize = size * 1.05;
-  const { lines, measure } = wrap(ctx, item.text, width * 0.86, emojiSize);
+  const { lines, measure } = wrap(ctx, shownText(item), width * 0.86, emojiSize);
   const lineHeight = size * LINE;
   const top = cy - (lines.length * lineHeight) / 2 + lineHeight / 2;
 
@@ -89,7 +92,7 @@ export async function drawOverlay(ctx: CanvasRenderingContext2D, item: MontageOv
     lines.forEach((line, index) => {
       const w = measure(line) + size * 0.7;
       const h = lineHeight * 1.02;
-      const x = cx - w / 2;
+      const x = lineLeft(measure(line)) - size * 0.35;
       const y = top + index * lineHeight - h / 2;
       const r = Math.min(h / 3, 18 * scale);
       ctx.beginPath();
@@ -106,7 +109,7 @@ export async function drawOverlay(ctx: CanvasRenderingContext2D, item: MontageOv
 
   for (const [index, line] of lines.entries()) {
     const y = top + index * lineHeight;
-    let x = cx - measure(line) / 2;
+    let x = lineLeft(measure(line));
     for (const part of textParts(line)) {
       if (part.emoji) {
         const img = await emojiImage(emojiUnified(part.value));

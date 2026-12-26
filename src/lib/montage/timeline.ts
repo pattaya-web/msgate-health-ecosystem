@@ -23,9 +23,35 @@ export type MontageClip = {
   out: number;
   width: number;
   height: number;
+  /** Zoom dans l'image (1 = plein cadre), centré. */
+  zoom?: number;
 };
 
 export type TextStyle = "tiktok" | "box" | "plain";
+export type TextAlign = "left" | "center" | "right";
+
+/** Les polices proposées pour les textes. La première est celle par défaut (police de TikTok). */
+export const TEXT_FONTS = [
+  { id: "tiktok", label: "TikTok", family: "" },
+  { id: "arial", label: "Arial", family: "Arial, Helvetica, sans-serif" },
+  { id: "impact", label: "Impact", family: "Impact, 'Arial Black', sans-serif" },
+  { id: "georgia", label: "Georgia", family: "Georgia, 'Times New Roman', serif" },
+  { id: "courier", label: "Machine", family: "'Courier New', Courier, monospace" },
+  { id: "comic", label: "Comic", family: "'Comic Sans MS', 'Comic Sans', cursive" },
+] as const;
+
+/** La famille CSS d'une police ; vide pour TikTok (elle vient de la page). */
+export function fontFamilyOf(id?: string) {
+  return TEXT_FONTS.find((font) => font.id === id)?.family ?? "";
+}
+
+/** Le texte tel qu'il est affiché : en majuscules si demandé. */
+export function shownText(item: { text: string; upper?: boolean }) {
+  return item.upper ? item.text.toLocaleUpperCase("fr") : item.text;
+}
+
+/** Marge des textes alignés à gauche ou à droite, en % de la largeur. */
+export const TEXT_MARGIN = 7;
 
 export type MontageText = {
   id: string;
@@ -38,6 +64,14 @@ export type MontageText = {
   size: number;
   style: TextStyle;
   color: string;
+  /** Alignement : x est le bord gauche, le centre ou le bord droit du texte. */
+  align?: TextAlign;
+  /** Tout en majuscules. */
+  upper?: boolean;
+  /** Police (voir TEXT_FONTS) ; absente = TikTok. */
+  font?: string;
+  /** Groupe : les éléments du même groupe se sélectionnent et se déplacent ensemble. */
+  group?: string;
 };
 
 export type MontageEmoji = {
@@ -51,6 +85,7 @@ export type MontageEmoji = {
   x: number;
   y: number;
   size: number;
+  group?: string;
 };
 
 export type MontageOverlay = MontageText | MontageEmoji;
