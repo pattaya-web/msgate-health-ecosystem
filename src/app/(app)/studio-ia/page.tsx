@@ -636,23 +636,33 @@ function StudioInner() {
                 </button>
                 <button
                   className="btn btn-sm"
-                  onClick={() => setPicked(new Set(rows.map((g) => g.id)))}
+                  onClick={() => setPicked(new Set(gallery.map((it) => (it.job ? `job:${it.job.id}` : it.gen ? it.gen.id : "")).filter(Boolean)))}
                 >
                   Tout
                 </button>
                 <ZipDownloadButton
                   className="btn btn-sm btn-primary"
-                  files={rows
-                    .filter((g) => picked.has(g.id) && g.state === "success")
-                    .flatMap((g) => g.resultUrls.map((url) => ({ url, name: fileName(g) })))}
+                  files={[
+                    ...rows.filter((g) => picked.has(g.id) && g.state === "success").flatMap((g) => g.resultUrls.map((url) => ({ url, name: fileName(g) }))),
+                    // Les vidéos du Swap, de Création et de Photo qui parle (cochées avec « job: » devant leur identifiant).
+                    ...jobs
+                      .filter((j) => picked.has(`job:${j.id}`) && j.status === "completed" && (j.finalOutput || j.videoOutput))
+                      .map((j) => ({ url: (j.finalOutput || j.videoOutput) as string, name: `video-${j.id}.mp4` })),
+                  ]}
                 />
                 <button
                   className="btn btn-sm btn-danger"
                   onClick={() => {
-                    const ids = [...picked];
-                    if (!window.confirm(`Supprimer ${ids.length} génération${ids.length > 1 ? "s" : ""} ?`)) return;
+                    const all = [...picked];
+                    const ids = all.filter((id) => !id.startsWith("job:"));
+                    const jobIds = all.filter((id) => id.startsWith("job:")).map((id) => id.slice(4));
+                    if (!window.confirm(`Supprimer ${all.length} génération${all.length > 1 ? "s" : ""} ?`)) return;
                     setPicked(new Set());
-                    void destroyMany(ids).catch((e) => toast((e as Error).message, "err"));
+                    if (ids.length) void destroyMany(ids).catch((e) => toast((e as Error).message, "err"));
+                    if (jobIds.length) {
+                      setJobs((prev) => prev.filter((j) => !jobIds.includes(j.id)));
+                      for (const id of jobIds) void api(`/api/studio-ia/jobs?id=${encodeURIComponent(id)}`, { method: "DELETE" }).catch((e: Error) => toast(e.message, "err"));
+                    }
                   }}
                 >
                   Supprimer ({picked.size})
@@ -703,7 +713,24 @@ function StudioInner() {
                 resetKey={`${filter}:${mediaFilter}`}
                 render={(it, tile) =>
                   it.job ? (
-                    <StudioJobCard job={it.job} actions={jobActions} aspect={tile.aspect} sizes={tile.sizes} onRatio={tile.onRatio} />
+                    <StudioJobCard
+                      job={it.job}
+                      actions={jobActions}
+                      aspect={tile.aspect}
+                      sizes={tile.sizes}
+                      onRatio={tile.onRatio}
+                      picking={picking}
+                      picked={picked.has(`job:${it.job.id}`)}
+                      onPick={() =>
+                        setPicked((prev) => {
+                          const next = new Set(prev);
+                          const key = `job:${it.job!.id}`;
+                          if (next.has(key)) next.delete(key);
+                          else next.add(key);
+                          return next;
+                        })
+                      }
+                    />
                   ) : it.gen ? (
                     <GenerationCard
                       gen={it.gen}

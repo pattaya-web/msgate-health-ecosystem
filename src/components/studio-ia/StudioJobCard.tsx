@@ -224,9 +224,16 @@ export function StudioJobCard({
   aspect = "4 / 5",
   sizes,
   onRatio,
+  picking = false,
+  picked = false,
+  onPick,
 }: {
   job: StudioJob;
   actions: JobActions;
+  /** Sélection multiple (comme les photos) : une case sur la tuile, et un clic qui coche tant qu'une sélection est en cours. */
+  picking?: boolean;
+  picked?: boolean;
+  onPick?: () => void;
   /** Format de la tuile (mosaique : celui du rendu). */
   aspect?: string;
   sizes?: string;
@@ -252,17 +259,33 @@ export function StudioJobCard({
   return (
     <article
       className="tile card-flat relative overflow-hidden"
-      style={{ aspectRatio: aspect, background: "var(--surface-3)" }}
+      style={{ aspectRatio: aspect, background: "var(--surface-3)", outline: picked ? "2px solid var(--accent)" : undefined, outlineOffset: -2 }}
       title={jobTitle(job)}
     >
+      {onPick && (
+        <>
+          {/* Sélection en cours : tout clic sur la tuile coche ou décoche, sans ouvrir la vidéo. */}
+          {picking && <button type="button" aria-label={picked ? "Désélectionner" : "Sélectionner"} onClick={onPick} className="absolute inset-0 z-[9]" style={{ cursor: "pointer" }} />}
+          <button
+            type="button"
+            onClick={onPick}
+            title={picked ? "Désélectionner" : "Sélectionner"}
+            data-job-pick
+            className={`${picking ? "" : "tile-actions "}absolute top-1.5 left-1.5 z-10 grid place-items-center rounded-[6px] text-[12px] leading-none`}
+            style={{ width: 22, height: 22, background: picked ? "var(--accent)" : "rgb(0 0 0 / 0.5)", color: "#fff", border: "1px solid rgb(255 255 255 / 0.35)" }}
+          >
+            {picked ? "✓" : ""}
+          </button>
+        </>
+      )}
       {done && output ? (
         <>
           <button type="button" onClick={() => actions.onOpen(job)} className="block w-full h-full" title="Voir" style={{ cursor: "zoom-in" }}>
             <VideoThumb src={output} sizes={sizes} onRatio={onRatio} />
           </button>
           <span
-            className="absolute top-1.5 left-1.5 rounded-full grid place-items-center text-[11px] pointer-events-none"
-            style={{ width: 22, height: 22, background: "rgb(0 0 0 / 0.55)", color: "#fff" }}
+            className="absolute top-1.5 rounded-full grid place-items-center text-[11px] pointer-events-none"
+            style={{ left: onPick ? 34 : 6, width: 22, height: 22, background: "rgb(0 0 0 / 0.55)", color: "#fff" }}
           >
             ▶
           </span>
