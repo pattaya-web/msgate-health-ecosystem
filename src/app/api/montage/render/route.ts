@@ -6,6 +6,8 @@ import { promisify } from "util";
 import ffmpegPath from "ffmpeg-static";
 import { NextResponse } from "next/server";
 import { STORAGE_ROOT } from "@/lib/storage-root";
+import { latestExport, startExport } from "@/lib/montage/exports";
+import { workspaceFromRequest } from "@/lib/workspace";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -58,13 +60,8 @@ async function probe(file: string) {
  * peine plus lourd), son AAC 192 kb/s — à l'œil, la même qualité que les
  * fichiers d'origine.
  */
-export async function POST(request: Request) {
-  if (!ffmpegPath) return NextResponse.json({ error: "ffmpeg introuvable sur le serveur" }, { status: 500 });
-  const body = (await request.json().catch(() => null)) as Body | null;
-  const clips = (body?.clips ?? []).filter((clip) => clip.out - clip.in > 0.05);
-  if (!clips.length) return NextResponse.json({ error: "Ajoute au moins un clip." }, { status: 400 });
-
-  const stamp = randomUUID().replace(/-/g, "");
+async function renderMontage(body: Body, stamp: string) {
+  const clips = (body.clips ?? []).filter((clip) => clip.out - clip.in > 0.05);
   const made: string[] = [];
   try {
     await mkdir(TMP, { recursive: true });
@@ -157,14 +154,40 @@ export async function POST(request: Request) {
       "-t", total.toFixed(3),
       out
     );
-    await run(ffmpegPath, args, { maxBuffer: 32 * 1024 * 1024, timeout: 280_000 });
-    const info = await stat(out);
-    return NextResponse.json({ url: `/api/media/${outName}`, size: info.size, width, height, fps, duration: total });
+    await run(ffmpegPath as string, args, { maxBuffer: 32 * 1024 * 1024, timeout: 20 * 60_000 });
+    await stat(out);
+    return { url: `/api/media/${outName}`, width, height, fps, duration: total };
   } catch (error) {
     const err = error as { stderr?: string; message?: string };
     const detail = String(err.stderr || err.message || "").split("\n").slice(-5).join(" ").trim();
-    return NextResponse.json({ error: detail || "Rendu impossible" }, { status: 500 });
+    throw new Error(detail || "Rendu impossible");
   } finally {
     await Promise.all(made.map((file) => rm(file, { force: true }).catch(() => undefined)));
   }
+}
+
+/**
+ * Lance l'export en tâche de fond et répond tout de suite : la page suit
+ * l'avancement avec GET, et peut être fermée sans rien perdre.
+ */
+export async function POST(request: Request) {
+  if (!ffmpegPath) return NextResponse.json({ error: "ffmpeg introuvable sur le serveur" }, { status: 500 });
+  const body = (await request.json().catch(() => null)) as Body | null;
+  const clips = (body?.clips ?? []).filter((clip) => clip.out - clip.in > 0.05);
+  if (!body || !clips.length) return NextResponse.json({ error: "Ajoute au moins un clip." }, { status: 400 });
+  try {
+    for (const clip of clips) await stat(mediaPath(clip.url));
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Vidéo introuvable" }, { status: 400 });
+  }
+  const key = workspaceFromRequest(request)?.id ?? "default";
+  const stamp = randomUUID().replace(/-/g, "");
+  const job = await startExport(key, stamp, () => renderMontage(body, stamp));
+  return NextResponse.json({ export: job });
+}
+
+/** Le dernier export de l'espace : en cours, prêt (avec son adresse) ou en échec. */
+export async function GET(request: Request) {
+  const key = workspaceFromRequest(request)?.id ?? "default";
+  return NextResponse.json({ export: await latestExport(key) });
 }

@@ -34,10 +34,14 @@ import {
   type TextAlign,
   type TextStyle,
 } from "@/lib/montage/timeline";
+import { followExport, onExport, type ExportJob } from "@/lib/montage/export-client";
 import { currentWorkspace, workspaceQuery } from "@/lib/workspace";
 import { cn } from "@/lib/utils";
 
 type Selection = { kind: "clip" | "overlay" | "music"; id: string } | null;
+
+/** Message affiché pendant que le serveur fabrique la vidéo. */
+const RENDERING = "Rendu de la vidéo en HD sur le serveur. Tu peux changer de page ou fermer l'onglet : elle se télécharge à la fin, ou t'attend ici.";
 
 const COLORS = ["#ffffff", "#000000", "#ffe14a", "#ff3b30", "#34c759", "#0a84ff", "#ff2d92"];
 const ALIGNS: Array<{ id: TextAlign; label: string; icon: typeof AlignLeft }> = [
@@ -142,7 +146,7 @@ export function MontageEditor() {
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [customEmoji, setCustomEmoji] = useState("");
   const [busy, setBusy] = useState("");
-  const [result, setResult] = useState<{ url: string; width: number; height: number; fps: number } | null>(null);
+  const [result, setResult] = useState<{ url: string; width: number; height: number; fps: number; at?: string } | null>(null);
   const [stageWidth, setStageWidth] = useState(300);
   const [timelineWidth, setTimelineWidth] = useState(800);
   /** Zoom de la timeline (Ctrl + molette dessus) : 1 = tout le montage tient dans la largeur. */
@@ -286,6 +290,31 @@ export function MontageEditor() {
   }
 
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  /* ---------------- Export en tâche de fond ---------------- */
+
+  const exportKey = workspace?.id ?? "default";
+
+  // Au retour sur la page : un export encore en cours reprend son suivi, un export fini est proposé.
+  useEffect(() => {
+    const off = onExport(exportKey, (job, fresh) => {
+      if (!job) return;
+      if (job.status === "running") return setBusy(RENDERING);
+      setBusy((current) => (current === RENDERING ? "" : current));
+      if (job.status === "done" && job.url) {
+        setResult({ url: job.url, width: job.width ?? 1080, height: job.height ?? 1920, fps: job.fps ?? 30, at: job.finishedAt });
+        if (fresh) {
+          setExported(true);
+          toast.success("Vidéo exportée : elle se télécharge");
+          window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
+        }
+      } else if (fresh) {
+        toast.error(job.error || "Export impossible");
+      }
+    });
+    followExport(exportKey, workspaceQuery("?"));
+    return off;
+  }, [exportKey]);
 
   /* ---------------- Sauvegarde automatique ---------------- */
 
@@ -571,8 +600,8 @@ export function MontageEditor() {
         if (item.kind === "text" && !item.text.trim()) continue;
         pngs.push({ png: await renderOverlayPng(item, Math.min(1080, width), Math.round((Math.min(1080, width) * height) / width)), start: item.start, end: item.end });
       }
-      setBusy("Rendu de la vidéo en HD, le téléchargement part tout seul à la fin…");
-      const res = await fetch("/api/montage/render", {
+      setBusy(RENDERING);
+      const res = await fetch(`/api/montage/render${workspaceQuery("?")}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -584,24 +613,15 @@ export function MontageEditor() {
           height,
         }),
       });
-      const body = (await res.json().catch(() => ({}))) as { url?: string; width?: number; height?: number; fps?: number; error?: string };
-      if (!res.ok || !body.url) throw new Error(body.error || "Rendu impossible");
-      setResult({ url: body.url, width: body.width ?? width, height: body.height ?? height, fps: body.fps ?? 30 });
-      setExported(true);
-      // Le fichier se télécharge tout seul, et l'aperçu du résultat est amené à l'écran.
-      const link = document.createElement("a");
-      link.href = `${body.url}?download=1&name=montage.mp4`;
-      link.download = "montage.mp4";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 100);
-      toast.success("Vidéo exportée : elle se télécharge");
+      const body = (await res.json().catch(() => ({}))) as { export?: ExportJob; error?: string };
+      if (!res.ok || !body.export) throw new Error(body.error || "Rendu impossible");
+      // Le rendu tourne sur le serveur : on peut changer de page ou fermer l'onglet, la vidéo attendra ici.
+      followExport(exportKey, workspaceQuery("?"));
+      return;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Export impossible");
-    } finally {
-      setBusy("");
     }
+    setBusy("");
   }
 
   async function sendToDrive() {
@@ -918,6 +938,7 @@ export function MontageEditor() {
               <div ref={resultRef} className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                 <p className="font-semibold text-emerald-700">
                   Vidéo prête · {result.width}×{result.height} · {result.fps} i/s
+                  {result.at ? ` · exportée le ${new Date(result.at).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}` : ""}
                 </p>
                 <video src={result.url} controls className="w-full rounded-lg bg-black" />
                 <div className="flex gap-2">
