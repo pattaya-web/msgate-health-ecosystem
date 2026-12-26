@@ -10,12 +10,14 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { AlignCenter, AlignLeft, AlignRight, CaseUpper, ChevronLeft, Check, ChevronRight, Download, FolderUp, Group, Loader2, Music, Pause, Play, Plus, Scissors, Smile, Trash2, Type, Ungroup } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Captions, CaseUpper, ChevronLeft, Check, ChevronRight, Download, FolderUp, Group, Loader2, Music, Pause, Play, Plus, Scissors, Smile, Trash2, Type, Ungroup } from "lucide-react";
 import { toast } from "sonner";
 import { APPLE_EMOJIS } from "@/lib/studio/apple-emoji";
 import { renderOverlayPng } from "@/lib/montage/render";
 import {
   appleEmoji,
+  CAPTION_TEMPLATES,
+  captionLines,
   clipAt,
   clipLength,
   emojiUnified,
@@ -27,6 +29,7 @@ import {
   splitAt,
   textParts,
   totalLength,
+  type CaptionWord,
   type MontageClip,
   type MontageMusic,
   type MontageOverlay,
@@ -145,6 +148,12 @@ export function MontageEditor() {
   const [picked, setPicked] = useState<string[]>([]);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [customEmoji, setCustomEmoji] = useState("");
+  /** Sous-titres automatiques : panneau ouvert, modèle choisi, mots par ligne, mots relevés (pour redécouper sans retranscrire). */
+  const [captionOpen, setCaptionOpen] = useState(false);
+  const [captionTemplate, setCaptionTemplate] = useState("tiktok");
+  const [captionWords, setCaptionWords] = useState(3);
+  const [captionBusy, setCaptionBusy] = useState(false);
+  const heard = useRef<CaptionWord[] | null>(null);
   const [busy, setBusy] = useState("");
   const [result, setResult] = useState<{ url: string; width: number; height: number; fps: number; at?: string } | null>(null);
   const [stageWidth, setStageWidth] = useState(300);
@@ -471,6 +480,75 @@ export function MontageEditor() {
     setExported(false);
   }
 
+  /* ---------------- Sous-titres automatiques ---------------- */
+
+  /** Remplace les sous-titres par ceux découpés dans `words`, au modèle et au nombre de mots voulus. */
+  function layCaptions(words: CaptionWord[], templateId: string, perLine: number) {
+    const look = (CAPTION_TEMPLATES.find((item) => item.id === templateId) ?? CAPTION_TEMPLATES[0]).look;
+    // Les sous-titres gardent la hauteur où on les a placés à la main.
+    const y = overlays.find((item) => item.kind === "text" && item.caption)?.y ?? 72;
+    const lines: MontageText[] = captionLines(words, perLine, total).map((line) => ({
+      id: newId("cap"),
+      kind: "text",
+      text: line.text,
+      start: line.start,
+      end: line.end,
+      x: 50,
+      y,
+      align: "center",
+      caption: true,
+      ...look,
+    }));
+    setOverlays((list) => [...list.filter((item) => !(item.kind === "text" && item.caption)), ...lines]);
+    setResult(null);
+    setExported(false);
+    return lines.length;
+  }
+
+  async function makeCaptions() {
+    if (clips.some((clip) => clip.uploading || !clip.url)) return toast.error("Les vidéos finissent d'être envoyées, réessaie dans quelques secondes.");
+    setCaptionBusy(true);
+    try {
+      const res = await fetch("/api/montage/captions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clips: clips.map((clip) => ({ url: clip.url, in: clip.in, out: clip.out })) }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { words?: CaptionWord[]; error?: string };
+      if (!res.ok || !body.words?.length) throw new Error(body.error || "Sous-titres impossibles");
+      heard.current = body.words;
+      const count = layCaptions(body.words, captionTemplate, captionWords);
+      toast.success(`${count} sous-titres posés`);
+      setCaptionOpen(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Sous-titres impossibles");
+    } finally {
+      setCaptionBusy(false);
+    }
+  }
+
+  /** Change le modèle : appliqué tout de suite aux sous-titres déjà posés, sans retranscrire. */
+  function pickCaptionTemplate(id: string) {
+    setCaptionTemplate(id);
+    const look = CAPTION_TEMPLATES.find((item) => item.id === id)?.look;
+    if (!look || !hasCaptions) return;
+    setOverlays((list) => list.map((item) => (item.kind === "text" && item.caption ? { ...item, ...look } : item)));
+    setResult(null);
+    setExported(false);
+  }
+
+  function pickCaptionWords(count: number) {
+    setCaptionWords(count);
+    if (heard.current && hasCaptions) layCaptions(heard.current, captionTemplate, count);
+  }
+
+  function clearCaptions() {
+    setOverlays((list) => list.filter((item) => !(item.kind === "text" && item.caption)));
+    setSelected(null);
+    setResult(null);
+    setExported(false);
+  }
+
   /* ---------------- Édition ---------------- */
 
   const patchClip = (id: string, patch: Partial<MontageClip>) => {
@@ -545,8 +623,10 @@ export function MontageEditor() {
     const ids = pickOverlay(item, event.shiftKey);
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect || event.shiftKey || !ids.includes(item.id)) return;
-    const origin = new Map(overlays.filter((other) => ids.includes(other.id)).map((other) => [other.id, { x: other.x, y: other.y }]));
-    const alone = origin.size === 1;
+    // Un sous-titre déplacé sur la vidéo emmène tous les autres : ils restent à la même place à l'écran.
+    const moved = item.kind === "text" && item.caption ? overlays.filter((other) => other.kind === "text" && other.caption).map((other) => other.id) : ids;
+    const origin = new Map(overlays.filter((other) => moved.includes(other.id)).map((other) => [other.id, { x: other.x, y: other.y }]));
+    const alone = origin.size === 1 || moved !== ids;
     drag(event, (dx, dy) => {
       setOverlays((list) =>
         list.map((other) => {
@@ -651,6 +731,10 @@ export function MontageEditor() {
   const pickedIds = sel?.kind === "overlay" ? (picked.length ? picked : [sel.id]) : [];
   const pickedGroups = new Set(overlays.filter((item) => pickedIds.includes(item.id)).map((item) => item.group ?? ""));
   const grouped = pickedIds.length > 1 && pickedGroups.size === 1 && !pickedGroups.has("");
+  const hasCaptions = overlays.some((item) => item.kind === "text" && item.caption);
+  // Timeline : une ligne par texte ou emoji, et une seule pour tous les sous-titres (ils ne se chevauchent pas).
+  const captionRow = overlays.filter((item) => item.kind === "text" && item.caption);
+  const rows: MontageOverlay[][] = [...overlays.filter((item) => !(item.kind === "text" && item.caption)).map((item) => [item]), ...(captionRow.length ? [captionRow] : [])];
   const visible = overlays.filter((item) => t >= item.start && t < item.end);
   const button = "inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[12px] font-semibold disabled:opacity-40";
   const field = "h-8 w-full rounded-lg bg-slate-50 px-2 text-[12px] outline-none ring-1 ring-slate-900/10 focus:bg-white dark:bg-slate-800";
@@ -687,6 +771,50 @@ export function MontageEditor() {
               <div className="mt-2 flex gap-1">
                 <input value={customEmoji} onChange={(e) => setCustomEmoji(e.target.value)} placeholder="Colle n'importe quel emoji" className={field} />
                 <button type="button" onClick={() => addEmoji(customEmoji)} className="rounded-lg bg-slate-900 px-2 text-[12px] font-semibold text-white dark:bg-white dark:text-slate-900">OK</button>
+              </div>
+            </div>
+          ) : null}
+        </div>
+        <div className="relative">
+          <button type="button" disabled={!clips.length} onClick={() => setCaptionOpen((open) => !open)} className={cn(button, "bg-slate-100 dark:bg-slate-800")} data-montage-captions>
+            <Captions className="h-4 w-4" /> Sous-titres
+          </button>
+          {captionOpen ? (
+            <div className="absolute left-0 top-11 z-30 w-80 space-y-3 rounded-xl bg-white p-3 text-[12px] shadow-xl ring-1 ring-slate-900/10 dark:bg-slate-900">
+              <p className="text-slate-500">La voix des vidéos est transcrite, puis posée ligne par ligne, une seule à l&apos;écran à la fois.</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {CAPTION_TEMPLATES.map((template) => (
+                  <button
+                    key={template.id}
+                    type="button"
+                    onClick={() => pickCaptionTemplate(template.id)}
+                    className={cn("flex h-12 items-center justify-center rounded-lg bg-slate-700 px-1 ring-2", captionTemplate === template.id ? "ring-sky-500" : "ring-transparent")}
+                    data-caption-template={template.id}
+                  >
+                    <TextPreview item={{ id: template.id, kind: "text", text: template.label, start: 0, end: 1, x: 50, y: 50, ...template.look }} scale={0.2} />
+                  </button>
+                ))}
+              </div>
+              <label className="flex items-center justify-between gap-2">
+                <span className="text-slate-500">Mots par ligne</span>
+                <span className="flex gap-1">
+                  {[1, 2, 3, 4, 5].map((count) => (
+                    <button key={count} type="button" onClick={() => pickCaptionWords(count)} className={cn("h-7 w-7 rounded-lg font-semibold", captionWords === count ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-slate-100 dark:bg-slate-800")}>
+                      {count}
+                    </button>
+                  ))}
+                </span>
+              </label>
+              <div className="flex gap-2">
+                <button type="button" disabled={captionBusy} onClick={() => void makeCaptions()} className={cn(button, "flex-1 justify-center bg-slate-900 text-white dark:bg-white dark:text-slate-900")} data-caption-go>
+                  {captionBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Captions className="h-4 w-4" />}
+                  {captionBusy ? "Transcription…" : hasCaptions ? "Refaire" : "Générer"}
+                </button>
+                {hasCaptions ? (
+                  <button type="button" onClick={clearCaptions} className={cn(button, "bg-slate-100 text-rose-600 dark:bg-slate-800")}>
+                    Retirer
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : null}
@@ -1013,10 +1141,12 @@ export function MontageEditor() {
               })}
             </div>
 
-            {/* Textes et emojis : une ligne chacun */}
-            {overlays.map((item) => (
-              <div key={item.id} className="relative mt-1 h-7">
+            {/* Textes et emojis : une ligne chacun ; les sous-titres partagent la leur */}
+            {rows.map((row) => (
+              <div key={row[0].id} className="relative mt-1 h-7">
+                {row.map((item) => (
                 <div
+                  key={item.id}
                   onPointerDown={(e) => {
                     const ids = pickOverlay(item, e.shiftKey);
                     if (e.shiftKey || !ids.includes(item.id)) return;
@@ -1054,6 +1184,7 @@ export function MontageEditor() {
                     }}
                   />
                 </div>
+                ))}
               </div>
             ))}
 

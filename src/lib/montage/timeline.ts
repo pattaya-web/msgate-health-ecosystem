@@ -70,6 +70,8 @@ export type MontageText = {
   upper?: boolean;
   /** Police (voir TEXT_FONTS) ; absente = TikTok. */
   font?: string;
+  /** Sous-titre automatique : tous partagent une seule ligne de la timeline. */
+  caption?: boolean;
   /** Groupe : les éléments du même groupe se sélectionnent et se déplacent ensemble. */
   group?: string;
 };
@@ -171,4 +173,48 @@ export function appleEmoji(unified: string, size: 64 | 160 = 160) {
 /** Variante sans le sélecteur FE0F, que certains PNG Apple n'ont pas dans leur nom. */
 export function appleEmojiFallback(unified: string, size: 64 | 160 = 160) {
   return appleEmoji(unified.split("-").filter((part) => part !== "fe0f").join("-"), size);
+}
+
+/* ---------------- Sous-titres automatiques ---------------- */
+
+export type CaptionWord = { text: string; start: number; end: number };
+
+/** Les modèles de sous-titres : un style complet appliqué à toutes les lignes. */
+export const CAPTION_TEMPLATES: Array<{ id: string; label: string; look: Pick<MontageText, "style" | "color" | "size"> & { font: string; upper: boolean } }> = [
+  { id: "tiktok", label: "TikTok", look: { style: "tiktok", color: "#ffffff", size: 66, font: "tiktok", upper: false } },
+  { id: "tiktok-caps", label: "TikTok MAJ", look: { style: "tiktok", color: "#ffffff", size: 70, font: "tiktok", upper: true } },
+  { id: "punch", label: "Jaune punchy", look: { style: "tiktok", color: "#ffe14a", size: 78, font: "impact", upper: true } },
+  { id: "insta", label: "Insta fond blanc", look: { style: "box", color: "#000000", size: 58, font: "tiktok", upper: false } },
+  { id: "dark", label: "Fond noir", look: { style: "box", color: "#ffffff", size: 58, font: "tiktok", upper: false } },
+  { id: "clean", label: "Simple", look: { style: "plain", color: "#ffffff", size: 62, font: "arial", upper: false } },
+];
+
+/**
+ * Regroupe les mots en lignes courtes qui s'enchaînent sans jamais se chevaucher :
+ * une ligne s'arrête au nombre de mots voulu, à une fin de phrase, ou à un silence.
+ * Chaque ligne reste à l'écran jusqu'à la suivante (ou un court instant après son dernier mot).
+ */
+export function captionLines(words: CaptionWord[], maxWords: number, total: number): Array<{ text: string; start: number; end: number }> {
+  const groups: CaptionWord[][] = [];
+  let line: CaptionWord[] = [];
+  for (const [index, word] of words.entries()) {
+    line.push(word);
+    const next = words[index + 1];
+    const chars = line.reduce((sum, item) => sum + item.text.length + 1, 0);
+    const stop = !next || line.length >= maxWords || /[.!?…]$/.test(word.text) || next.start - word.end > 0.45 || chars + next.text.length > 26;
+    if (stop) {
+      groups.push(line);
+      line = [];
+    }
+  }
+  return groups
+    .map((group, index) => {
+      const start = Math.max(0, group[0].start);
+      const last = group[group.length - 1].end;
+      const nextStart = groups[index + 1]?.[0].start ?? Infinity;
+      // Pas de trou visible entre deux lignes proches, mais jamais deux lignes en même temps.
+      const end = Math.min(nextStart, last + 0.35, total || Infinity);
+      return { text: group.map((item) => item.text).join(" "), start, end: Math.max(end, start + 0.12) };
+    })
+    .filter((item) => item.start < (total || Infinity));
 }
