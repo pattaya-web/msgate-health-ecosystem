@@ -571,7 +571,7 @@ export function MontageEditor() {
         if (item.kind === "text" && !item.text.trim()) continue;
         pngs.push({ png: await renderOverlayPng(item, Math.min(1080, width), Math.round((Math.min(1080, width) * height) / width)), start: item.start, end: item.end });
       }
-      setBusy("Rendu de la vidéo (1 à 3 min)…");
+      setBusy("Rendu de la vidéo en HD, le téléchargement part tout seul à la fin…");
       const res = await fetch("/api/montage/render", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

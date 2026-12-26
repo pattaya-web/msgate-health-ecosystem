@@ -53,8 +53,10 @@ async function probe(file: string) {
  * incrustés pendant leur fenêtre. La musique est mixée sous le son des clips.
  *
  * Qualité : la résolution et la cadence du premier clip sont gardées (plafond
- * 1080 de large et 60 i/s), encodage H.264 à CRF 16, son AAC 192 kb/s — à
- * l'œil, la même qualité que les fichiers d'origine.
+ * 1080 de large et 60 i/s), encodage H.264 à CRF 17 en réglage « veryfast »
+ * (plusieurs fois plus rapide que « medium » sur le serveur, pour un fichier à
+ * peine plus lourd), son AAC 192 kb/s — à l'œil, la même qualité que les
+ * fichiers d'origine.
  */
 export async function POST(request: Request) {
   if (!ffmpegPath) return NextResponse.json({ error: "ffmpeg introuvable sur le serveur" }, { status: 500 });
@@ -110,7 +112,7 @@ export async function POST(request: Request) {
       const zh = Math.round((height * zoom) / 2) * 2;
       filters.push(
         `[${index}:v]trim=start=${clip.in.toFixed(3)}:end=${clip.out.toFixed(3)},setpts=PTS-STARTPTS,` +
-          `scale=${zw}:${zh}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${height},setsar=1,fps=${fps},format=yuv420p[v${index}]`
+          `scale=${zw}:${zh}:force_original_aspect_ratio=increase:flags=bicubic,crop=${width}:${height},setsar=1,fps=${fps},format=yuv420p[v${index}]`
       );
       filters.push(
         probes[index].audio
@@ -144,8 +146,8 @@ export async function POST(request: Request) {
       "-map", `[${video}]`,
       "-map", `[${audio}]`,
       "-c:v", "libx264",
-      "-preset", "medium",
-      "-crf", "16",
+      "-preset", "veryfast",
+      "-crf", "17",
       "-profile:v", "high",
       "-pix_fmt", "yuv420p",
       "-r", String(fps),
