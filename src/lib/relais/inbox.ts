@@ -34,7 +34,7 @@ const running = ((globalThis as typeof globalThis & { __msgateRelaisRunning?: Ma
 
 const FRESH_MS = 10_000;
 /** Les plus récents dont on lit le corps d'avance, pour une ouverture instantanée. */
-const PREFETCH = 40;
+const PREFETCH = 250;
 
 function entryOf(accountId: string): Entry {
   const found = cache.get(accountId);

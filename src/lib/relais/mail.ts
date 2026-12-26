@@ -40,6 +40,59 @@ function imapOf(account: RelaisAccount, extra: Partial<ConstructorParameters<typ
   return client;
 }
 
+/*
+ * Une connexion IMAP gardée ouverte par boîte pour les gestes faits à la main
+ * (ouvrir un mail, le marquer lu, le supprimer, lire une pièce jointe). Se
+ * connecter prend deux à trois secondes à chaque fois : en la réutilisant, ces
+ * gestes répondent tout de suite. Elle se referme seule après une minute sans
+ * usage. Les relèves de fond gardent leurs propres connexions, pour ne jamais
+ * faire attendre un clic derrière une longue lecture.
+ */
+type Pooled = { client: ImapFlow; timer?: ReturnType<typeof setTimeout> };
+const gp = globalThis as typeof globalThis & { __msgateRelaisPool?: Map<string, Pooled>; __msgateRelaisPoolChain?: Map<string, Promise<unknown>> };
+const pool = (gp.__msgateRelaisPool ??= new Map<string, Pooled>());
+const poolChain = (gp.__msgateRelaisPoolChain ??= new Map<string, Promise<unknown>>());
+const POOL_IDLE_MS = 60_000;
+
+function dropPooled(key: string, slot: Pooled) {
+  if (slot.timer) clearTimeout(slot.timer);
+  if (pool.get(key) === slot) pool.delete(key);
+  void slot.client.logout().catch(() => slot.client.close());
+}
+
+async function withImap<T>(account: RelaisAccount, work: (client: ImapFlow) => Promise<T>): Promise<T> {
+  const key = `${account.id}|${account.address}|${account.imapHost}|${account.imapPort}|${account.secret}`;
+  const run = async (): Promise<T> => {
+    for (let attempt = 0; ; attempt += 1) {
+      let slot = pool.get(key);
+      const reused = Boolean(slot?.client.usable);
+      if (!slot || !slot.client.usable) {
+        if (slot) dropPooled(key, slot);
+        const client = imapOf(account);
+        await client.connect();
+        slot = { client };
+        pool.set(key, slot);
+      }
+      if (slot.timer) clearTimeout(slot.timer);
+      const current = slot;
+      try {
+        const result = await work(current.client);
+        current.timer = setTimeout(() => dropPooled(key, current), POOL_IDLE_MS);
+        return result;
+      } catch (error) {
+        dropPooled(key, current);
+        // Une connexion gardée que le serveur a refermée entre-temps : on en rouvre une, une fois.
+        if (reused && attempt === 0) continue;
+        throw error;
+      }
+    }
+  };
+  // Une commande à la fois par connexion.
+  const next = (poolChain.get(key) ?? Promise.resolve()).then(run, run);
+  poolChain.set(key, next.catch(() => undefined));
+  return next;
+}
+
 function smtpOf(account: RelaisAccount) {
   return nodemailer.createTransport({
     host: account.smtpHost,
@@ -245,28 +298,25 @@ export async function syncAccount(
 
 /** Le corps complet d'un message, lu quand on l'ouvre. */
 export async function fetchBody(account: RelaisAccount, folder: string, uid: number) {
-  let client: ImapFlow | null = null;
   try {
-    client = imapOf(account);
-    await client.connect();
-    const lock = await client.getMailboxLock(folder);
-    try {
-      const item = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
-      if (!item || !item.source) return { ok: false as const, error: "Message introuvable sur le serveur." };
-      const parsed = await simpleParser(item.source as Buffer);
-      return {
-        ok: true as const,
-        bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
-        bodyText: parsed.text ?? undefined,
-        attachments: filesOfParsed(parsed.attachments),
-      };
-    } finally {
-      lock.release();
-    }
+    return await withImap(account, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const item = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+        if (!item || !item.source) return { ok: false as const, error: "Message introuvable sur le serveur." };
+        const parsed = await simpleParser(item.source as Buffer);
+        return {
+          ok: true as const,
+          bodyHtml: typeof parsed.html === "string" ? parsed.html : undefined,
+          bodyText: parsed.text ?? undefined,
+          attachments: filesOfParsed(parsed.attachments),
+        };
+      } finally {
+        lock.release();
+      }
+    });
   } catch (error) {
     return { ok: false as const, error: humanError(error) };
-  } finally {
-    await client?.logout().catch(() => client?.close());
   }
 }
 
@@ -301,31 +351,28 @@ function filesOfParsed(files?: ParsedFile[]): RelaisMessageFile[] {
  * contrôlée par son nom (le message a pu être relu entre-temps).
  */
 export async function fetchAttachment(account: RelaisAccount, folder: string, uid: number, index: number, filename?: string) {
-  let client: ImapFlow | null = null;
   try {
-    client = imapOf(account);
-    await client.connect();
-    const lock = await client.getMailboxLock(folder);
-    try {
-      const item = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
-      if (!item || !item.source) return { ok: false as const, error: "Message introuvable sur le serveur." };
-      const parsed = await simpleParser(item.source as Buffer);
-      const files = (parsed.attachments ?? []) as ParsedFile[];
-      let at = Number.isInteger(index) && index >= 0 && index < files.length ? index : -1;
-      if (filename && (at < 0 || nameOf(files[at], at) !== filename)) {
-        const byName = files.findIndex((file, i) => nameOf(file, i) === filename);
-        if (byName >= 0) at = byName;
+    return await withImap(account, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const item = await client.fetchOne(String(uid), { uid: true, source: true }, { uid: true });
+        if (!item || !item.source) return { ok: false as const, error: "Message introuvable sur le serveur." };
+        const parsed = await simpleParser(item.source as Buffer);
+        const files = (parsed.attachments ?? []) as ParsedFile[];
+        let at = Number.isInteger(index) && index >= 0 && index < files.length ? index : -1;
+        if (filename && (at < 0 || nameOf(files[at], at) !== filename)) {
+          const byName = files.findIndex((file, i) => nameOf(file, i) === filename);
+          if (byName >= 0) at = byName;
+        }
+        if (at < 0) return { ok: false as const, error: "Pièce jointe introuvable dans ce message." };
+        const file = files[at];
+        return { ok: true as const, filename: nameOf(file, at), contentType: file.contentType || "application/octet-stream", content: file.content };
+      } finally {
+        lock.release();
       }
-      if (at < 0) return { ok: false as const, error: "Pièce jointe introuvable dans ce message." };
-      const file = files[at];
-      return { ok: true as const, filename: nameOf(file, at), contentType: file.contentType || "application/octet-stream", content: file.content };
-    } finally {
-      lock.release();
-    }
+    });
   } catch (error) {
     return { ok: false as const, error: humanError(error) };
-  } finally {
-    await client?.logout().catch(() => client?.close());
   }
 }
 
@@ -418,43 +465,37 @@ export function watchInbox(account: RelaisAccount, onChange: () => void) {
 
 /** Pose ou retire un drapeau sur le serveur (lu, suivi). */
 export async function setFlag(account: RelaisAccount, folder: string, uid: number, flag: "\\Seen" | "\\Flagged", value: boolean) {
-  let client: ImapFlow | null = null;
   try {
-    client = imapOf(account);
-    await client.connect();
-    const lock = await client.getMailboxLock(folder);
-    try {
-      const target = { uid: String(uid) };
-      if (value) await client.messageFlagsAdd(target, [flag], { uid: true });
-      else await client.messageFlagsRemove(target, [flag], { uid: true });
-    } finally {
-      lock.release();
-    }
-    return { ok: true as const };
+    return await withImap(account, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        const target = { uid: String(uid) };
+        if (value) await client.messageFlagsAdd(target, [flag], { uid: true });
+        else await client.messageFlagsRemove(target, [flag], { uid: true });
+      } finally {
+        lock.release();
+      }
+      return { ok: true as const };
+    });
   } catch (error) {
     return { ok: false as const, error: humanError(error) };
-  } finally {
-    await client?.logout().catch(() => client?.close());
   }
 }
 
 /** Met un message à la corbeille de la boîte. */
 export async function deleteMessage(account: RelaisAccount, folder: string, uid: number) {
-  let client: ImapFlow | null = null;
   try {
-    client = imapOf(account);
-    await client.connect();
-    const lock = await client.getMailboxLock(folder);
-    try {
-      await client.messageDelete({ uid: String(uid) }, { uid: true });
-    } finally {
-      lock.release();
-    }
-    return { ok: true as const };
+    return await withImap(account, async (client) => {
+      const lock = await client.getMailboxLock(folder);
+      try {
+        await client.messageDelete({ uid: String(uid) }, { uid: true });
+      } finally {
+        lock.release();
+      }
+      return { ok: true as const };
+    });
   } catch (error) {
     return { ok: false as const, error: humanError(error) };
-  } finally {
-    await client?.logout().catch(() => client?.close());
   }
 }
 

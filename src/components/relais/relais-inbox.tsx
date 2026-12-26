@@ -129,8 +129,8 @@ export function RelaisInbox({
   );
 
   useEffect(() => {
-    // La frappe dans la recherche ne déclenche qu'une lecture, une fois calmée.
-    const timer = setTimeout(() => void load(), 250);
+    // La frappe dans la recherche ne déclenche qu'une lecture, une fois calmée ; le reste (ouverture, changement de boîte ou de dossier) part tout de suite.
+    const timer = setTimeout(() => void load(), search.trim() ? 250 : 0);
     return () => clearTimeout(timer);
   }, [load]);
 
