@@ -20,6 +20,8 @@ import {
 import { ImagePromptDialog, type ImageTarget } from "@/components/ecom-sites/image-prompt";
 import { LivePreview } from "@/components/ecom-sites/live-preview";
 import { MessagesInbox } from "@/components/ecom-sites/messages-inbox";
+import { masterPrices } from "@/lib/ecom-sites/masters";
+import { MasterNote } from "./master-builder";
 import { PortfolioBuilder } from "./portfolio-builder";
 import { ExpressBuilder, llcDoc } from "@/components/ecom-sites/express-builder";
 import { editions } from "@/lib/ecom-sites/editions";
@@ -1369,6 +1371,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
       </div>
       {!editing || !draft ? null : (
         <div className="space-y-3">
+          {draft.masterRef && <MasterNote source={draft.masterRef} target={draft.masterTarget || ""}/>}
           {/* La barre d'action suit le defilement.
 
               Les reglages tiennent sur plusieurs ecrans : le bouton d'enregistrement
@@ -1498,7 +1501,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
                 <input value={draft.brandName} onChange={(e) => patchDraft({ brandName: e.target.value })} className={field} />
               </Labelled>
               <Labelled text="Domaine">
-                <input value={draft.domain} onChange={(e) => patchDraft({ domain: e.target.value })} placeholder="brand.com" className={field} />
+                <input value={draft.domain} onChange={(e) => patchDraft({ domain: e.target.value })} placeholder={draft.masterTarget || "brand.com"} className={field} />
               </Labelled>
               <Labelled text="Tagline">
                 <input value={draft.tagline} onChange={(e) => patchDraft({ tagline: e.target.value })} className={field} />
@@ -2765,7 +2768,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
                     >
                       {/* Le prix réel de la fiche est toujours proposé : hors grille, le menu
                           affichait le premier palier ($19.99) pour un produit vendu $14.99. */}
-                      {[...new Set<number>([...PRICE_POINTS, product.price])]
+                      {[...new Set<number>([...(draft.masterRef ? masterPrices : PRICE_POINTS), product.price])]
                         .sort((a, b) => a - b)
                         .map((price) => (
                           <option key={price} value={price}>${price}</option>

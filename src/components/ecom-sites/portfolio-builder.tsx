@@ -4,6 +4,7 @@ import {ArrowRight, Check, FileUp, Loader2, Store} from "lucide-react";
 import {companyFields,companyKey,niches,type Company,type Existing} from "@/lib/ecom-sites/portfolio";
 import {editions} from "@/lib/ecom-sites/editions";
 import {PRICE_POINTS} from "@/lib/ecom-sites/types";
+import {MasterBuilder} from "./master-builder";
 import {llcDoc} from "./express-builder";
 
 type Group={company:Company;sites:Existing[]};
@@ -18,7 +19,7 @@ async function get(url:string,body?:unknown){
  return data;
 }
 export function PortfolioBuilder({children,initialSingle,onOpen,onRefresh}:{children:ReactNode;initialSingle:boolean;onOpen:(id:string)=>void;onRefresh:()=>Promise<void>}){
- const [single,setSingle]=useState(initialSingle);
+ const [mode,setMode]=useState(initialSingle?2:0);
  const [groups,setGroups]=useState<Group[]>([]);
  const [company,setCompany]=useState(initial);
  const [busy,setBusy]=useState(""),[error,setError]=useState(""),[note,setNote]=useState("");
@@ -70,8 +71,8 @@ export function PortfolioBuilder({children,initialSingle,onOpen,onRefresh}:{chil
    className={input} placeholder={k==="supportPhone"?"+1 …":k==="supportEmail"?"support@…":""} value={company[k]} onChange={e=>setCompany({...company,[k]:e.target.value})}/></label>;
  }
  return <div className="min-w-0 space-y-4">
- <nav className="flex flex-wrap gap-2 text-sm">{["12 sites par société","Une seule boutique"].map((name,i)=><button type="button" key={name} disabled={!!busy} onClick={()=>setSingle(Boolean(i))} className={"rounded-xl px-4 py-2.5 font-semibold "+(single===Boolean(i)?"bg-slate-900 text-white dark:bg-white dark:text-slate-900":"bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}>{name}</button>)}</nav>
- {single?children:<form className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900" onSubmit={e=>{e.preventDefault();if(!busy && left && ready)void create();}}>
+ <nav className="flex flex-wrap gap-2 text-sm">{["Création rapide · PDF","12 sites par société","Une seule boutique"].map((name,i)=><button type="button" key={name} disabled={!!busy} onClick={()=>setMode(i)} className={"rounded-xl px-4 py-2.5 font-semibold "+(mode===i?"bg-slate-900 text-white dark:bg-white dark:text-slate-900":"bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}>{name}</button>)}</nav>
+ {mode===0?<MasterBuilder onOpen={onOpen} onRefresh={onRefresh}/>:mode===2?children:<form className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900" onSubmit={e=>{e.preventDefault();if(!busy && left && ready)void create();}}>
  <fieldset disabled={!!busy} className="min-w-0 space-y-5 p-4 sm:p-6">
  <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-xl font-semibold">Une société, 12 boutiques</h2><p className="mt-1 text-sm text-slate-500">Un dossier LLC et un numéro commun. Chaque boutique a son propre email.</p></div>
  <span className="rounded-full bg-teal-50 px-4 py-2 text-sm font-bold text-teal-800">{current.length} / 12</span></div>

@@ -1,3 +1,4 @@
+import {library} from "@/lib/ecom-sites/master-library";
 import { NextResponse } from "next/server";
 import { createKieTask, getKieTask } from "@/lib/studio/kie";
 import { getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
@@ -129,7 +130,7 @@ function absoluteUrl(url: string) {
   return `${base}${url.startsWith("/") ? "" : "/"}${url}`;
 }
 
-function slotsFor(site: EcomSite): Slot[] {
+function slotsFor(site: EcomSite, direction = ""): Slot[] {
   const mood = lookOf(site.look)?.mood;
   const palette = `Colour world: ${sitePalette(site.themeId, site.brandColors).accent} accents, calm and coherent across every image.${mood ? ` Mood: ${mood}` : ""}`;
   const brief = brandBrief(site);
@@ -152,6 +153,7 @@ function slotsFor(site: EcomSite): Slot[] {
       `Setting: ${nextSetting()}.`,
       SCENE_RULES,
       palette,
+      direction ? "Visual inspiration only. No text, medical claims or implied outcomes. "+direction : "",
       ART_DIRECTION,
       REALISM,
     ]
@@ -235,7 +237,8 @@ export async function POST(request: Request) {
     const site = await getEcomSite(body.siteId);
     if (!site) return NextResponse.json({ error: "Site introuvable" }, { status: 404 });
 
-    const slots = slotsFor(site).filter(slot => !body.slot || slot.key === body.slot);
+    const direction=site.masterRef?(await library()).flatMap(m=>m.rows).find(b=>b.domain===site.masterRef)?.direction:"";
+    const slots = slotsFor(site,direction).filter(slot => !body.slot || slot.key === body.slot);
     /*
      * Pas de photo de fiche, pas de scène : sans référence, le modèle dessine
      * un produit qui n'existe pas. Mieux vaut refuser et le dire.

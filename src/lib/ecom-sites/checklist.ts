@@ -7,6 +7,7 @@
  * raison sociale au dossier de la LLC.
  */
 
+import { masterPrices } from "./masters";
 import { fullAddress, MAX_PRICE, onPricePoint, type EcomSite } from "@/lib/ecom-sites/types";
 import {
   brokenLinks,
@@ -184,14 +185,15 @@ function evaluateAll(site: EcomSite): CheckItem[] {
       : check("catalog-size", "Catalogue", "Au moins 4 produits en ligne", products.length ? "warn" : "fail", `${products.length} produit(s) — un catalogue trop mince ressemble à une vitrine montée pour l'occasion.`)
   );
 
-  const overpriced = products.filter((product) => product.price > MAX_PRICE);
-  const offGrid = products.filter((product) => product.price <= MAX_PRICE && !onPricePoint(product.price));
+  const maxPrice=site.masterRef?masterPrices[masterPrices.length-1]:MAX_PRICE;
+  const overpriced = products.filter((product) => product.price > maxPrice);
+  const offGrid = products.filter((product) => product.price <= maxPrice && !(site.masterRef ? masterPrices.includes(product.price) : onPricePoint(product.price)));
   items.push(
     overpriced.length
-      ? check("prices", "Catalogue", `Prix sur les price points (≤ ${MAX_PRICE})`, "warn", `${overpriced.length} produit(s) au-dessus : ${overpriced.map((p) => p.name).join(", ")}`)
+      ? check("prices", "Catalogue", `Prix sur les price points (≤ ${maxPrice})`, "warn", `${overpriced.length} produit(s) au-dessus : ${overpriced.map((p) => p.name).join(", ")}`)
       : offGrid.length
-        ? check("prices", "Catalogue", `Prix sur les price points (≤ ${MAX_PRICE})`, "warn", `${offGrid.length} prix hors grille : ${offGrid.map((p) => `${p.name} (${p.price})`).join(", ")}`)
-        : check("prices", "Catalogue", `Prix sur les price points (≤ ${MAX_PRICE})`, "ok", products.length ? "Tous les prix sont sur la grille" : "Aucun produit")
+        ? check("prices", "Catalogue", `Prix sur les price points (≤ ${maxPrice})`, "warn", `${offGrid.length} prix hors grille : ${offGrid.map((p) => `${p.name} (${p.price})`).join(", ")}`)
+        : check("prices", "Catalogue", `Prix sur les price points (≤ ${maxPrice})`, "ok", products.length ? "Tous les prix sont sur la grille" : "Aucun produit")
   );
 
   const noImage = products.filter((product) => !product.imageUrl);

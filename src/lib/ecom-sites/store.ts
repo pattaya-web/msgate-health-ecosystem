@@ -1,3 +1,4 @@
+import { makeMaster, type Master, type Project } from "./masters";
 import { buildDraft, companyKey, niches, summary, type Company, type Row } from "./portfolio";
 import { editions, nextEdition } from "./editions";
 import { lookOf } from "./looks";
@@ -350,5 +351,29 @@ export async function createPortfolio(company: Company, rows: Row[]) {
     store.sites=store.sites.filter(s=>!drafts.includes(s));
     throw e;
   }
+  return drafts;
+}
+
+// Toutes les entrées sont préparées avant insertion. Aucun site existant n'est modifié.
+export async function createFromMaster(m:Master,p:Project,indices:number[]){
+  const store=await load();
+  const inputs=makeMaster(m,p,indices,slugify);
+  const related=store.sites.filter(s=>companyKey(s.legalName)===companyKey(p.company.legalName));
+  if(!state.loaded || related.length+inputs.length>15)throw Error("La société dépasserait 15 boutiques. Vérifie les sites existants.");
+  if(related.some(s=>s.stateOfIncorporation.trim().toLowerCase()!==p.company.stateOfIncorporation.trim().toLowerCase()))
+    throw Error("État de constitution différent de celui enregistré pour cette société. Vérifie les statuts.");
+  if(related.some(s=>s.supportPhone.replace(/\D/g,"").slice(-10)===p.company.supportPhone.replace(/\D/g,"").slice(-10)&&s.supportHours!==p.company.supportHours))throw Error("Les horaires du numéro existant diffèrent.");
+  const slugs=new Set(store.sites.map(s=>s.slug));
+  const domains=new Set(store.sites.flatMap(s=>[s.domain,s.masterTarget,...(s.previousDomains||[])]).map(d=>d?.toLowerCase().replace(/^www\./,"")));
+  const now=new Date().toISOString();
+  const drafts=inputs.map(input=>{
+    const slug=slugify(input.brandName);
+    if(slugs.has(slug)||domains.has(input.masterTarget)||related.some(s=>s.masterRef===input.masterRef))
+      throw Error("Déjà enregistré • "+input.brandName+". Aucune création dans ce lot.");
+    slugs.add(slug);domains.add(input.masterTarget);
+    return {...input,id:uid(),slug,createdAt:now,updatedAt:now} as EcomSite;
+  });
+  store.sites.unshift(...drafts);
+  try{await persist();}catch(e){store.sites=store.sites.filter(s=>!drafts.includes(s));throw e;}
   return drafts;
 }
