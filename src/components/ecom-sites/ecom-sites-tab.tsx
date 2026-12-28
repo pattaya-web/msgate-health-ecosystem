@@ -9,7 +9,7 @@ import type { ReferenceProduct as RefProduct } from "@/lib/ecom-sites/reference"
 import {
   ECOM_THEMES,
   GENERATED_LADDER,
-  PRICE_POINTS,
+  PRICE_POINTS, snapPrice,
   ecomTheme,
   type EcomFooter,
   type EcomSection,
@@ -20,6 +20,7 @@ import {
 import { ImagePromptDialog, type ImageTarget } from "@/components/ecom-sites/image-prompt";
 import { LivePreview } from "@/components/ecom-sites/live-preview";
 import { MessagesInbox } from "@/components/ecom-sites/messages-inbox";
+import { PortfolioBuilder } from "./portfolio-builder";
 import { ExpressBuilder, llcDoc } from "@/components/ecom-sites/express-builder";
 import { editions } from "@/lib/ecom-sites/editions";
 import { LOOKS, presentation } from "@/lib/ecom-sites/looks";
@@ -588,7 +589,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
           name: source.name || "",
           subtitle: "",
           category: draft.categories[0]?.id || "",
-          price: Math.min(source.price > 0 ? source.price : 29.99, 79.99),
+          price: snapPrice(source.price),
           compareAtPrice: null,
           dosage: source.dosage || "",
           description: source.description || "",
@@ -1316,7 +1317,7 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
         {editing && (
           <button type="button" className="hidden w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-3 py-3 text-sm font-semibold text-white hover:bg-sky-700 lg:flex"
             onClick={() => { setEditorNonce(null); requestAnimationFrame(() => panel.current?.scrollIntoView({ block:"start" })); }}>
-            <Plus className="h-4 w-4" /> Nouvelle boutique
+            <Plus className="h-4 w-4" /> Générateur
           </button>
         )}
         <h2 className="flex items-center justify-between text-sm font-semibold">Mes boutiques <span className="text-xs text-slate-500">{sites.length}</span></h2>
@@ -1362,7 +1363,9 @@ export function EcomSitesTab({ startUrl = null }: { startUrl?: { url: string; no
         </div>
       </aside>
       <div className={editing ? "hidden" : "min-w-0"}>
-        <ExpressBuilder onOpen={loadSite} onListChange={loadList} startUrl={startUrl} />
+        <PortfolioBuilder key={startUrl?.nonce || 0} initialSingle={!!startUrl} onOpen={loadSite} onRefresh={loadList}>
+          <ExpressBuilder onOpen={loadSite} onListChange={loadList} startUrl={startUrl} />
+        </PortfolioBuilder>
       </div>
       {!editing || !draft ? null : (
         <div className="space-y-3">

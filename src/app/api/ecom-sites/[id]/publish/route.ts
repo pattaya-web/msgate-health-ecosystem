@@ -1,3 +1,4 @@
+import { reviewState } from "@/lib/ecom-sites/product-facts";
 import { NextResponse } from "next/server";
 import { blockingItems, checklistScore, evaluateSite } from "@/lib/ecom-sites/checklist";
 import { getEcomSite, updateEcomSite } from "@/lib/ecom-sites/store";
@@ -30,6 +31,7 @@ export async function POST(request: Request, { params }: Ctx) {
     return NextResponse.json({ site: updated && (await withLightLogo(updated)), checklist, score: checklistScore(checklist) });
   }
 
+  if(site.portfolioNiche && (!site.products.length || site.products.some(p=>reviewState(p)!=="validated"))) return NextResponse.json({error:"Valide les fiches avec le catalogue fournisseur avant publication."},{status:409});
   const checklist = evaluateSite(site);
   const blocking = blockingItems(checklist);
   const accepted = new Set(body.overrides ?? []);

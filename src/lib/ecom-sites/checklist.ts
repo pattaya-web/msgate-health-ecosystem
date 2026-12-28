@@ -61,7 +61,7 @@ function check(
 const NOT_UNDERWRITER = new Set(["operations", "facts-review", "facts-missing", "image-match", "claims", "claims-soft"]);
 
 export function evaluateSite(site: EcomSite): CheckItem[] {
-  return evaluateAll(site).filter((item) => !NOT_UNDERWRITER.has(item.id));
+  return evaluateAll(site).filter((item) => !!site.portfolioNiche || !NOT_UNDERWRITER.has(item.id));
 }
 
 function evaluateAll(site: EcomSite): CheckItem[] {

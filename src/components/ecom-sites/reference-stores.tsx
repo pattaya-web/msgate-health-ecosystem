@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, ExternalLink, Loader2, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
+import { niches as benchmarks } from "@/lib/ecom-sites/portfolio";
 import { MAX_PRICE, PRICE_POINTS } from "@/lib/ecom-sites/types";
 import { cn } from "@/lib/utils";
 
@@ -93,6 +94,16 @@ export function ReferenceStores({ onBuild }: { onBuild: (url: string) => void })
         </p>
       </div>
 
+      <section className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+        <h2 className="font-semibold">12 niches · références de prix US</h2>
+        <p className="text-xs text-slate-500">Prix relevés, parfois en promotion. Vérifie la disponibilité. Ces références ne remplacent pas tes catalogues fournisseurs.</p>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {benchmarks.map(n=><div key={n.id} className="rounded-lg bg-slate-50 p-3 dark:bg-slate-900">
+            <strong className="text-sm">{n.label}</strong>
+            {n.refs.map(([shop,url,price])=><a key={url} target="_blank" rel="noreferrer" className="mt-1 flex justify-between gap-2 text-xs text-sky-700 dark:text-sky-300" href={url}>{shop}<span>{price} ↗</span></a>)}
+          </div>)}
+        </div>
+      </section>
       {niches === null ? (
         <div className="flex items-center gap-2 p-4 text-[13px] text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" /> Chargement…

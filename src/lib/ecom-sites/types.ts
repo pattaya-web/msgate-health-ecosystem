@@ -31,17 +31,17 @@ export function sitePalette(themeId: EcomThemeId, colors?: BrandColors | null) {
   return { ...theme, accent: primary, wash: secondary, deep: primary };
 }
 
-/** Les price points (grille de Mady et Alexander, 10/12/2026) — aucun produit au-dessus de 79.99. */
-export const PRICE_POINTS = [2.99, 4.99, 7.99, 9.99, 14.99, 19.99, 24.99, 29.99, 34.99, 39.99, 49.99, 59.99, 69.99, 79.99] as const;
+/** Les price points (grille de Mady et Alexander, 10/12/2026) — aucun produit au-dessus de 69.99. */
+export const PRICE_POINTS = [2.99, 7.99, 9.99, 14.99, 19.99, 24.99, 29.99, 39.99, 49.99, 59.99, 69.99] as const;
 
-export const MAX_PRICE = 79.99;
+export const MAX_PRICE = 69.99;
 
 /** Grille de départ d'un catalogue inventé (sans site modèle) : les paliers du milieu de gamme. */
 export const GENERATED_LADDER = PRICE_POINTS.filter((point) => point >= 19.99);
 
 /**
  * Un prix copié sur un site modèle, ramené sur la grille : le palier juste
- * en dessous (32.95 → 29.99, 50 → 49.99), jamais au-dessus de 79.99, et 2.99
+ * en dessous (32.95 → 29.99, 50 → 49.99), jamais au-dessus de 69.99, et 2.99
  * au minimum. Sans prix lisible : 29.99.
  */
 export function snapPrice(price: number) {
@@ -294,6 +294,8 @@ export type EcomSite = {
   /** Anciens domaines de la boutique : ils redirigent (308) vers `domain`, même chemin. */
   previousDomains?: string[];
   /** Le site modèle copié, pour compléter le catalogue plus tard. */
+  portfolioNiche?: string;
+  portfolioSample?: boolean;
   modelDomain?: string;
   brandName: string;
   tagline: string;
@@ -521,7 +523,7 @@ export function defaultEcomSite(): EcomSiteInput {
 
     supportEmail: "",
     supportPhone: "",
-    supportHours: "9 AM – 6 PM, Mon–Fri (EST)",
+    supportHours: "9 AM – 6 PM, Mon–Fri (ET)",
     billingDescriptor: "",
 
     currency: "USD",

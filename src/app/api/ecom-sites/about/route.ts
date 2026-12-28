@@ -1,3 +1,4 @@
+import { discoverySite } from "@/lib/ecom-sites/discovery";
 import { NextResponse } from "next/server";
 import { createKieTask, getKieTask, kieClaude } from "@/lib/studio/kie";
 import { openaiJsonText } from "@/lib/openai-chat";
@@ -10,7 +11,7 @@ export const maxDuration = 300;
 const TRANSIENT = /rate|limit|429|timeout|busy|saturé|too many|frequency/i;
 const REWRITE_TIMEOUT_MS = 60_000;
 
-type Body = { action?: "generate" | "status"; siteId?: string; taskId?: string };
+type Body = { background?: boolean; action?: "generate" | "status"; siteId?: string; taskId?: string };
 
 type Story = {
   heading: string;
@@ -166,7 +167,8 @@ export async function POST(request: Request) {
     }
 
     if (!body.siteId) return NextResponse.json({ error: "siteId requis" }, { status: 400 });
-    const site = await getEcomSite(body.siteId);
+    const stored = await getEcomSite(body.siteId);
+    const site = stored && discoverySite(stored);
     if (!site) return NextResponse.json({ error: "Site introuvable" }, { status: 404 });
 
     /*
@@ -228,6 +230,7 @@ export async function POST(request: Request) {
       imageError = TRANSIENT.test(message) ? "Kie saturé — relance l'image" : message;
     }
 
+    if (body.background && site.portfolioNiche && site.aboutStory?.paragraphs.length) story = site.aboutStory;
     await updateEcomSite(site.id, { aboutStory: story, aboutTaskId: taskId });
 
     return NextResponse.json({ story, taskId, written, imageError });

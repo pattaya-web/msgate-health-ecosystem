@@ -1,3 +1,4 @@
+import { buildDraft, companyKey, niches, summary, type Company, type Row } from "./portfolio";
 import { editions, nextEdition } from "./editions";
 import { lookOf } from "./looks";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "fs/promises";
@@ -316,4 +317,38 @@ export async function deleteEcomSite(id: string) {
   store.sites = next;
   await persist();
   return true;
+}
+
+// Prépare le lot complet avant la première écriture. Un second clic voit les nouveaux sites.
+export async function createPortfolio(company: Company, rows: Row[]) {
+  const store=await load();
+  const key=companyKey(company.legalName);
+  const existing=store.sites.filter(s=>companyKey(s.legalName)===key);
+  if(!state.loaded || !key || !rows.length || rows.length+existing.length!==12)
+    throw Error("Le nombre de boutiques a changé. Recharge la société avant de continuer.");
+  if(existing.some(s=>s.supportPhone.replace(/\D/g,"")===company.supportPhone.replace(/\D/g,"") && s.supportHours!==company.supportHours))
+    throw Error("Horaires différents pour un même numéro. Vérifie le support de la société.");
+  const used=new Set(existing.map(s=>summary(s).look));
+  const taken=new Set(existing.map(s=>s.portfolioNiche));
+  const slugs=new Set(store.sites.map(s=>s.slug));
+  const drafts=rows.map(row=>{
+    const base=row.brandName;
+    let index=1;
+    while(slugs.has(slugify(row.brandName)) && index<200)row.brandName=base+" "+(++index);
+    const slug=slugify(row.brandName);
+    if(!row.brandName.trim() || row.brandName.length>90 || slugs.has(slug)) throw Error("Nom indisponible · "+row.brandName);
+    if(!lookOf(row.look) || used.has(row.look) || taken.has(row.niche) || !niches.some(n=>n.id===row.niche))
+      throw Error("Choisis un thème et une niche disponibles par boutique.");
+    slugs.add(slug);used.add(row.look);taken.add(row.niche);
+    const input=buildDraft(company,row,slugify);
+    if(row.source && input.portfolioSample) throw Error("Aucun produit correspondant · "+row.brandName);
+    const now=new Date().toISOString();
+    return {...defaultEcomSite(),...input,id:uid(),slug,createdAt:now,updatedAt:now} as EcomSite;
+  });
+  store.sites.unshift(...drafts);
+  try{await persist();}catch(e){
+    store.sites=store.sites.filter(s=>!drafts.includes(s));
+    throw e;
+  }
+  return drafts;
 }
