@@ -1,3 +1,5 @@
+import { EditionBrand } from "./edition-brand";
+import { EditionShelf } from "./edition-shelf";
 import { editionFor } from "@/lib/ecom-sites/editions";
 import { EditionHero } from "./edition-hero";
 import { discoverySite, profile } from "@/lib/ecom-sites/discovery";
@@ -286,6 +288,7 @@ export function Storefront({ site, children }: { site: EcomSite; children: React
                 className="h-8 w-auto max-w-[150px] shrink-0 object-contain object-left sm:h-9 sm:max-w-[190px]"
               />
             ) : (
+              site.designVersion === 2 && look ? <EditionBrand name={site.brandName} niche={site.portfolioNiche} look={look}/> :
               <span className="text-[17px] font-bold tracking-tight">{site.brandName}</span>
             )}
           </a>
@@ -579,7 +582,8 @@ export function HomeView({ site: source }: { site: EcomSite }) {
   const edition = editionFor(site);
   const eligible = site.products.filter(p => !/^test product$/i.test(p.name.trim()));
   const picks = site.categories.map(c => eligible.find(p => p.category === c.id)).filter((p): p is EcomProduct => !!p);
-  const featured = (info || edition) ? [...new Set([...picks,...eligible])].slice(0,4) : site.products.slice(0,4);
+  const carousel = !!edition && ["classic","modern","luxe","playful","future"].includes(edition);
+  const featured = (info || edition) ? [...new Set([...picks,...eligible])].slice(0,carousel?10:4) : site.products.slice(0,4);
 
   /*
    * La page se rend section par section.
@@ -616,7 +620,7 @@ export function HomeView({ site: source }: { site: EcomSite }) {
           demandé au moment de la générer, avec le vide réservé pour le titre. */}
       {edition ? (
         <EditionHero id={edition} root={root} brand={site.brandName} title={site.heroTitle} subtitle={site.heroSubtitle}
-          desktop={site.heroImageUrl} mobile={site.heroMobileImageUrl} products={eligible} currency={site.currency} />
+          desktop={site.heroImageUrl} scenes={site.lifestyleUrls} mobile={site.heroMobileImageUrl} products={eligible} currency={site.currency} />
       ) : site.heroImageUrl ? (
         <section data-banner="" className={cn("relative isolate overflow-hidden bg-[color:var(--wash)]", site.heroMobileImageUrl && "min-h-[82vh] md:min-h-0")}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -1310,7 +1314,7 @@ function LifestyleBlock({ site, section }: { site: EcomSite; section: EcomSectio
     >
             {/* Deux formats différents plutôt que deux carrés : un bloc régulier
                 se lit comme une galerie, un bloc décalé comme une mise en page. */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-5">
+            <div data-photo-pair={editionFor(site)} className="grid grid-cols-1 gap-4 sm:grid-cols-5">
               {site.lifestyleUrls.slice(0, 2).map((url, index) => (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -1335,6 +1339,8 @@ function LifestyleBlock({ site, section }: { site: EcomSite; section: EcomSectio
 
 /* Bloc « FeaturedBlock » de la page d'accueil. */
 function FeaturedBlock({ site, root, featured, section }: { site: EcomSite; root: string; featured: EcomProduct[]; section: EcomSection }) {
+  const edition=editionFor(site);
+  const shelf=edition && ["classic","modern","luxe","playful","future"].includes(edition) && featured.length>4;
   const title = section.title || "Start with the heroes.";
   return (
     <>
@@ -1353,11 +1359,12 @@ function FeaturedBlock({ site, root, featured, section }: { site: EcomSite; root
                 Shop all {site.products.length}
               </a>
             </div>
-            <div data-catalog="" className="mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+            {shelf ? <EditionShelf>{featured.map(p=><ProductCard key={p.handle} site={site} product={p}/>)}</EditionShelf> :
+            <div data-featured={edition} data-catalog="" className="mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
               {featured.map((product) => (
                 <ProductCard key={product.handle} site={site} product={product} />
               ))}
-            </div>
+            </div>}
           </section>
         ) : null}
 
@@ -1578,6 +1585,9 @@ const responsiveHeader = `
   }
 
   .shopfront[data-composition] { overflow-x: clip; }
+  .shopfront header .ed-brand {display:inline-flex;align-items:center;gap:9px;min-width:0;max-width:100%;font-size:clamp(16px,1.55vw,24px);line-height:1.13;text-align:left;}
+  .shopfront header .ed-brand svg {flex:none;width:clamp(26px,3vw,40px);height:auto;}
+  .shopfront header>.wrap>a .ed-brand span {white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
   .shopfront .ed-note {
     padding:9px 16px; text-wrap:balance; text-align:center; overflow-wrap:anywhere;
     font-size:clamp(11px,1vw,14px); font-weight:600; letter-spacing:.035em;

@@ -1,4 +1,5 @@
 /* eslint-disable @next/next/no-img-element */
+import { EditionSlider } from "./edition-slider";
 import { fastImage } from "@/lib/ecom-sites/fast-image";
 import { lookOf, type LookId } from "@/lib/ecom-sites/looks";
 import { money } from "@/lib/ecom-sites/types";
@@ -7,10 +8,10 @@ import { editionStyles } from "./edition-styles";
 type Item = { handle: string; name: string; price: number; imageUrl?: string | null };
 type Props = {
   id: LookId; root: string; brand: string; title?: string; subtitle?: string;
-  desktop?: string | null; mobile?: string | null; products: Item[]; demo?: boolean; currency?: string;
+  scenes?: string[]; desktop?: string | null; mobile?: string | null; products: Item[]; demo?: boolean; currency?: string;
 };
 
-export function EditionHero({ id, root, brand, title, subtitle, desktop, mobile, products, demo, currency }: Props) {
+export function EditionHero({ id, root, brand, title, subtitle, desktop, mobile, scenes, products, demo, currency }: Props) {
   const look = lookOf(id)!;
   const photos = products.filter(p => p.imageUrl);
   const cover = desktop || mobile || photos[0]?.imageUrl;
@@ -22,10 +23,11 @@ export function EditionHero({ id, root, brand, title, subtitle, desktop, mobile,
     {subtitle && <p>{subtitle}</p>}
     <a className="ed-shop" href={shop} style={{borderRadius:look.btn}}>Shop all <span aria-hidden>↗</span></a>
   </div>;
-  const photo = !cover && demo ? <div className="ed-main ed-placeholder">Photo · 16∶9 / 3∶4</div> : cover && <div className="ed-main" data-packshot={!desktop && !mobile || undefined}>
-    <img fetchPriority="high" src={fastImage(cover)} alt="" data-image-key={desktop ? "hero" : mobile ? "hero-mobile" : "product:" + photos[0]?.handle} />
-    {desktop && mobile && <img src={fastImage(mobile)} alt="" data-image-key="hero-mobile" />}
-  </div>;
+  const alternate = (scenes || []).map((url,i)=>({url,key:"lifestyle:"+i})).filter(s=>s.url && s.url!==cover && s.url!==mobile);
+  const slides = cover ? [{url:cover,key:desktop?"hero":mobile?"hero-mobile":"product:"+photos[0]?.handle,pack:!desktop&&!mobile},
+    ...(alternate.length ? alternate : extras.slice(0,2).map(p=>({url:p.imageUrl!,key:"product:"+p.handle,pack:true})))] : [];
+  const photo = !cover && demo ? <div className="ed-main ed-placeholder">Photo · 16∶9 / 3∶4</div> : cover &&
+    <EditionSlider key={cover} theme={id} slides={slides} mobile={desktop && mobile || undefined}/>;
   const tile = (index: number) => {
     const item = extras[index];
     return item && <a className={"ed-tile ed-t" + index} aria-label={item.name} href={root + "/product/" + item.handle}>
