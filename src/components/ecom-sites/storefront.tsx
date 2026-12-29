@@ -753,9 +753,12 @@ export function ShopView({ site: source, category, query = "", sort = "featured"
   const root = base(site);
   const selected = site.categories.find(c => c.id === category);
   const legacy = !selected && category && source.categories.some(c => c.id === category);
-  const pool = legacy ? source.products : site.products;
+  const focused=!!site.shopSelection;
+  const full=focused && (category==="catalog" || (!category && !!query.trim()));
+  const all=source.products.filter(p=>!/^test product$/i.test(p.name.trim()));
+  const pool = full ? all : legacy ? source.products : site.products;
   const terms = enhanced ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
-  const shown = pool.filter(p => (!category || p.category === category) &&
+  const shown = pool.filter(p => (full || !category || p.category === category) &&
     terms.every(term => [p.name,p.subtitle,p.sku].join(" ").toLowerCase().includes(term)));
   if (enhanced && (sort === "low" || sort === "high")) shown.sort((a,b) => (a.price - b.price) * (sort === "low" ? 1 : -1));
   if (enhanced && sort === "name") shown.sort((a,b) => a.name.localeCompare(b.name,"en"));
@@ -763,7 +766,7 @@ export function ShopView({ site: source, category, query = "", sort = "featured"
   function link(cat?: string) {
     const params = new URLSearchParams();
     if (cat) params.set("cat",cat);
-    if (enhanced && query) params.set("q",query);
+    if (enhanced && query && (!focused || !!cat)) params.set("q",query);
     if (enhanced && sort !== "featured") params.set("sort",sort);
     if (enhanced && view) params.set("view",view);
     return root + "/shop" + (params.size ? "?" + params : "");
@@ -772,12 +775,12 @@ export function ShopView({ site: source, category, query = "", sort = "featured"
   return (
     <section className="wrap py-14" data-shop={enhanced ? "catalog" : undefined}>
       <p className="eyebrow">Shop</p>
-      <h1 className="mt-2 text-[32px] font-extrabold tracking-tight">{enhanced ? selected?.label || (legacy ? "Collection" : "All products") : "All products"}</h1>
+      <h1 className="mt-2 text-[32px] font-extrabold tracking-tight">{enhanced ? selected?.label || (legacy ? "Collection" : (!full && site.shopSelection?.label) || "All products") : "All products"}</h1>
       {enhanced && <ShopTools key={JSON.stringify([category,query,sort,list])} site={site} category={category} query={query} sort={sort} list={list} />}
       {site.categories.length > (enhanced ? 1 : 0) ? (
         <nav aria-label="Collections" className="mt-6 flex flex-wrap gap-2">
-          {[{id:"",label:"All"},...site.categories].map(item => {
-            const here = (category || "") === item.id;
+          {[{id:"",label:focused?"Featured":"All"},...site.categories,...(focused?[{id:"catalog",label:"Full catalog ("+all.length+")"}]:[])].map(item => {
+            const here = (full?"catalog":category || "") === item.id;
             return <a key={item.id} aria-current={here ? "page" : undefined} href={link(item.id)}
               className={cn("rounded-full border px-4 py-2 text-[13px] font-semibold", here ? "border-[color:var(--ink)] bg-[color:var(--ink)] text-white" : "border-[color:var(--line)]")}>
               {item.label}
@@ -802,9 +805,9 @@ export function ShopView({ site: source, category, query = "", sort = "featured"
 
 
 export function ProductView({ site, product }: { site: EcomSite; product: EcomProduct }) {
-  const info = profile(site);
   const catalog = discoverySite(site);
   const item = catalog.products.find(p => p.handle === product.handle);
+  const info = item || !site.shopSelection ? profile(site) : undefined;
   const category = catalog.categories.find(c => c.id === item?.category);
   const root = base(site);
   const others = catalog.products.filter(p => p.handle !== product.handle && !/^test product$/i.test(p.name.trim()));
@@ -815,6 +818,7 @@ export function ProductView({ site, product }: { site: EcomSite; product: EcomPr
     {catalog !== site && <nav className="wrap flex flex-wrap items-center gap-2 pt-5 text-sm" aria-label="Breadcrumb">
       <a href={root} className="py-2 underline underline-offset-4">Home</a>
       <span aria-hidden="true">/</span><a className="py-2 underline underline-offset-4" href={root+"/shop"}>Shop</a>
+      {!item && site.shopSelection && <><span aria-hidden="true">/</span><a className="py-2 underline underline-offset-4" href={root+"/shop?cat=catalog"}>Full catalog</a></>}
       {category && catalog.categories.length > 1 && <><span aria-hidden="true">/</span><a className="py-2 underline underline-offset-4" href={root+"/shop?cat="+encodeURIComponent(category.id)}>{category.label}</a></>}
     </nav>}
     <section data-detail="" className="wrap grid gap-6 py-8 md:grid-cols-2 md:gap-12 md:py-14">
@@ -1356,7 +1360,7 @@ function FeaturedBlock({ site, root, featured, section }: { site: EcomSite; root
                 <h2 className="mt-2 text-[28px] font-extrabold tracking-tight">{title}</h2>
               </div>
               <a href={`${root}/shop`} className="text-[13px] font-semibold underline underline-offset-4">
-                Shop all {site.products.length}
+                {site.shopSelection ? "View selection" : "Shop all "+site.products.length}
               </a>
             </div>
             {shelf ? <EditionShelf>{featured.map(p=><ProductCard key={p.handle} site={site} product={p}/>)}</EditionShelf> :

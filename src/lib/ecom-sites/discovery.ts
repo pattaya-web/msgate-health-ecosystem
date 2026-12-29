@@ -58,7 +58,8 @@ const profiles: Record<string, Profile> = {
 };
 
 export function profile(site: EcomSite) {
-  return profiles[key(site.slug)];
+  const info=profiles[key(site.slug)];
+  return site.shopSelection ? {...info,group:"",tip:site.shopSelection.tip} : info;
 }
 
 const collections: Record<string, [string, RegExp][]> = {
@@ -80,6 +81,22 @@ export function collectionId(p: EcomProduct, group: string) {
 
 // Vue uniquement : aucun changement de prix, de stock ou de référence dans le catalogue.
 export function discoverySite(site: EcomSite): EcomSite {
+  if (site.shopSelection) {
+    const byHandle = new Map(site.products.map(p => [p.handle,p]));
+    const products:EcomProduct[]=[];
+    const categories=site.shopSelection.groups.flatMap((group,i)=>{
+      const id="selection-"+i;
+      const start=products.length;
+      for(const handle of group.handles){
+        const p=byHandle.get(handle);
+        if(!p) continue;
+        products.push({...p,category:id});
+        byHandle.delete(handle);
+      }
+      return start===products.length?[]:[{id,label:group.label,blurb:"",imageUrl:products[start].imageUrl}];
+    });
+    if(products.length)return {...site,products,categories};
+  }
   const info = profile(site);
   if (!info && site.composition == null) return site;
   const groups = info && collections[info.group];

@@ -23,3 +23,17 @@ for (const [id,product] of [["peptide","Peptide Serum"],["dog","Dog Leash"],["ca
   assert.deepEqual(matching(niches.find(n=>n.id===id),items).map(p=>p.name),[product]);
 }
 console.log("12 rotations, 12 niches, 12 emails, 11 price points and sample filters OK");
+const {companyPrefix}=require("../src/lib/ecom-sites/portfolio.ts");
+const {discoverySite}=require("../src/lib/ecom-sites/discovery.ts");
+assert.equal(companyPrefix("GAPO ECOM SCALE LLC"),"Gapo");
+assert.equal(companyPrefix("AVERTON COMMERCE GROUP LLC"),"Averton");
+assert.equal(companyPrefix("SAGE RESEARCH OKH LLC"),"Sage Research OKH");
+assert(plan("OAKMONT COMMERCE LLC",[]).every(row=>row.brandName.startsWith("Oakmont ")));
+const inventory={slug:"demo",products:[{handle:"old",price:10},{handle:"a",price:20},{handle:"b",price:15}],shopSelection:{groups:[{label:"First",handles:["b","a"]},{label:"Second",handles:["missing","a"]}]}};
+const focus=discoverySite(inventory);
+assert.deepEqual(focus.products.map(p=>p.handle),["b","a"]);
+assert.deepEqual(focus.products.map(p=>p.price),[15,20]);
+assert.equal(focus.categories.length,1);
+assert.equal(inventory.products.length,3);
+assert.equal(inventory.products[1].category,undefined);
+console.log("Company prefix and non-destructive selections OK");

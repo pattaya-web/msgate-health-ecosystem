@@ -296,6 +296,7 @@ export type EcomSite = {
   /** Le site modèle copié, pour compléter le catalogue plus tard. */
   portfolioNiche?: string;
   portfolioSample?: boolean;
+  shopSelection?: { label:string; tip:string; groups:{label:string;handles:string[]}[] };
   masterRef?: string;
   masterTarget?: string;
   modelDomain?: string;

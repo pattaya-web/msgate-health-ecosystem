@@ -2,7 +2,7 @@
 import {useEffect,useState} from "react";
 import {FileUp,Loader2} from "lucide-react";
 import {concerns,masterAddress,masterPrices,proposed,stylePlan,type Master} from "@/lib/ecom-sites/masters";
-import {companyKey,type Company} from "@/lib/ecom-sites/portfolio";
+import {companyPrefix,companyKey,type Company} from "@/lib/ecom-sites/portfolio";
 import {llcDoc} from "./express-builder";
 
 type Saved={id:string;legal:string;brand:string;ref?:string;target?:string};
@@ -45,7 +45,7 @@ export function MasterBuilder({onOpen,onRefresh}:{onOpen:(id:string)=>void;onRef
      const base={...blank};for(const k of Object.keys(blank) as (keyof Company)[])if(typeof entity[k]==="string")base[k]=entity[k];
      const idx=library!.masters.findIndex(x=>companyKey(x.name)===companyKey(base.legalName));
      if(idx>=0){const ref=library!.masters[idx];change(ref,true);setSource(idx);base.supportPhone=ref.phone}
-     else setPrefix(base.legalName.replace(/\s+(LLC|INC\.?)$/i,"").slice(0,29));
+     else setPrefix(companyPrefix(base.legalName));
      setCompany({...base,supportPhone:base.supportPhone||company.supportPhone,supportHours:company.supportHours});setManual(true);
    }catch(e){setError((e as Error).message);setManual(true)}finally{setBusy("")}
  }
@@ -63,7 +63,7 @@ export function MasterBuilder({onOpen,onRefresh}:{onOpen:(id:string)=>void;onRef
    }
  }
  function field(k:keyof Company,title:string,example=""){
-   return <label className="block min-w-0 text-xs font-medium">{title}<input required className={control} placeholder={example} value={company[k]} onChange={e=>setCompany({...company,[k]:e.target.value})}/></label>
+   return <label className="block min-w-0 text-xs font-medium">{title}<input required className={control} placeholder={example} value={company[k]} onChange={e=>{if(k==="legalName"&&!exact&&(!prefix||prefix===companyPrefix(company.legalName)))setPrefix(companyPrefix(e.target.value));setCompany({...company,[k]:e.target.value})}}/></label>
  }
  const complete=Object.entries(company).every(([k,v])=>k==="supportEmail"||v.trim())&&(exact||prefix.trim());
  return <form className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900" onSubmit={e=>{e.preventDefault();void create()}} onChangeCapture={e=>{if(e.target.getAttribute("name")!=="confirm")setConfirmed(false)}}>

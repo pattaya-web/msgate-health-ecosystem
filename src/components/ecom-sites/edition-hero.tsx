@@ -21,7 +21,7 @@ export function EditionHero({ id, root, brand, title, subtitle, desktop, mobile,
     <div className="ed-label">{brand}</div>
     <h1 style={{ fontFamily: look.head.replace(")", ", " + (id === "luxe" || id === "editorial" ? "Georgia" : "system-ui") + ")"), fontWeight: look.headWeight, letterSpacing: look.track, textTransform: look.upper ? "uppercase" : undefined }}>{title || brand}</h1>
     {subtitle && <p>{subtitle}</p>}
-    <a className="ed-shop" href={shop} style={{borderRadius:look.btn}}>Shop all <span aria-hidden>↗</span></a>
+    <a className="ed-shop" href={shop} style={{borderRadius:look.btn}}>Shop collection <span aria-hidden>↗</span></a>
   </div>;
   const alternate = (scenes || []).map((url,i)=>({url,key:"lifestyle:"+i})).filter(s=>s.url && s.url!==cover && s.url!==mobile);
   const slides = cover ? [{url:cover,key:desktop?"hero":mobile?"hero-mobile":"product:"+photos[0]?.handle,pack:!desktop&&!mobile},

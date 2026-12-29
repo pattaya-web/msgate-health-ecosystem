@@ -26,13 +26,19 @@ export const companyKey = (name:string)=>name.toLowerCase().normalize("NFKC").re
 export function summary(s:EcomSite):Existing {
   return {id:s.id,brandName:s.brandName,domain:s.domain,niche:s.portfolioNiche || "", look:presentation(s).look?.id,count:s.products.length,sample:s.portfolioSample,status:s.status};
 }
+/** Préfixe éditable déduit du nom réel de la société. */
+export function companyPrefix(name:string){
+  const base=name.replace(/[.,]/g,"").trim().replace(/\s+(?:LLC|INC|LTD|CORP|LIMITED LIABILITY COMPANY)$/i,"").trim();
+  const short=base.replace(/\s+(?:ECOM SCALE|COMMERCE(?: GROUP)?|HOLDINGS?|MARKETING|GROUP)$/i,"").trim()||base;
+  return short.normalize("NFD").replace(/\p{M}/gu,"").replace(/[^a-z0-9 &'-]/gi,"").replace(/\s+/g," ").trim().split(" ").map(w=>/^[A-Z]{4,}$/.test(w)?w[0]+w.slice(1).toLowerCase():w).join(" ").slice(0,29).trim();
+}
+
 export function plan(company:string,existing:Existing[],offset=0):Row[] {
   const available=LOOKS.filter(l=>!existing.some(s=>s.look===l.id));
   const picks=niches.filter(n=>!existing.some(s=>s.niche===n.id)).slice(0,Math.max(0,12-existing.length));
-  const prefixes=["Elmridge","Halden","Northwind","Ashfield","Bellmere","Mapleford","Fairbrook","Glenhaven","Thornhill","Briarwood","Windrow","Alderwick"];
+  const prefix=companyPrefix(company);
   const suffixes=["Whiskers","Paws","Beauty","Voyage","Skin","Hair","Outfitters","Desk","Mirrors","Kitchen","Motion","Garden"];
-  const seed=Array.from(companyKey(company)).reduce((n,c)=>(n*31+c.charCodeAt(0))%65521,0);
-  return picks.map((n,i)=>({niche:n.id,brandName:prefixes[(seed+i)%prefixes.length]+" "+suffixes[niches.indexOf(n)],look:available[(i+offset)%available.length].id,source:"",products:[]}));
+  return picks.map((n,i)=>({niche:n.id,brandName:prefix+" "+suffixes[niches.indexOf(n)],look:available[(i+offset)%available.length].id,source:"",products:[]}));
 }
 export function matching(n:Niche,items:ProductInput[]) {
   const used=new Set<string>();
